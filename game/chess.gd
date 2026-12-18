@@ -1,0 +1,326 @@
+extends RefCounted
+## A1 is index 0. Positive pieces are White. No node or animation state lives here.
+
+const PAWN = 1
+const KNIGHT = 2
+const BISHOP = 3
+const ROOK = 4
+const QUEEN = 5
+const KING = 6
+const NAMES = ["", "Pawn", "Knight", "Bishop", "Rook", "Queen", "King"]
+const LETTER = ["", "", "N", "B", "R", "Q", "K"]
+const RANK = [ROOK, KNIGHT, BISHOP, QUEEN, KING, BISHOP, KNIGHT, ROOK]
+const PROMOTIONS = [QUEEN, ROOK, BISHOP, KNIGHT]
+const RAYS = [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1),
+	Vector2i(1,1), Vector2i(-1,1), Vector2i(1,-1), Vector2i(-1,-1)]
+const LEAPS = [Vector2i(1,2), Vector2i(2,1), Vector2i(-1,2), Vector2i(-2,1),
+	Vector2i(-1,-2), Vector2i(-2,-1), Vector2i(1,-2), Vector2i(2,-1)]
+const RIGHTS = {0:2, 7:1, 56:8, 63:4}
+
+var board := PackedInt32Array()
+var turn := 1
+var rights := 15
+var ep := -1
+var halfmove := 0
+var history: Array[Dictionary] = []
+var repetitions := {}
+var moves: Array[Dictionary] = []
+var check := false
+var result := ""
+var reason := ""
+
+
+func _init() -> void:
+	board.resize(64)
+	for file in 8:
+		board[file] = RANK[file]
+		board[8+file] = PAWN
+		board[48+file] = -PAWN
+		board[56+file] = -RANK[file]
+	refresh()
+	repetitions[position_key()] = 1
+
+
+static func square_name(index: int) -> String:
+	return "abcdefgh"[index%8] + str((index>>3) + 1)
+
+
+static func uci(move: Dictionary) -> String:
+	return square_name(move.src)+square_name(move.to)+LETTER[move.promote].to_lower()
+
+
+func uci_history() -> PackedStringArray:
+	var line := PackedStringArray()
+	for entry in history:
+		line.append(uci(entry.move))
+	return line
+
+
+func find_uci(text: String) -> Dictionary:
+	for move in moves:
+		if uci(move)==text:
+			return move
+	return {}
+
+
+static func square(p: Vector2i) -> int:
+	if p.x < 0 or p.x > 7 or p.y < 0 or p.y > 7:
+		return -1
+	return p.x + p.y*8
+
+
+static func side(color: int) -> String:
+	return "White" if color == 1 else "Black"
+
+
+func position_key() -> String:
+	# A nominal en passant target only changes the position if it can be used.
+	var target := -1
+	if ep >= 0:
+		for move in moves:
+			if move.capture != move.to:
+				target = ep
+				break
+	return str(board, "/", turn, "/", rights, "/", target)
+
+
+func threatened(index: int, by: int) -> bool:
+	var pos := Vector2i(index%8,index>>3)
+	for offset in LEAPS:
+		var sq := square(pos+offset)
+		if sq >= 0 and board[sq] == by*KNIGHT:
+			return true
+	for i in 8:
+		var delta: Vector2i = RAYS[i]
+		for distance in range(1,8):
+			var sq := square(pos + delta*distance)
+			if sq < 0:
+				break
+			var kind := board[sq]*by
+			if kind == 0:
+				continue
+			if kind == QUEEN or kind == (ROOK if i < 4 else BISHOP):
+				return true
+			if distance == 1:
+				if kind == KING or (kind == PAWN and i >= 4 and delta.y == -by):
+					return true
+			break
+	return false
+
+
+func _candidate(list: Array[Dictionary], src: int, dst: int, capture := -1, castle := -1) -> void:
+	if capture < 0:
+		capture = dst
+	var m := {"src":src, "to":dst, "capture":capture, "captured":board[capture],
+		"piece":board[src], "promote":0, "rook":castle}
+	if absi(board[src]) == PAWN and dst>>3 in [0,7]:
+		for kind in PROMOTIONS:
+			m.promote = kind
+			list.append(m.duplicate())
+	else:
+		list.append(m)
+
+
+func _pawn_moves(list: Array[Dictionary], src: int, pos: Vector2i) -> void:
+	var forward := src + turn*8
+	if board[forward] == 0:
+		_candidate(list,src,forward)
+		if pos.y == (1 if turn == 1 else 6) and board[forward+turn*8] == 0:
+			_candidate(list,src,forward+turn*8)
+	for dx in [-1,1]:
+		var dst := square(pos + Vector2i(dx,turn))
+		if dst < 0:
+			continue
+		if board[dst]*turn < 0:
+			_candidate(list,src,dst)
+		elif dst == ep and board[dst-turn*8] == -turn*PAWN:
+			_candidate(list,src,dst,dst-turn*8)
+
+
+func _castles(list: Array[Dictionary], king: int) -> void:
+	if rights == 0 or king != (4 if turn==1 else 60) or threatened(king,-turn):
+		return
+	for dir in [-1,1]:
+		var rook: int = king + (3 if dir==1 else -4)
+		if not (rights & RIGHTS[rook]) or board[rook] != turn*ROOK:
+			continue
+		if board[king+dir] or board[king+dir*2] or (dir == -1 and board[king-3]):
+			continue
+		if not threatened(king+dir,-turn):
+			_candidate(list,king,king+dir*2,-1,rook)
+
+
+func legal_moves() -> Array[Dictionary]:
+	var pseudo: Array[Dictionary] = []
+	var king := board.find(turn*KING)
+	for src in 64:
+		var kind := board[src]*turn
+		if kind <= 0:
+			continue
+		var pos := Vector2i(src%8,src>>3)
+		if kind == PAWN:
+			_pawn_moves(pseudo,src,pos)
+			continue
+		if kind == KING:
+			_castles(pseudo,src)
+		var steps := 1 if kind in [KING, KNIGHT] else 7
+		for i in 8:
+			if (kind == ROOK and i >= 4) or (kind == BISHOP and i < 4):
+				continue
+			var delta: Vector2i = LEAPS[i] if kind == KNIGHT else RAYS[i]
+			for d in range(1,steps+1):
+				var dst := square(pos + delta*d)
+				if dst < 0 or board[dst]*turn > 0:
+					break
+				_candidate(pseudo,src,dst)
+				if board[dst] != 0:
+					break
+	var legal: Array[Dictionary] = []
+	for move in pseudo:
+		var previous := board
+		_place(move)
+		if not threatened(move.to if move.src == king else king, -turn):
+			legal.append(move)
+		board = previous
+	return legal
+
+
+func _place(m: Dictionary) -> void:
+	board = board.duplicate()
+	board[m.src] = 0
+	board[m.capture] = 0
+	board[m.to] = turn*m.promote if m.promote else m.piece
+	if m.rook >= 0:
+		board[m.rook] = 0
+		board[(m.src+m.to)>>1] = turn*ROOK
+
+
+func advance(m: Dictionary) -> void:
+	_place(m)
+	rights &= ~(RIGHTS.get(m.src,0) | RIGHTS.get(m.to,0))
+	if absi(m.piece) == KING:
+		rights &= 12 if turn == 1 else 3
+	ep = (m.src+m.to)>>1 if absi(m.piece) == PAWN and absi(m.to-m.src)==16 else -1
+	halfmove = 0 if m.captured or absi(m.piece)==PAWN else halfmove+1
+	turn = -turn
+
+
+func _notation(m: Dictionary) -> String:
+	if m.rook >= 0:
+		return "O-O" if m.to > m.src else "O-O-O"
+	var tag: String = LETTER[absi(m.piece)]
+	var file := square_name(m.src)[0]
+	if absi(m.piece)==PAWN:
+		if m.captured:
+			tag = file
+	else:
+		var ambiguous := false
+		var same_rank := false
+		var same_file := false
+		for other in moves:
+			if other.src != m.src and other.piece == m.piece and other.to == m.to:
+				ambiguous = true
+				same_rank = same_rank or (other.src>>3 == m.src>>3)
+				same_file = same_file or (other.src%8 == m.src%8)
+		if ambiguous:
+			if not same_file or same_rank:
+				tag += file
+			if same_file:
+				tag += square_name(m.src)[1]
+	if m.captured:
+		tag += "x"
+	tag += square_name(m.to)
+	if m.promote:
+		tag += "=" + LETTER[m.promote]
+	return tag
+
+
+func play(move: Dictionary) -> bool:
+	if result != "" or not moves.has(move):
+		return false
+	history.append({"board":board,"ep":ep,"rights":rights,"clock":halfmove,
+		"move":move,"san":_notation(move)})
+	advance(move)
+	refresh()
+	if check:
+		history.back().san += "#" if moves.is_empty() else "+"
+	var key := position_key()
+	repetitions[key] = repetitions.get(key,0)+1
+	if result.is_empty() and repetitions[key] >= 3:
+		result = "Draw"
+		reason = "Threefold repetition"
+	return true
+
+
+func undo() -> void:
+	if history.is_empty():
+		return
+	repetitions[position_key()] -= 1
+	var prev: Dictionary = history.pop_back()
+	turn = -turn
+	board = prev.board
+	ep = prev.ep
+	rights = prev.rights
+	halfmove = prev.clock
+	refresh()
+
+
+func refresh() -> void:
+	check = threatened(board.find(turn*KING),-turn)
+	moves = legal_moves()
+	result = ""
+	reason = ""
+	if moves.is_empty():
+		result = side(-turn)+" wins" if check else "Draw"
+		reason = "Checkmate" if check else "Stalemate"
+	elif _insufficient():
+		result = "Draw"
+		reason = "Insufficient material"
+	elif halfmove >= 100:
+		result = "Draw"
+		reason = "Fifty-move rule"
+
+
+func timeout() -> void:
+	if not result.is_empty():
+		return
+	if _can_mate(-turn):
+		result = side(-turn)+" wins"
+		reason = "Time expired"
+	else:
+		result = "Draw"
+		reason = "Time · No mating material"
+
+
+func _can_mate(team: int) -> bool:
+	for piece in [PAWN,ROOK,QUEEN]:
+		if board.has(team*piece):
+			return true
+	# A lone minor can sometimes mate with help from the opponent's pieces.
+	if board.has(team*KNIGHT):
+		return board.count(team*KNIGHT)>1 or board.has(team*BISHOP) or board.has(-team*ROOK) \
+			or board.has(-team*PAWN) or board.has(-team*KNIGHT) or board.has(-team*BISHOP)
+	if not board.has(team*BISHOP):
+		return false
+	if board.has(-team*PAWN) or board.has(-team*KNIGHT):
+		return true
+	var colors := 0
+	for i in 64:
+		if absi(board[i])==BISHOP:
+			colors |= 1 << ((i+(i>>3))%2)
+	return colors==3
+
+
+func _insufficient() -> bool:
+	var bishops := 0
+	var knights := 0
+	for i in 64:
+		match absi(board[i]):
+			PAWN, ROOK, QUEEN:
+				return false
+			KNIGHT:
+				knights += 1
+			BISHOP:
+				bishops |= 1 << ((i+(i>>3))%2)
+	return (knights==0 and bishops!=3) or (knights==1 and bishops==0)
+

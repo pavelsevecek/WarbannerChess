@@ -1,0 +1,158 @@
+extends RefCounted
+## One non-blocking UCI session for opponent moves and player hints.
+
+const Chess = preload("res://game/chess.gd")
+const MatchClock = preload("res://game/match_clock.gd")
+const ARCHIVE = "res://bundle/stockfish-19.zip"
+const ARCHIVE_SHA256 = "3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7"
+const ENGINE_SHA256 = "45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd9854394901bcbd0"
+const CACHE = "user://stockfish-19/"
+const MIN_ELO = 1320
+const HINT = {"ms":1000}
+const LEVELS = [
+	{"name":"Easy", "elo":800, "candidates":48},
+	{"name":"Normal", "elo":1200, "candidates":5},
+	{"name":"Hard", "elo":1600, "ms":650},
+	{"name":"Expert", "elo":2000, "ms":1200},
+]
+enum State { OFF, UCI, READY, IDLE, SEARCHING }
+
+var error := ""
+var path := ""
+var _state := State.OFF
+var _level := {}
+var _process_info := {}
+var _pipe: FileAccess
+var _buffer := ""
+var _deadline := 0
+
+
+static func executable() -> String:
+	var override := OS.get_environment("STOCKFISH_PATH")
+	if not override.is_empty():
+		return override if FileAccess.file_exists(override) else ""
+	if OS.has_feature("editor"):
+		var name := "stockfish.exe" if OS.has_feature("windows") else "stockfish"
+		var built := ProjectSettings.globalize_path("res://third_party/stockfish/src/"+name)
+		if FileAccess.file_exists(built):
+			return built
+	if not OS.has_feature("windows") or not OS.has_feature("x86_64") or not FileAccess.file_exists(ARCHIVE):
+		return ""
+	# Windows needs a real path to launch an executable stored in the game pack.
+	var cached := ProjectSettings.globalize_path(CACHE+"stockfish.exe")
+	if FileAccess.file_exists(cached) and FileAccess.get_sha256(cached)==ENGINE_SHA256:
+		return cached
+	return cached if _unpack(cached) else ""
+
+
+static func _unpack(cached: String) -> bool:
+	if FileAccess.get_sha256(ARCHIVE)!=ARCHIVE_SHA256:
+		return false
+	var zip := ZIPReader.new()
+	if zip.open(ARCHIVE)!=OK or DirAccess.make_dir_recursive_absolute(cached.get_base_dir())!=OK:
+		return false
+	var temp := cached+".%d.tmp" % OS.get_process_id()
+	var files := {"Copying.txt":CACHE+"Copying.txt", "AUTHORS":CACHE+"AUTHORS",
+		"README.md":CACHE+"README.md", "stockfish-windows-x86-64-universal.exe":temp}
+	for file in files:
+		var output := FileAccess.open(files[file],FileAccess.WRITE)
+		if not output or not output.store_buffer(zip.read_file("stockfish/"+file)):
+			return false
+		output.close()
+	zip.close()
+	if FileAccess.get_sha256(temp)==ENGINE_SHA256 and DirAccess.rename_absolute(temp,cached)==OK:
+		return true
+	DirAccess.remove_absolute(temp)
+	return false
+
+
+func close() -> void:
+	if not _process_info.is_empty() and OS.is_process_running(_process_info.pid):
+		if error.is_empty():
+			_pipe.store_line("quit")
+		else:
+			OS.kill(_process_info.pid)
+	_process_info.clear()
+	_pipe = null
+	_buffer = ""
+	_state = State.OFF
+	error = ""
+
+
+func _send(command: String) -> void:
+	_pipe.store_line(command)
+	if _pipe.get_error()!=OK:
+		error = "Could not send a command to Stockfish."
+	_deadline = Time.get_ticks_msec()+10000
+
+
+func _configure(level: Dictionary) -> void:
+	_level = level
+	if level.has("elo"):
+		_send("setoption name UCI_LimitStrength value true")
+		_send("setoption name UCI_Elo value %d" % maxi(MIN_ELO,level.elo))
+	else:
+		_send("setoption name UCI_LimitStrength value false")
+	# Reset both the candidate pool and search memory when switching roles.
+	_send("setoption name MultiPV value %d" % level.get("candidates",1))
+	_send("ucinewgame")
+	_send("isready")
+	_state = State.READY
+
+
+func _search(game: Chess, level: Dictionary, clock: MatchClock) -> void:
+	# Replaying the full line also restores repetitions and special moves after undo.
+	var moves := game.uci_history()
+	_send("position startpos" if moves.is_empty() else "position startpos moves "+" ".join(moves))
+	# At its minimum Elo Stockfish 19 picks its move at depth one.
+	if level.has("candidates"):
+		_send("go depth 1")
+	else:
+		var budget: int = level.ms
+		if clock.preset!=MatchClock.UNLIMITED:
+			# Preserve the difficulty cap and leave time to receive a reply in short games.
+			var left: int = clock.remaining[game.turn]
+			budget = clampi(floori(left/30.+clock.increment_ms*.8),1,mini(budget,maxi(1,left-100)))
+		_send("go movetime %d" % budget)
+	_state = State.SEARCHING
+
+
+func poll_move(game: Chess, level: Dictionary, clock: MatchClock) -> Dictionary:
+	if _state==State.OFF:
+		if not path.is_empty():
+			_process_info = OS.execute_with_pipe(path,[],false)
+		if _process_info.is_empty():
+			error = "Could not start Stockfish."
+			return {}
+		_pipe = _process_info.stdio
+		_send("uci")
+		_state = State.UCI
+	elif _state==State.IDLE:
+		if level!=_level:
+			_configure(level)
+		else:
+			_search(game,level,clock)
+
+	# A read can end halfway through a line, including the bestmove itself.
+	var available := _pipe.get_length()
+	if available>0:
+		_buffer += _pipe.get_buffer(available).get_string_from_ascii()
+		var lines := _buffer.split("\n")
+		_buffer = lines[lines.size()-1]
+		for i in range(lines.size()-1):
+			var line := lines[i].strip_edges()
+			if _state==State.UCI and line=="uciok":
+				_configure(level)
+			elif _state==State.READY and line=="readyok":
+				_search(game,level,clock)
+			elif _state==State.SEARCHING and line.begins_with("bestmove "):
+				_state = State.IDLE
+				var move := game.find_uci(line.get_slice(" ",1))
+				if move.is_empty():
+					error = "Stockfish returned an illegal move."
+				return move
+	if not OS.is_process_running(_process_info.pid):
+		error = "Stockfish stopped unexpectedly."
+	elif Time.get_ticks_msec()>_deadline:
+		error = "Stockfish took too long to respond."
+	return {}

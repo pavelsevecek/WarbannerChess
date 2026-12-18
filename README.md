@@ -2,6 +2,10 @@
 
 Open **dist/Crownfall.exe** on Windows x64. Choose **Computer** or **Local player** and click **Start game**. Against Stockfish, choose White or Black and a difficulty from Easy to Expert. Your army starts at the bottom. If you pick Black, Stockfish makes the first move.
 
+**Time control** defaults to **Unlimited**. Choose 1, 3, 5, 10 or 30 minutes per player for a fixed clock. The other presets add time after each move. For example, **3+2** gives each player three minutes to start and two extra seconds per move. Other options are **1+1**, **2+1**, **5+3**, **10+5** and **15+10**.
+
+White's clock starts when play begins. Both clocks stay visible with the sidebar closed. They pause during move animations, in setup and help, and while a saved game is closed. Choosing a promotion uses your time. Undo restores both clocks to the start of the turn. Running out of time loses the game unless the opponent lacks mating material, in which case the game is drawn.
+
 Crownfall saves after every move and undo. Reopen an unfinished match and choose **Continue game** to pick up where you left off, or **New game** to change the setup. The saved match stays available until you click **Start game** and the new match starts. If Stockfish is due to move, it waits for you to continue. The save is stored in `%APPDATA%\Godot\app_userdata\Crownfall\autosave.json`.
 
 The menu shows approximate Elo targets. Easy is 800, Normal is 1200, Hard is 1600 and Expert is 2000. Hard and Expert use Stockfish's Elo limiter directly. Easy and Normal use its 1320 minimum and let it choose from more candidate moves at depth one. These estimates can differ from ratings on chess websites.
@@ -83,6 +87,7 @@ $godot = 'D:\programs\Godot\Godot_v4.8-stable_win64_console.exe'
 & $godot --headless --path . --script tests/rules.gd
 & $godot --headless --path . --script tests/play.gd
 & $godot --headless --path . --script tests/autosave.gd
+& $godot --headless --path . --script tests/time_control.gd
 & $godot --headless --path . --script tests/computer.gd
 & $godot --path . --resolution 1440x900 --script tests/view.gd
 ```

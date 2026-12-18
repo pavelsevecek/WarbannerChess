@@ -1,0 +1,7 @@
+.godot/
+.preview/
+bundle/stockfish-19.zip
+dist/
+*.blend[0-9]*
+__pycache__/
+
