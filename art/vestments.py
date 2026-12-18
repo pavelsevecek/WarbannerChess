@@ -206,7 +206,7 @@ def hem_weights(s,z):
             return {row_name(s,k):w for k,w in weights.items()}
 
 
-def skirts(cloth,j,s):
+def skirts(cloth,j,s,eastern=False):
     # Front and rear openings overlap at the girdle and flare toward the knee.
     # The linen layer wraps closer to the legs and is visible beneath the split.
     for under in [True,False]:
@@ -261,7 +261,9 @@ def skirts(cloth,j,s):
                 q=seam(1-v if rear else v,t*.982)
                 q.y+=(-1 if rear else 1)*.0046
                 return q
-            cloth.grid(9,22,band,lambda u,t:(.752+.246*u,.799-.795*t),weights,(s<0)!=rear)
+            # Use just the braided selvedge for the vizier's coat.
+            width=.062 if eastern else .246
+            cloth.grid(9,22,band,lambda u,t:(.752+width*u,.799-.795*t),weights,(s<0)!=rear)
 
 
 def stole(cloth,s):
@@ -362,12 +364,13 @@ def pose(j,action,t):
     return transforms
 
 
-def bind(j):
+def bind(j,eastern=False):
     cloth=Weave()
     pivots={'Girdle':j['hips'].pivot,'Breast':j['chest'].pivot}
     for s in (-1,1):
-        skirts(cloth,j,s)
-        stole(cloth,s)
+        skirts(cloth,j,s,eastern)
+        if not eastern:
+            stole(cloth,s)
         for k,z in enumerate(HEIGHTS):
             pivots[row_name(s,k)]=anchor(j,s,z)
 

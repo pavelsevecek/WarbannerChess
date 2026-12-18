@@ -14,11 +14,12 @@ const EDGE = Color("66604d")
 const BG = Color("10191d")
 const INK = Color("081014")
 const RED = Color("ff7956")
+const PREMOVE = Color("96ceff")
 const GRADE_COLORS = [Color("83dba5"),Color("ffbb60"),RED]
 const GRADE_MARKS = ["✓","?","??"]
 const GLYPHS = ["","♟","♞","♝","♜","♛","♚"]
 const WIDTH := 334.
-const FOOTER_HEIGHT := 92.
+const FOOTER_HEIGHT := 134.
 const HISTORY_ROW_HEIGHT := 26
 const SLIDE_SECONDS := .28
 const HINT_SPEED := 4.0
@@ -95,7 +96,7 @@ func _slide_panel(delta: float) -> void:
 
 
 func over_panel(at: Vector2) -> bool:
-	return at.x >= size.x-stage.panel_width or action_at(at) in ["panel","hint","latest"]
+	return at.x >= size.x-stage.panel_width or action_at(at) in ["panel","hint","latest","cancel"]
 
 
 func action_at(at: Vector2) -> String:
@@ -163,7 +164,7 @@ func _crown(at: Vector2) -> void:
 
 
 func _button(rect: Rect2, action: String, label: String, primary := false, enabled := true) -> void:
-	if enabled and (not table.busy or action in ["reset","flip","sound","panel"]):
+	if enabled and (not table.busy or action in ["reset","flip","sound","panel"] or modal=="promote"):
 		hits[action] = rect
 	else:
 		enabled = false
@@ -192,9 +193,10 @@ func _king(at: Vector2, light: bool, radius: int) -> void:
 	_text("♚",at+Vector2(0,radius*.46),roundi(radius*1.34),INK if light else PALE,symbols,true)
 
 
-func _choice(rect: Rect2, action: String, chosen: bool) -> Color:
-	hits[action] = rect
-	var hover := rect.has_point(mouse)
+func _choice(rect: Rect2, action: String, chosen: bool, enabled := true) -> Color:
+	if enabled:
+		hits[action] = rect
+	var hover := enabled and rect.has_point(mouse)
 	var fill := Color("33352e") if chosen else (Color("29383b") if hover else Color("182429"))
 	draw_rect(rect,fill)
 	draw_rect(rect,GOLD if chosen or hover else EDGE,false,1.5 if chosen else 1.)
@@ -252,22 +254,22 @@ func _setup(x: float, cx: float) -> void:
 		_text("♚",center+Vector2(0,13),38,PALE,symbols,true)
 		_text("Preparing Stockfish…",center+Vector2(0,88),23,PALE,serif,true)
 		return
-	_section(x,169,"OPPONENT")
-	_button(Rect2(x+28,180,134,40),"computer","Computer",table.menu_computer)
-	_button(Rect2(x+172,180,134,40),"local","Local player",not table.menu_computer)
+	_section(x,145,"OPPONENT")
+	_button(Rect2(x+28,156,134,36),"computer","Computer",table.menu_computer)
+	_button(Rect2(x+172,156,134,36),"local","Local player",not table.menu_computer)
 	if table.menu_computer:
-		_section(x,243,"PLAY AS")
+		_section(x,215,"PLAY AS")
 		for i in 2:
-			var rect := Rect2(x+28+i*144,254,134,42)
+			var rect := Rect2(x+28+i*144,226,134,38)
 			var color := 1 if i==0 else -1
 			var chosen: bool = table.menu_color==color
 			_choice(rect,Chess.side(color).to_lower(),chosen)
-			_king(rect.position+Vector2(32,21),i==0,15)
-			_text(Chess.side(color),rect.position+Vector2(61,27),18,PALE,sans)
-		_section(x,319,"DIFFICULTY")
+			_king(rect.position+Vector2(32,19),i==0,14)
+			_text(Chess.side(color),rect.position+Vector2(61,25),18,PALE,sans)
+		_section(x,287,"DIFFICULTY")
 		for i in Stockfish.LEVELS.size():
 			var level: Dictionary = Stockfish.LEVELS[i]
-			var rect := Rect2(x+28,330+i*33,278,30)
+			var rect := Rect2(x+28,298+i*33,278,30)
 			var chosen: bool = table.menu_level==i
 			_choice(rect,"level"+str(i),chosen)
 			_text(level.name,rect.position+Vector2(20,22),18,GOLD if chosen else PALE,sans)
@@ -275,38 +277,38 @@ func _setup(x: float, cx: float) -> void:
 			for bar in 4:
 				var h := 6+bar*4
 				draw_rect(Rect2(rect.position+Vector2(230+bar*8,25-h),Vector2(5,h)),GOLD if bar<=i else EDGE)
-		_evaluation_toggle(x,464,table.menu_evaluate)
+		_evaluation_toggle(x,432,table.menu_evaluate)
 	else:
-		_king(Vector2(cx-61,302),true,32)
-		_king(Vector2(cx+61,302),false,32)
-		_diamond(Vector2(cx,302),4,GOLD)
-		_text("Two players",Vector2(cx,379),26,PALE,serif,true)
-		_section(x,414,"CONTROLS")
-		_text("Click or drag to move.",Vector2(cx,441),17,PALE,sans,true)
-		_text("Press F to flip the board.",Vector2(cx,465),17,PALE,sans,true)
-		_text("Press F2 to toggle debug mode.",Vector2(cx,489),17,PALE,sans,true)
+		_king(Vector2(cx-61,270),true,32)
+		_king(Vector2(cx+61,270),false,32)
+		_diamond(Vector2(cx,270),4,GOLD)
+		_text("Two players",Vector2(cx,347),26,PALE,serif,true)
+		_section(x,382,"CONTROLS")
+		_text("Click or drag to move.",Vector2(cx,409),17,PALE,sans,true)
+		_text("Press F to flip the board.",Vector2(cx,433),17,PALE,sans,true)
+		_text("Press F2 to toggle debug mode.",Vector2(cx,457),17,PALE,sans,true)
 	var can_return: bool = table.started or not game.history.is_empty()
 	var bottom := size.y-FOOTER_HEIGHT
-	var start_y := bottom-100 if can_return else bottom-84
+	var start_y := bottom-92 if can_return else bottom-84
 	_time_control(x,cx,start_y)
-	_button(Rect2(x+28,start_y,278,48),"confirm","Start game",true)
+	_button(Rect2(x+28,start_y,278,44),"confirm","Start game",true)
 	if can_return:
 		var label := "Return to game" if table.started else "Back to saved game"
-		_button(Rect2(x+28,bottom-44,278,44),"cancel",label)
+		_button(Rect2(x+28,bottom-40,278,40),"cancel",label)
 	elif table.menu_computer:
 		_text("Powered by Stockfish",Vector2(cx,bottom-12),15,MUTED,sans,true)
 
 
 func _turn(x: float) -> void:
-	var c := Vector2(x+61,213)
+	var c := Vector2(x+61,189)
 	var turn: int = table.view_turn
 	var checked: bool = table.view_check
 	var light := turn==1
 	if not table.in_history() and game.reason in ["Checkmate","Time expired"]:
 		light = not light
-	draw_rect(Rect2(x+24,171,WIDTH-48,84),Color("1e282a"))
-	draw_rect(Rect2(x+24,171,WIDTH-48,84),Color("514e40"),false)
-	draw_rect(Rect2(x+24,171,3,84),Color("ba5841") if light else Color("5586ad"))
+	draw_rect(Rect2(x+24,147,WIDTH-48,84),Color("1e282a"))
+	draw_rect(Rect2(x+24,147,WIDTH-48,84),Color("514e40"),false)
+	draw_rect(Rect2(x+24,147,3,84),Color("ba5841") if light else Color("5586ad"))
 	_king(c,light,24)
 	var status := Chess.side(turn)+" to move"
 	var note := "Move "+str((table.view_ply>>1)+1)
@@ -319,25 +321,26 @@ func _turn(x: float) -> void:
 		note = Chess.side(turn)+"   ·   "+note
 	if checked:
 		note += "   ·   Check"
-	if table.selected>=0 and not table.busy:
-		note = Chess.NAMES[absi(game.board[table.selected])]+" on "+Chess.square_name(table.selected)
+	var board: PackedInt32Array = table.input_position.board
+	if table.selected>=0:
+		note = Chess.NAMES[absi(board[table.selected])]+" on "+Chess.square_name(table.selected)
 		if checked:
 			note += "   ·   Check"
-	elif table.hover>=0 and game.board[table.hover] and not table.busy and not checked:
-		var piece: int = game.board[table.hover]
+	elif table.hover>=0 and board[table.hover] and not checked:
+		var piece: int = board[table.hover]
 		note = Chess.side(signi(piece))+" "+Chess.NAMES[absi(piece)].to_lower()+" on "+Chess.square_name(table.hover)
 	if not table.in_history() and not game.result.is_empty():
 		status = game.result
 		note = game.reason
-	_text(status,Vector2(x+101,211),23,PALE,serif)
-	_text(note,Vector2(x+102,235),15,RED if checked else MUTED,sans)
+	_text(status,Vector2(x+101,187),23,PALE,serif)
+	_text(note,Vector2(x+102,211),15,RED if checked else MUTED,sans)
 
 
 func _ledger(x: float) -> void:
-	var top := 294
+	var top := 270
 	if table.computer_side!=0 and modal!="resume":
-		_evaluation_toggle(x,263,table.evaluate_moves)
-		top = 315
+		_evaluation_toggle(x,239,table.evaluate_moves)
+		top = 291
 	_section(x,top,"MOVE HISTORY")
 	_text("#",Vector2(x+51,top+30),15,MUTED,sans,true)
 	_text("White (you)" if table.computer_side==-1 else "White",Vector2(x+131,top+30),16,PALE,sans,true)
@@ -378,6 +381,31 @@ func _ledger(x: float) -> void:
 		draw_rect(Rect2(x+WIDTH-24,first_y+track*start/float(count),4,track*capacity/float(count)),GOLD)
 
 
+func _premoves(board_width: float) -> void:
+	var count: int = table.premoves.size()
+	var width := 238.+count*84.
+	var box := Rect2((board_width-width)*.5,16,width,40)
+	draw_rect(box,BG)
+	draw_rect(box,EDGE,false,1.)
+	draw_rect(Rect2(box.position,Vector2(3,40)),PREMOVE)
+	var at := box.position+Vector2(70,26)
+	_text("Premoves  %d/%d" % [count,table.MAX_PREMOVES],at,16,PREMOVE,sans,true)
+	at.x += 66
+	for move in table.premoves:
+		draw_line(at-Vector2(0,17),at+Vector2(0,5),EDGE)
+		var label := Chess.square_name(move.src)+"–"+Chess.square_name(move.to)
+		if move.promote:
+			label += "="+Chess.LETTER[move.promote]
+		_text(label,at+Vector2(42,0),17,PALE,sans,true)
+		at.x += 84
+	var clear := Rect2(at.x,box.position.y,102,box.size.y)
+	hits.cancel = clear
+	var hot := clear.has_point(mouse)
+	draw_rect(clear,Color("29383b") if hot else Color("182429"))
+	draw_rect(clear,GOLD if hot else EDGE,false,1.)
+	_text("Clear (Esc)",clear.get_center()+Vector2(0,6),16,GOLD if hot else PALE,sans,true)
+
+
 func _move_grade(board_width: float) -> void:
 	# Keep the player's last grade visible through the computer's reply.
 	if table.busy and game.turn!=table.computer_side:
@@ -400,7 +428,7 @@ func _move_grade(board_width: float) -> void:
 func _prisoners(x: float, y: float) -> void:
 	_section(x,y,"CAPTURED")
 	for team in [1,-1]:
-		var row := y+40 if team==1 else y+80
+		var row := y+34 if team==1 else y+68
 		_text("By "+Chess.side(team),Vector2(x+30,row),15,MUTED,sans)
 		var taken := []
 		for idx in table.view_ply:
@@ -542,8 +570,15 @@ func _clocks() -> void:
 
 func _scene_buttons(x: float) -> void:
 	for i in 2:
-		var night := i==1
 		var rect := Rect2(x+28+i*144,size.y-FOOTER_HEIGHT+10,134,36)
+		var eastern := i==1
+		var chosen := stage.eastern==eastern
+		_choice(rect,"eastern" if eastern else "knights",chosen,not table.busy)
+		var tint := MUTED if table.busy else (GOLD if chosen else PALE)
+		_text("Middle Eastern" if eastern else "Medieval Knights",rect.get_center()+Vector2(0,5),15,tint,sans,true)
+	for i in 2:
+		var night := i==1
+		var rect := Rect2(x+28+i*144,size.y-FOOTER_HEIGHT+52,134,36)
 		var chosen := stage.night==night
 		var fill := _choice(rect,"night" if night else "day",chosen)
 		var tint := GOLD if chosen else PALE
@@ -632,25 +667,25 @@ func _sidebar(x: float) -> void:
 	draw_rect(Rect2(x+6,0,1,bottom),Color("514934"))
 	for i in [26.,bottom-26.]:
 		_diamond(Vector2(x+6,i),5,GOLD)
-	_crown(Vector2(cx,53))
-	_text("CROWNFALL",Vector2(cx,111),32,PALE,title,true)
+	_crown(Vector2(cx,36))
+	_text("CROWNFALL",Vector2(cx,87),32,PALE,title,true)
 	_scene_buttons(x)
 	if modal in ["new","resume"] and not table.busy:
 		_footer_link(x+56,84,"credits","Credits")
 	if not volume_open:
 		_audio_buttons(x)
 	if modal=="new":
-		_text("NEW GAME",Vector2(cx,139),13,GOLD,caption,true)
+		_text("NEW GAME",Vector2(cx,115),13,GOLD,caption,true)
 		_setup(x,cx)
 		return
 	var mode := "LOCAL  •  TWO PLAYERS"
 	if table.computer_side!=0:
 		mode = "STOCKFISH  •  "+Stockfish.LEVELS[table.difficulty].name.to_upper()
-	_text(mode,Vector2(cx,139),13,GOLD,caption,true)
+	_text(mode,Vector2(cx,115),13,GOLD,caption,true)
 	_turn(x)
 	_ledger(x)
 	var actions_end := bottom-FOOTER_HEIGHT
-	_prisoners(x,actions_end-291)
+	_prisoners(x,actions_end-273)
 	draw_line(Vector2(x+30,actions_end-174),Vector2(x+WIDTH-30,actions_end-174),EDGE)
 	if modal=="resume":
 		if table.engine_missing and not table.busy:
@@ -661,7 +696,7 @@ func _sidebar(x: float) -> void:
 			var label := "Preparing Stockfish…" if table.busy else "Saved game"
 			_text(label,Vector2(cx,actions_end-130),23,PALE,serif,true)
 			_button(Rect2(x+28,actions_end-100,278,48),"resume","Continue game",true)
-		_button(Rect2(x+28,actions_end-44,278,44),"new","New game")
+		_button(Rect2(x+28,actions_end-40,278,40),"new","New game")
 		return
 	_button(Rect2(x+28,actions_end-150,134,47),"undo","↶  Undo",false,table.can_undo())
 	_button(Rect2(x+172,actions_end-150,134,47),"flip","⇄  Flip board")
@@ -711,7 +746,7 @@ func _dialog() -> void:
 	hits.clear()
 	draw_rect(Rect2(Vector2.ZERO,size),Color("03080aaf"))
 	var c := size*.5
-	var h := 523 if modal=="help" else 270
+	var h := 556 if modal=="help" else 270
 	var rect := Rect2(c-Vector2(254,h*.5),Vector2(508,h))
 	draw_rect(rect,BG)
 	draw_rect(rect,GOLD,false,1.5)
@@ -720,11 +755,12 @@ func _dialog() -> void:
 	var titles := {"help":"Controls","engine_error":"Computer unavailable","promote":"Promote your pawn"}
 	_text(titles[modal],Vector2(c.x,y),29,PALE,serif,true)
 	if modal=="help":
-		var keys := [["Select and move","Click or drag"],["Look around","Right drag"],
+		var keys := [["Select and move","Click or drag"],["Queue up to 5 premoves","Move during animation"],
+		["Look around","Right drag"],
 		["Zoom at pointer","Scroll wheel"],["Pan while zoomed","Middle drag"],
 		["Flip board / reset view","F  /  R"],["Review moves","Click a move or use ← →"],
 		["Show or hide hint","H"],
-		["Undo a move","Ctrl + Z"],["Cancel or exit review","Esc"],
+		["Undo a move","Ctrl + Z"],["Cancel, clear queue or exit","Esc"],
 		["Debug mode (FPS counter)","F2"]]
 		for i in keys.size():
 			_text(keys[i][0],Vector2(c.x-203,y+53+i*33),17,MUTED,sans)
@@ -757,17 +793,19 @@ func _field() -> void:
 		var last: Dictionary = game.history[table.view_ply-1].move
 		cells[last.src]=1
 		cells[last.to]=1
-	if not table.busy:
-		if table.selected>=0:
-			cells[table.selected]=2
-			for sq in table.targets:
-				cells[sq]=5 if table.targets[sq][0].captured else 3
-		if table.view_check:
-			cells[table.view_board.find(table.view_turn*Chess.KING)]=4
+	for move in table.premoves:
+		cells[move.src]=6
+		cells[move.to]=7
+	if table.selected>=0:
+		cells[table.selected]=2
+		for sq in table.targets:
+			cells[sq]=5 if table.targets[sq][0].captured else 3
+	if not table.busy and table.view_check:
+		cells[table.view_board.find(table.view_turn*Chess.KING)]=4
 	for sq in stage.pieces:
 		cells[sq]+=8
 	stage.earth.set_shader_parameter("cells",cells)
-	stage.earth.set_shader_parameter("hover",table.hover if modal=="" and not table.busy else -1)
+	stage.earth.set_shader_parameter("hover",table.hover if modal=="" else -1)
 	_update_hint(table.hint_move)
 
 
@@ -789,6 +827,8 @@ func _draw() -> void:
 			right = _history_button(right)-10.
 		if table.can_hint():
 			_hint_button(right)
+		if not table.premoves.is_empty():
+			_premoves(board_width)
 		if table.save_failed:
 			_text("Could not save game",Vector2(board_width*.5,size.y-32),18,RED,sans,true,5)
 		elif table.evaluate_moves and not table.in_history():

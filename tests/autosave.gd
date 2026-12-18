@@ -93,8 +93,12 @@ func test_settings() -> void:
 	var volume: Rect2 = table.hud.hits.volume
 	var mute: Rect2 = table.hud.hits.sound
 	var day: Rect2 = table.hud.hits.day
-	verify(table.hud.hits.confirm.end.y<=day.position.y and day.end.y<=volume.position.y
-		and mute.position.y==volume.position.y,"lighting sits between Start game and audio")
+	var eastern: Rect2 = table.hud.hits.eastern
+	verify(not table.stage.eastern and table.hud.action_at(eastern.get_center())=="eastern",
+		"first launch defaults to knights and offers the Middle Eastern set")
+	verify(table.hud.hits.confirm.end.y<=eastern.position.y and eastern.end.y<=day.position.y
+		and day.end.y<=volume.position.y and mute.position.y==volume.position.y,
+		"pieces and lighting sit between Start game and audio")
 	table._action("volume")
 	await process_frame
 	await process_frame
@@ -114,7 +118,16 @@ func test_settings() -> void:
 	table._set_volume("effects_volume",47)
 	for action in ["black","level3","time_5+3","evaluate","sound","night"]:
 		table._action(action)
+	var tower: String = table.stage.pieces[0].scene_file_path
+	mouse.position = eastern.get_center()
+	mouse.pressed = true
+	table._input(mouse)
+	mouse.pressed = false
+	table._input(mouse)
+	verify(table.stage.eastern and table.stage.pieces[0].scene_file_path!=tower,
+		"clicking Middle Eastern swaps the tower for a catapult immediately")
 	await open_table()
+	verify(table.stage.eastern,"restore the piece set before the first move")
 	verify(table.stage.night and table.stage.torches.visible,"restore night before the first move")
 	verify(not table.sound and not table.menu_music.playing,"restore mute before menu music starts")
 	verify(table.music_volume==0 and table.effects_volume==47,"master mute preserves both levels")
@@ -135,28 +148,29 @@ func test_settings() -> void:
 	verify(table.hud.modal=="resume" and table.computer_side==0 and table.clock.preset=="Unlimited",
 		"preferences leave the saved match intact")
 	verify(table.stage.night and table.hud.hits.has("day"),"saved-game screen uses the current scene")
+	verify(table.stage.eastern and table.hud.hits.eastern==eastern,"saved-game screen keeps the piece set")
 	var new_game: Rect2 = table.hud.hits.new
-	verify(new_game.size.x==table.hud.hits.resume.size.x and new_game.end.y<=day.position.y
+	verify(new_game.size.x==table.hud.hits.resume.size.x and new_game.end.y<=eastern.position.y
 		and table.hud.hits.day==day and table.hud.hits.credits.position.y==volume.position.y
 		and table.hud.hits.volume==volume and table.hud.hits.sound==mute,
-		"saved-game menu preserves both footer rows")
+		"saved-game menu preserves the footer rows")
 	table._action("new")
 	await process_frame
 	await process_frame
-	verify(table.hud.hits.cancel==new_game and table.hud.hits.day==day,
-		"Back to saved game uses the same full-width row above lighting")
+	verify(table.hud.hits.cancel==new_game and table.hud.hits.eastern==eastern,
+		"Back to saved game uses the same full-width row above the piece selector")
 	verify(table.menu_computer and table.menu_time=="5+3","new game uses preferences")
 	table._set_volume("music_volume",62)
-	for action in ["local","time_1+1","sound","day","cancel"]:
+	for action in ["local","time_1+1","sound","day","knights","cancel"]:
 		table._action(action)
 	await open_table()
-	verify(not table.stage.night,"scene changes survive cancel and reopening")
+	verify(not table.stage.night and not table.stage.eastern,"appearance survives cancel and reopening")
 	verify(table.menu_computer and table.menu_time=="5+3" and table.sound,
 		"cancel restores setup but keeps the sound change")
 	verify(table.music_volume==62 and table.effects_volume==47,"volume survives cancel and reopening")
 	DirAccess.remove_absolute(save_path)
 
-	SaveFile.write(settings_path,{"computer":"false","color":0,"difficulty":1.5,"night":"yes",
+	SaveFile.write(settings_path,{"computer":"false","color":0,"difficulty":1.5,"night":"yes","piece_set":"obsolete",
 		"time_control":"obsolete","evaluate_moves":1,"sound":false,"music_volume":"quiet","effects_volume":120})
 	await open_table()
 	verify(table.menu_computer and table.menu_color==1 and table.menu_level==1
@@ -164,6 +178,7 @@ func test_settings() -> void:
 		"ignore invalid choices independently")
 	verify(table.music_volume==80 and table.effects_volume==80,"invalid volumes fall back safely")
 	verify(not table.stage.night,"invalid scene falls back to day")
+	verify(not table.stage.eastern,"unknown piece set falls back to knights")
 	DirAccess.remove_absolute(settings_path)
 
 
@@ -180,6 +195,8 @@ func run() -> void:
 	table._action("confirm")
 	for move in ["e2e4","d7d5","e4d5"]:
 		table.execute(table.game.find_uci(move))
+		table._action("eastern")
+		verify(not table.stage.eastern,"piece change blocked during "+move)
 		var saved := Autosave.read(save_path)
 		verify(not saved.is_empty() and saved.game.history.size()==table.game.history.size()+1,"saved during "+move)
 		while table.busy:
@@ -194,6 +211,14 @@ func run() -> void:
 	verify(table.hud.modal=="resume" and FileAccess.file_exists(save_path),"cancel keeps save")
 	table._action("resume")
 	verify(table.started and table.hud.modal=="" and table.computer_side==0,"continue local match")
+	table._view_history(0)
+	table._action("eastern")
+	verify(table.stage.eastern and table.view_ply==0 and table.stage.pieces.size()==32
+		and table.game.board==board,"changing pieces preserves the reviewed and live positions")
+	table._action("latest")
+	table._action("knights")
+	verify(not table.stage.eastern and table.stage.pieces.size()==31 and table.game.board==board,
+		"switching back preserves the capture")
 	table._action("undo")
 	await open_table()
 	verify(table.game.uci_history()==PackedStringArray(["e2e4","d7d5"]) and table.stage.pieces.size()==32,"undo persisted")

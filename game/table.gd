@@ -8,6 +8,7 @@ const HistoryHint = preload("res://game/history_hint.gd")
 const Autosave = preload("res://game/autosave.gd")
 const SaveFile = preload("res://game/save_file.gd")
 const MatchClock = preload("res://game/match_clock.gd")
+const MAX_PREMOVES := 5
 const MUSIC_FADE_SECONDS := 1.6
 const TRACK_OVERLAP := 8.
 const MATCH_TRACKS = [
@@ -82,6 +83,9 @@ var selected := -1
 var hover := -1
 var targets := {}
 var busy := false
+var premoves: Array[Dictionary] = []
+var _after_move: Chess
+var input_position := game
 var sound := true
 var music_volume := DEFAULT_VOLUME
 var effects_volume := DEFAULT_VOLUME
@@ -142,6 +146,8 @@ func _ready() -> void:
 		menu_evaluate = evaluate_moves
 	var settings := SaveFile.read(settings_path)
 	_apply_setup(settings)
+	if settings.get("piece_set") is String:
+		stage.eastern = settings.piece_set=="eastern"
 	if settings.get("night") is bool:
 		stage.night = settings.night
 	if settings.get("sound") is bool:
@@ -234,6 +240,11 @@ func _can_play() -> bool:
 		and game.result.is_empty() and not computer_turn()
 
 
+func _can_select() -> bool:
+	return started and (not busy or _after_move!=null) and hud.modal=="" and not in_history() \
+		and input_position.result.is_empty() and premoves.size()<MAX_PREMOVES
+
+
 func can_hint() -> bool:
 	if in_history():
 		return started and not busy and hud.modal==""
@@ -269,7 +280,8 @@ func _process(delta: float) -> void:
 		engine_missing = path.is_empty()
 		if not engine_missing:
 			_start_game(path)
-	if not _hint_position and (busy or hud.modal!="" or not computer_turn()):
+	# Choosing a promotion for a premove mustn't stop the opponent's clock or search.
+	if not _hint_position and (busy or hud.modal not in ["","promote"] or not computer_turn()):
 		return
 	var state := _hint_position if _hint_position else game
 	var level: Dictionary = Stockfish.HINT if _hint_position else Stockfish.LEVELS[difficulty]
@@ -282,6 +294,7 @@ func _process(delta: float) -> void:
 				engine.close()
 				return
 		clock.pause()
+		_clear_premoves()
 		hud.modal = "engine_error"
 	elif not move.is_empty():
 		if _hint_position:
@@ -295,7 +308,9 @@ func _start_game(path: String) -> void:
 	_clear_hint()
 	engine.close()
 	engine.path = path
-	if hud.modal!="resume":
+	if hud.modal=="resume":
+		_update_input_position()
+	else:
 		_previous_setup.clear()
 		computer_side = -menu_color if menu_computer else 0
 		difficulty = menu_level
@@ -321,16 +336,13 @@ func _tick_clock() -> bool:
 	game.timeout()
 	_clear_hint()
 	hud.modal = ""
-	pending = -1
-	drag_from = -1
-	hover = -1
-	select(-1)
 	_save()
 	_finish_game()
 	return true
 
 
 func _finish_game() -> void:
+	_clear_premoves()
 	engine.close()
 	_view_history(game.history.size())
 	hud.banner.play(game,computer_side)
@@ -371,6 +383,7 @@ func _save_settings() -> void:
 	if settings_path.is_empty():
 		return
 	var settings := _setup_values()
+	settings.piece_set = "eastern" if stage.eastern else "knights"
 	settings.night = stage.night
 	settings.sound = sound
 	settings.music_volume = music_volume
@@ -480,29 +493,95 @@ func _stop_sounds() -> void:
 		player.stop()
 
 
-func select(sq: int) -> void:
+func _clear_selection() -> void:
+	hover = -1
+	drag_from = -1
+	pending = -1
+	selected = -1
+	targets.clear()
+	if hud.modal=="promote":
+		hud.modal = ""
+
+
+func _clear_premoves() -> void:
+	premoves.clear()
+	_clear_selection()
+	_update_input_position()
+
+
+func _update_input_position() -> void:
+	input_position = _after_move if _after_move else game
+	if not input_position.result.is_empty():
+		premoves.clear()
+		_clear_selection()
+		return
+	# Once the reply is known, resolve the first move against real legal moves.
+	# Its victim or en passant capture square may differ from the prediction.
+	if not premoves.is_empty() and input_position.turn!=computer_side:
+		var first := premoves[0]
+		var actual := input_position.find_uci(Chess.uci(first))
+		if actual.is_empty() or actual.piece!=first.piece:
+			premoves.clear()
+			_clear_selection()
+			return
+		premoves[0] = actual
+	# Pick from the end of the planned line, even if a model is still in transit.
+	if not premoves.is_empty() or input_position.turn==computer_side:
+		input_position = Chess.new(input_position)
+		for move in premoves:
+			input_position.turn = signi(move.piece)
+			input_position.advance(move)
+		if input_position.turn==computer_side:
+			# Skip the unknown reply. Only the live board can confirm a capture.
+			input_position.turn = -computer_side
+			input_position.ep = -1
+			input_position.moves = input_position.premove_candidates()
+		else:
+			input_position.moves = input_position.legal_moves()
+	# A click or drag can straddle the end of an animation or search.
+	if selected>=0:
+		_set_targets(selected)
+		if selected<0 or (pending>=0 and not targets.has(pending)):
+			_clear_selection()
+
+
+func _set_targets(sq: int) -> void:
 	targets.clear()
 	selected = -1
-	if sq<0 or not _can_play() or game.board[sq]*game.turn<=0:
+	if sq<0 or input_position.board[sq]*input_position.turn<=0:
 		return
 	selected = sq
-	for m in game.moves:
+	for m in input_position.moves:
 		if m.src==sq:
 			if not targets.has(m.to):
 				targets[m.to]=[]
 			targets[m.to].append(m)
-	_play(effects.pick)
+
+
+func select(sq: int) -> void:
+	_set_targets(sq if _can_select() else -1)
+	if selected>=0:
+		_play(effects.pick)
 
 
 func destination(sq: int) -> void:
-	if not targets.has(sq) or not _can_play():
+	if not targets.has(sq) or not _can_select():
 		return
 	if targets[sq].size()>1:
 		_show_hint = false
 		pending = sq
 		hud.modal = "promote"
 	else:
-		execute(targets[sq][0])
+		_submit(targets[sq][0])
+
+
+func _submit(move: Dictionary) -> void:
+	_clear_selection()
+	if _can_play():
+		execute(move)
+	elif _can_select():
+		premoves.append(move)
+		_update_input_position()
 
 
 func _review_search(deadline: int, only_move := "") -> Dictionary:
@@ -545,17 +624,15 @@ func execute(move: Dictionary) -> void:
 	clock.finish_move(game.turn)
 	_clear_hint()
 	busy = true
-	hover = -1
-	drag_from = -1
-	select(-1)
 	# Lock in the accepted move even if the app closes during the animation.
 	_save(move)
+	_after_move = Chess.new(game)
+	_after_move.play(move)
+	_update_input_position()
 	_grade = ""
 	if computer_turn():
 		# Analyze the reply during the animation without advancing the live board.
-		var next := Chess.new(game)
-		next.play(move)
-		_prepare_hint(next)
+		_prepare_hint(_after_move)
 	elif evaluate_moves and computer_side!=0:
 		_review_move(move)
 	if live:
@@ -563,6 +640,7 @@ func execute(move: Dictionary) -> void:
 	while reviewing:
 		await get_tree().process_frame
 	game.play(move)
+	_after_move = null
 	if not _grade.is_empty():
 		game.history.back().grade = _grade
 		_save()
@@ -575,13 +653,20 @@ func execute(move: Dictionary) -> void:
 	if not game.result.is_empty():
 		_finish_game()
 	else:
+		_update_input_position()
 		clock.start()
 		if live and game.check:
 			_play(effects.check)
+		if not premoves.is_empty() and not computer_turn():
+			execute(premoves.pop_front())
 
 
 func _action(key: String) -> void:
-	if busy and key not in ["reset","flip","sound","volume","panel","day","night"]:
+	if busy and key=="cancel" and hud.modal in ["","promote"]:
+		_clear_premoves()
+		return
+	if busy and key not in ["reset","flip","sound","volume","panel","day","night"] \
+			and not (hud.modal=="promote" and key.is_valid_int()):
 		return
 	if hud.credits.visible or key=="credits":
 		hud.hits.clear()
@@ -593,11 +678,12 @@ func _action(key: String) -> void:
 		hud.modal = ""
 		for m in targets[pending]:
 			if m.promote==key.to_int():
-				execute(m)
+				_submit(m)
 				break
 		return
 	if key in ["help","new"]:
 		clock.pause()
+		_clear_premoves()
 		_show_hint = false
 		history_hint.shown = false
 		if computer_turn():
@@ -650,10 +736,12 @@ func _action(key: String) -> void:
 			if hud.modal in ["help","new"] and game.result.is_empty():
 				clock.start()
 			hud.modal = ""
-			pending = -1
-			select(-1)
+			_clear_premoves()
 		"reset","flip":
 			stage.reset_view(key=="flip")
+		"knights","eastern":
+			stage.eastern = key=="eastern"
+			_save_settings()
 		"day","night":
 			stage.night = key=="night"
 			_save_settings()
@@ -715,6 +803,7 @@ func _action(key: String) -> void:
 			if key=="continue_local":
 				_clear_hint()
 				computer_side = 0
+				_clear_premoves()
 				evaluate_moves = false
 				_save()
 				started = true
@@ -730,10 +819,7 @@ func _refresh(ply := -1) -> void:
 	hud.banner.hide()
 	history_hint.clear()
 	_show_hint = false
-	select(-1)
-	hover = -1
-	drag_from = -1
-	pending = -1
+	_clear_premoves()
 	view_ply = game.history.size() if ply<0 else ply
 	hud.reveal_move(view_ply)
 	stage.populate(view_board)
@@ -826,10 +912,10 @@ func _input(event: InputEvent) -> void:
 		elif panning:
 			stage.pan(event.position,event.relative)
 		hover = -1
-		if _can_play() and not (orbiting or panning or hud.over_panel(event.position)):
+		if _can_select() and not (orbiting or panning or hud.over_panel(event.position)):
 			hover = stage.pick(event.position,targets.keys())
 		var interactive := hud.action_at(event.position)!="" or (hover>=0 and
-			(targets.has(hover) or game.board[hover]*game.turn>0))
+			(targets.has(hover) or input_position.board[hover]*input_position.turn>0))
 		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if interactive else Input.CURSOR_ARROW)
 	if event is InputEventMouseButton:
 		_mouse(event)
@@ -863,7 +949,7 @@ func _mouse(event: InputEventMouseButton) -> void:
 				if hud.banner.visible:
 					hud.banner.hide()
 					return
-				if not _can_play():
+				if not _can_select():
 					return
 				var sq := stage.pick(pos,targets.keys())
 				if targets.has(sq):
@@ -878,7 +964,7 @@ func _mouse(event: InputEventMouseButton) -> void:
 				var panel_click := pressed=="panel" and hud.modal=="" and pos.distance_to(down_pos)<=9
 				if panel_click or (pressed!="" and pressed==hud.action_at(pos)):
 					_action(pressed)
-				elif not blocked and not busy and drag_from>=0 and drag_from==selected and pos.distance_to(down_pos)>9:
+				elif not blocked and drag_from>=0 and drag_from==selected and pos.distance_to(down_pos)>9:
 					destination(stage.pick(pos,targets.keys()))
 				pressed = ""
 				drag_from = -1

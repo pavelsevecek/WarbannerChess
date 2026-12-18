@@ -8,11 +8,16 @@ const Torches = preload("res://game/torches.gd")
 const MODEL = [null, preload("res://assets/pawn.glb"), preload("res://assets/knight.glb"),
 	preload("res://assets/bishop.glb"), preload("res://assets/rook.glb"),
 	preload("res://assets/queen.glb"), preload("res://assets/king.glb")]
+const EASTERN_MODEL = [null, preload("res://assets/eastern_pawn.glb"), preload("res://assets/eastern_knight.glb"),
+	preload("res://assets/eastern_bishop.glb"), preload("res://assets/eastern_rook.glb"),
+	preload("res://assets/eastern_queen.glb"), preload("res://assets/eastern_king.glb")]
 const SIZE = [0., .94, .95, 1., 1., 1.10, 1.08]
 const REST_ELEVATION := 49.0
 const MAX_3D_PIXELS := 1920 * 1200
 const SWORD_REACH := .965*SIZE[Chess.PAWN]
+const SPEAR_TIP := Vector3(0,.683,-.031) # Relative to the right wrist.
 const GUARD_TURN := -.57
+const SHIELD_TURN := .65
 const IMPACT_FRAME := 17.
 const STAFF_IMPACT := 18.
 const STAFF_REACH := 1.16
@@ -34,6 +39,16 @@ const MOUNTED_IMPACT := 24.
 const DIST := 27.
 var panel_width := 0.
 var pieces := {}
+var eastern := false:
+	set(value):
+		if eastern == value:
+			return
+		eastern = value
+		# Swap the displayed position, which can be an earlier ply in the history.
+		for sq in pieces.keys():
+			var old: Node3D = pieces[sq]
+			old.queue_free()
+			spawn(sq,old.get_meta("piece"))
 var camera := Camera3D.new()
 var elevation := REST_ELEVATION
 var yaw := 0.
@@ -44,6 +59,7 @@ var materials := {}
 var soldier_materials := {}
 var vestments := {}
 var bishop_portrait := StandardMaterial3D.new()
+var guard_portrait: StandardMaterial3D
 var siege_materials := {}
 var regalia := {}
 var portraits := {}
@@ -75,6 +91,8 @@ func _ready() -> void:
 	bishop_portrait.emission = Color.BLACK
 	bishop_portrait.emission_texture = bishop_portrait.albedo_texture
 	bishop_portrait.emission_energy_multiplier = .17
+	guard_portrait = bishop_portrait.duplicate()
+	guard_portrait.albedo_color = Color("dcaa86")
 	for color in [1,-1]:
 		var m := StandardMaterial3D.new()
 		m.albedo_texture = preload("res://assets/ivory.png") if color==1 else preload("res://assets/obsidian.png")
@@ -283,6 +301,8 @@ func _paint(model: Node, team: int) -> void:
 			mesh.layers |= Torches.SHADOW_CASTERS
 		if mesh.name == "Vestments":
 			mesh.material_override = vestments[team]
+		elif mesh.name == "GuardPortrait" or (mesh.name.ends_with("Eyelid") and mesh.get_parent().name=="GuardPortrait"):
+			mesh.material_override = guard_portrait
 		elif model.has_meta("bishop") and (mesh.name == "BishopPortrait" or mesh.name.ends_with("Eyelid")):
 			mesh.material_override = bishop_portrait
 		elif model.has_meta("king") and (mesh.name == "KingPortrait" or mesh.name.ends_with("Eyelid") or mesh.name.ends_with("Hand")):
@@ -303,11 +323,14 @@ static func facing(sq: int, color: int, mounted := false) -> float:
 
 
 func spawn(sq: int, piece: int) -> Node3D:
-	var model: Node3D = MODEL[absi(piece)].instantiate()
+	var models := EASTERN_MODEL if eastern else MODEL
+	var model: Node3D = models[absi(piece)].instantiate()
 	add_child(model)
 	model.set_meta("piece",piece)
 	if absi(piece)==Chess.PAWN:
 		model.set_meta("foot_soldier",true)
+		if eastern:
+			model.set_meta("spear",model.find_child("RightGauntlet",true,false))
 	elif absi(piece)==Chess.BISHOP:
 		model.set_meta("bishop",model.find_child("BattleStaff",true,false))
 	elif absi(piece)==Chess.QUEEN:
@@ -318,6 +341,8 @@ func spawn(sq: int, piece: int) -> Node3D:
 		model.set_meta("mounted",true)
 	elif absi(piece)==Chess.ROOK:
 		model.set_meta("siege",model.find_children("Wheel_*","MeshInstance3D",true,false))
+		if eastern:
+			model.set_meta("shot",model.find_child("Shot",true,false))
 	var team := signi(piece)
 	_paint(model,team)
 	model.scale = Vector3.ONE*SIZE[absi(piece)]
@@ -383,16 +408,23 @@ func pick(mouse: Vector2, targets: Array) -> int:
 	# Keep exact square centers usable even on a crowded back rank.
 	if tile in targets or (tile >= 0 and surface(mouse).distance_to(center(tile)) < .055):
 		return tile
-	# The cross and upper shaft extend beyond the bishop's square in projection.
+	# Long weapons and the loaded catapult cup can project outside their square.
 	for sq in pieces:
-		if not pieces[sq].has_meta("bishop"):
+		var model: Node3D = pieces[sq]
+		if model.has_meta("shot"):
+			var shot: Node3D = model.get_meta("shot")
+			var cup := project(shot.global_position)
+			if mouse.distance_to(cup)<cup.distance_to(project(shot.global_position+camera.basis.x*.16)):
+				return sq
+		var spear := model.has_meta("spear")
+		if not spear and not model.has_meta("bishop"):
 			continue
-		var staff: Node3D = pieces[sq].get_meta("bishop")
-		var head := staff.to_global(Vector3.UP*.705)
+		var staff: Node3D = model.get_meta("spear" if spear else "bishop")
+		var head := staff.to_global(SPEAR_TIP if spear else Vector3.UP*.705)
 		var tip := project(head)
 		var pixels := tip.distance_to(project(head+camera.basis.x*.1))
 		var shaft := Geometry2D.get_closest_point_to_segment(mouse,project(staff.global_position),tip)
-		if mouse.distance_to(tip)<pixels or mouse.distance_to(shaft)<.42*pixels:
+		if mouse.distance_to(tip)<pixels*(.43 if spear else 1.) or mouse.distance_to(shaft)<.42*pixels:
 			return sq
 	for h in [1.28,1.06,0.,.82,.57,.32,.13]:
 		var p := surface(mouse,h)
@@ -400,6 +432,8 @@ func pick(mouse: Vector2, targets: Array) -> int:
 		if not pieces.has(sq):
 			continue
 		var tower: bool = pieces[sq].has_meta("siege")
+		if tower and eastern and h>1.:
+			continue
 		if pieces[sq].has_meta("king") and h>1. and Vector2(p.x-center(sq).x,p.z-center(sq).z).length()<.19:
 			return sq
 		var crowned: bool = pieces[sq].has_meta("bishop") or pieces[sq].has_meta("queen")
@@ -673,7 +707,10 @@ func perform(move: Dictionary) -> void:
 			stop = center(move.to)
 		# A broadside strike keeps the horse's head or the defender's ram clear.
 		var guard := GUARD_TURN if swordsman else 0.
-		if victim.has_meta("bishop"):
+		if victim.has_meta("spear"):
+			# Turn the round shield out of the line of the attack.
+			guard = SHIELD_TURN
+		elif victim.has_meta("bishop"):
 			guard = STAFF_GUARD
 		if victim.has_meta("mounted") or victim.has_meta("siege"):
 			guard = PI*.5

@@ -163,11 +163,11 @@ def _crest(p):
         tube(p,CLOTH,spine,.0015)
 
 
-def _rider_shield(p):
+def _rider_shield(p,make_shield=shield):
     # Attach the smaller heater to the outside of the forearm so the glove
     # stays free for the reins. The shield's original vertical loop is retained.
     first=len(p.verts)
-    shield(p)
+    make_shield(p)
     rot=Euler((-.06,.17,1.058)).to_matrix()
     center=V((-.183,.066,.624))
     for i in range(first,len(p.verts)):
@@ -178,7 +178,7 @@ def _rider_shield(p):
                      (-.126,.065,.607+s*.023),(-.116,.07,.607)],.0072)
 
 
-def build(j,joint):
+def build(j,joint,kit=None):
     """Mount a full-size soldier. All pivots and vertices end in horse rest space."""
     parts=[]
     def mounted(key,name,pivot,parent):
@@ -193,15 +193,19 @@ def build(j,joint):
     seat=mounted("seat","RiderSeat",(0,0,.52),"body")
     _seat(seat)
     chest=mounted("chest","RiderCuirass",(0,0,.606),"seat")
-    cuirass(chest)
-    for side in [-1,1]:
-        tube(chest,TRIM,[(side*.076,.061,.786),(side*.065,.082,.755),
-                         (side*.039,.089,.732),(0,.102,.713)],.0027)
-    chest.rod(TRIM,(0,.099,.712),(0,.104,.712),.015,.013,12)
-    stud(chest,(0,.105,.712),.006,CLOTH)
-    _crest(mounted("head","CrestedSallet",(0,.013,.843),"chest"))
+    if kit:
+        kit.cuirass(chest)
+        kit.head(mounted,"knight")
+    else:
+        cuirass(chest)
+        for side in [-1,1]:
+            tube(chest,TRIM,[(side*.076,.061,.786),(side*.065,.082,.755),
+                             (side*.039,.089,.732),(0,.102,.713)],.0027)
+        chest.rod(TRIM,(0,.099,.712),(0,.104,.712),.015,.013,12)
+        stud(chest,(0,.105,.712),.006,CLOTH)
+        _crest(mounted("head","CrestedSallet",(0,.013,.843),"chest"))
     cape=mounted("cape","RiderMantle",(0,-.066,.805),"chest")
-    drape(cape)
+    (kit.mantle if kit else drape)(cape)
     for v in cape.verts:
         t=max(0,(.806-v.z)/.37)
         v.y-=.102*t*t+.018*sin(pi*t)
@@ -211,11 +215,11 @@ def build(j,joint):
         upper=mounted(("upper",s),label+"RiderPauldron",(s*.117,0,.795),"chest")
         fore=mounted(("fore",s),label+"RiderVambrace",(s*.155,.012,.617),("upper",s))
         hand=mounted(("hand",s),label+"RiderGauntlet",(s*.162,.15,.582),("fore",s))
-        arm(upper,fore,hand,s)
+        (kit.arm if kit else arm)(upper,fore,hand,s)
         if s==1:
-            sword(hand)
+            (kit.saber if kit else sword)(hand)
         else:
-            _rider_shield(fore)
+            _rider_shield(fore,kit.shield if kit else shield)
             hand.rod(HIDE,(-.162,.181,.545),(-.162,.181,.626),.009,n=10)
     for part in parts:
         for v in part.verts:

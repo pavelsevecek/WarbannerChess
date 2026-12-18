@@ -248,7 +248,7 @@ def gauntlet(hand,s):
     tube(hand,GOLD,[pt(.024,-.021,-.021),pt(.029,-.012,0),pt(.024,-.021,.021)],.0013)
 
 
-def build():
+def build(*,headdress=queen_hair.build,coat=riding_coat,weapon=queen_sword.build,decorate=None):
     armor_material('regalia','Queen • fluted plate, silk and gilt')
     bpy.context.scene.frame_end=motion.FRAMES['idle']
     root=SoldierPart("Root")
@@ -262,7 +262,7 @@ def build():
     harness(joint('chest','RoyalCuirass',(0,0,.606),'hips'))
     head=joint('head','QueenPortrait',(0,.009,.846),'chest')
     queen_face.build(head,joint)
-    queen_hair.build(joint('hair','CrownAndLocks',head.pivot,'head'),joint)
+    headdress(joint('hair','CrownAndLocks',head.pivot,'head'),joint)
     for s,label in [(-1,'Left'),(1,'Right')]:
         thigh=joint(('thigh',s),label+'Cuisses',(s*.055,0,.52),'hips')
         shin=joint(('shin',s),label+'Greave',(s*.066,.032-.045*s,.29),('thigh',s))
@@ -275,16 +275,18 @@ def build():
             for v in p.verts:
                 v.x=p.pivot.x+.89*(v.x-p.pivot.x)
                 v.y=p.pivot.y+.92*(v.y-p.pivot.y)
-        riding_coat(thigh,s)
+        coat(thigh,s)
         upper=joint(('upper',s),label+'Pauldron',(s*.107,0,.793),'chest')
         fore=joint(('fore',s),label+'Vambrace',(s*.107,0,.61),('upper',s))
         sleeve(upper,fore,s)
         gauntlet(joint(('hand',s),label+'Gauntlet',(s*.107,0,.452),('fore',s)),s)
     blade=joint('sword','Greatsword',motion.GUARD,'chest')
     case=joint('case','BackScabbard',motion.GUARD,'chest')
-    queen_sword.build(blade,case)
+    weapon(blade,case)
     for p in (blade,case):
         p.verts=[motion.GUARD+motion.SHEATH@v for v in p.verts]
+    if decorate:
+        decorate(j)
     for p in j.values():
         p.finish()
         if p.mesh and p.mesh.validate():

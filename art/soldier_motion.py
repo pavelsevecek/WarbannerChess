@@ -178,7 +178,7 @@ DIE = {
 }
 
 
-def animate(j):
+def animate(j,weapon_pose=None):
     rest = guard(0)
     for action, end in [("idle",90), ("walk",30), ("attack",38), ("die",38)]:
         tracks = {}
@@ -196,6 +196,8 @@ def animate(j):
                         values.append((end,*rest[key]))
                     pose[key] = curve(t, values)
             plant_legs(j,pose,t,action)
+            if weapon_pose:
+                weapon_pose(pose,t,action)
             shift = pose.pop("shift")
             for key, angles in pose.items():
                 sample = (t,angles,shift) if key=="hips" else (t,angles)

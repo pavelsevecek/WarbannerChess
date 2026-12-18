@@ -4,7 +4,7 @@ Crownfall is a free, open-source 3D chess game for local play or matches against
 
 Choose **Computer** or **Local player** and click **Start game**. Against Stockfish, choose White or Black and a difficulty from Easy to Expert. Your army starts at the bottom. If you pick Black, Stockfish makes the first move.
 
-Crownfall remembers your opponent type, color, difficulty, time control, move evaluation, scene and sound in `%APPDATA%\Crownfall\settings.json`. Choices are saved as you change them, even before the first move. Backing out of **New game** restores your previous setup and keeps any scene or sound changes. **Continue game** always uses the saved match's settings and clocks.
+Crownfall remembers your opponent type, color, difficulty, time control, move evaluation, piece set, lighting and sound in `%APPDATA%\Crownfall\settings.json`. Choices are saved as you change them, even before the first move. Backing out of **New game** restores your previous setup and keeps any appearance or sound changes. **Continue game** restores the saved match and clocks with your current appearance settings.
 
 **Time control** defaults to **Unlimited**. Choose 1, 3, 5, 10 or 30 minutes per player for a fixed clock. The other presets add time after each move. For example, **3+2** gives each player three minutes to start and two extra seconds per move. Other options are **1+1**, **2+1**, **5+3**, **10+5** and **15+10**.
 
@@ -26,7 +26,13 @@ Stockfish compares your move with its best choice from the same position, withou
 
 The standalone game works offline. The first time you play against Stockfish or request a history hint, Crownfall checks the bundled Stockfish 19 archive and unpacks the engine, authors and license into `%APPDATA%\Godot\app_userdata\Crownfall\stockfish-19`. Stockfish runs as a separate process. Choose **New game** to change settings, or **Return to game** to keep the current match.
 
-White fields silver armor and crimson cloth. Black fields dark steel and blue cloth. The towers are rooks, the horsemen are knights and the mitred figures carrying tall cross-topped battle staves are bishops. The white-bearded king wears an arched gold crown and carries a short scepter. Look for the crowned eagle on his velvet mantle when viewing him from behind. The queen has long, loose golden hair, a jeweled crown and a two-handed sword across her back.
+## Piece sets
+
+Choose **Medieval Knights** or **Middle Eastern** above **Day** and **Night** on either menu or in the match sidebar. The choice applies to both armies. You can switch between moves or while reviewing a position. White wears crimson and Black wears blue in both sets.
+
+**Medieval Knights** is the default. The towers are rooks, the horsemen are knights and the mitred figures carrying tall cross-topped battle staves are bishops. The white-bearded king wears an arched gold crown and carries a short scepter. Look for the crowned eagle on his velvet mantle when viewing him from behind. The queen has long, loose golden hair, a jeweled crown and a two-handed sword across her back.
+
+In **Middle Eastern**, pawns carry spears and round shields. The knights ride plumed horses, the bishops wear ivory turbans and carry crescent staves, and the rooks are wheeled catapults. The king wears a feathered turban and a long embroidered mantle. The queen wears a pointed gold diadem and draws a curved saber from her back.
 
 ## Controls
 
@@ -39,6 +45,8 @@ White fields silver armor and crimson cloth. Black fields dark steel and blue cl
 | Mute or restore both channels | Click the speaker beside **Volume**. Muting keeps both slider settings. |
 | Show or dismiss a Stockfish hint | Press **H** or click **Hint** on your turn against the computer or while reviewing a position. |
 | Select and move | Click a piece and then a highlighted square, or drag between them |
+| Queue up to five premoves | Click or drag while a piece is moving or Stockfish is thinking |
+| Clear all premoves | Press Esc or click **Clear** above the board |
 | Cancel selection or dismiss dialog | Esc |
 | Dismiss the end-of-game banner and stop its sound | Click the board or press Esc. Open the sidebar to see the result again. |
 | Choose a promotion | Click queen, rook, bishop or knight |
@@ -53,6 +61,8 @@ White fields silver armor and crimson cloth. Black fields dark steel and blue cl
 | Undo your last move and the computer's reply, or one half-move locally | Ctrl+Z |
 | Show controls | F1 |
 | Toggle debug mode (FPS counter) | F2 |
+
+Blue squares mark your **premoves**. The bar above the board shows their order. To move the same piece again, select the square where it will land. Against Stockfish, you queue only your own moves. In local play, the queue alternates sides. If a premove becomes illegal, the game drops it and all later premoves.
 
 Review shows the position immediately after the selected move. From the first move, press ← to see the starting position. The board is read-only during review. Clocks keep running and Stockfish can still reply.
 
@@ -113,7 +123,7 @@ Each piece has three variations on its footsteps, hoofbeats or rolling wheels. T
 
 The game includes the finished stereo clips in `assets`. To remix the movements and attacks, put Kenney’s CC0 [Impact Sounds](https://kenney.nl/assets/impact-sounds) and [RPG Audio](https://kenney.nl/assets/rpg-audio) archives in `.preview` as `kenney_impact-sounds.zip` and `kenney_rpg-audio.zip`, then run `python art/foley.py .preview`. Run `python art/endings.py` for the victory fanfare, defeat toll and draw chime. Both scripts use NumPy and accept an optional path to FFmpeg as the last argument.
 
-The six characters and the field have editable Blender 5.0 scenes in `art`. The Blender scripts in that folder generate the geometry, joint pivots, NLA animation tracks, UVs and texture maps. To preview an action in Blender, unmute the matching NLA tracks on the moving parts. Opening a scene initially shows the rest pose. Keep `assets` beside `art` for the linked textures.
+Both sets of six pieces and the field have editable Blender 5.0 scenes in `art`. The Blender scripts in that folder generate the geometry, joint pivots, NLA animation tracks, UVs and texture maps. To preview an action in Blender, unmute the matching NLA tracks on the moving parts. Opening a scene initially shows the rest pose. Keep `assets` beside `art` for the linked textures.
 
 Godot uses the GLBs and shared maps in `assets`. The light and dark uniforms use the same geometry and UVs. The finish map stores roughness in green and metallic in blue. The ground shader draws legal moves and check indicators on the field. The saved .blend scenes and all generated game assets are included.
 
@@ -125,6 +135,8 @@ To regenerate from the scripts, run the following from the project folder in Pow
 ```
 
 Append `-- knight` to the Blender command to regenerate a single piece. Other targets are `paint`, `board`, `pawn`, `soldier_maps`, `bishop`, `rook`, `queen` and `king`.
+
+Use `-- eastern` for the entire Middle Eastern set or prefix one role with `eastern_`, such as `-- eastern_rook`. These models reuse the shared texture maps. The spearman thrusts on frame 17. The catapult releases its stone on frame 15, hits on frame 21 and reloads as the throwing arm returns. Run `tests/eastern_view.gd` in place of `tests/view.gd` for the lineup, close-ups in both colors and contact poses.
 
 The `-- board` target rebuilds the [battlefield](art/battlefield-preview.mp4). The square centers sit close to ground level, with the strongest relief in the wheel tracks outside the grid. `art/terrain.py` generates the 4K color and normal maps, fine grain and surface map. The surface channels store grass coverage, roughness and path coverage in red, green and blue respectively. The Blender scripts for the meadow, stockades, woodland and two camps all sample the same elevation function. In Godot, the foreground trees and tents are cut away at shallow angles to keep the board visible. Run `tests/field_view.gd` in place of `tests/view.gd` for camera and terrain inspection shots.
 
@@ -150,11 +162,13 @@ The 3D scene renders at native resolution up to 2.3 million pixels (1920 × 1200
 $godot = $env:GODOT
 & $godot --headless --path . --script tests/rules.gd
 & $godot --headless --path . --script tests/play.gd
+& $godot --headless --path . --script tests/play.gd -- --eastern
+& $godot --headless --path . --script tests/premoves.gd
 & $godot --headless --path . --script tests/autosave.gd
 & $godot --headless --path . --script tests/time_control.gd
 & $godot --headless --path . --script tests/computer.gd
 & $godot --path . --resolution 1440x900 --script tests/view.gd
 ```
 
-The first two commands check the rules, all 24 animation clips, picking and complete turns. The autosave test checks settings across restarts, reopening, special moves, undo and damaged saves. The time control test checks every preset, increments, pauses, restoring clocks and late moves. The computer test uses a real Stockfish executable to check both colors, hints, timed replies, resuming, undo and switching to local play. The tests use separate save files. The last command opens a temporary game window and writes screenshots into `.preview`.
+The first three commands check the rules, all 48 animation clips, picking, set changes and complete turns. The premove test checks the five-move limit, automatic play, conditional captures and cancellation. The autosave test checks settings across restarts, reopening, special moves, undo and damaged saves. The time control test checks every preset, increments, pauses, restoring clocks and late moves. The computer test uses a real Stockfish executable to check both colors, hints, timed replies, resuming, undo and switching to local play. The tests use separate save files. The last command opens a temporary game window and writes screenshots into `.preview`.
 

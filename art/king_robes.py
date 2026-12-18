@@ -73,7 +73,7 @@ def train_point(u,t,depth=0):
     return V((x,y,z))
 
 
-def train(p):
+def train(p,emblem):
     # Front and back share the hem. Each raised edge rolls into the lining.
     n=84
     levels=[i/33 for i in range(34)]
@@ -93,7 +93,7 @@ def train(p):
             tube(p,TRIM,[train_point(u-.035,.939,.004),
                  train_point(u,.939+s*.015,.004),train_point(u+.035,.939,.004)],.0015,5)
         stud(p,train_point(u,.939,.005),.003,FELT)
-    eagle(p)
+    emblem(p)
 
 
 def eagle(p):

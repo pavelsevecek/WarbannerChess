@@ -5,7 +5,10 @@ sys.path.insert(0,str(Path(__file__).parent))
 from forge import *
 
 targets = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
-for name in targets or ["paint","soldier_maps","board","pawn","rook","knight","bishop","queen","king"]:
+roles = ["pawn","rook","knight","bishop","queen","king"]
+eastern = ["eastern_"+role for role in roles]
+targets = targets or ["paint","soldier_maps","board",*roles,"eastern"]
+for name in [item for target in targets for item in (eastern if target=="eastern" else [target])]:
     if name=="soldier_maps" or (name in ("pawn","knight","bishop") and not (OUT/"soldier_light.png").exists()):
         from soldier_surfaces import paint_soldier
         paint_soldier()

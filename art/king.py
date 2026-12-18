@@ -97,7 +97,7 @@ def ermine(p):
     p.ball(FELT,(0,.12,.615),(.006,.006,.01),n=10,m=7)
 
 
-def bodice(p):
+def bodice(p,collar=ermine):
     def gathers(a,v,k):
         fold=(.007*sin(15*a-.4*k)+.003*sin(23*a+.34*k))*min(1,k*.42)
         v.x+=sin(a)*fold
@@ -112,7 +112,7 @@ def bodice(p):
     high=shell(p,VELVET,[(.80,.069,.06),(.822,.064,.06),(.833,.053,.053),
                           (.837,.051,.051),(.836,.043,.043)],n=40)
     edge(p,high[2],.0022,TRIM)
-    ermine(p)
+    collar(p)
 
 
 def sleeve(upper,fore,s):
@@ -182,7 +182,8 @@ def boots(shin,shoe,s):
     jewel(shoe,shoe.pivot+V((.032*s,.012,.01)),.007,(s,0,0))
 
 
-def build():
+def build(*,collar=ermine,crown=king_crown.build,scepter=king_regalia.scepter,
+          emblem=king_robes.eagle,decorate=None):
     armor_material('sovereign','Royal household • velvet, damask and ermine')
     bpy.context.scene.frame_end=king_motion.FRAMES['idle']
     root=SoldierPart('Root')
@@ -194,10 +195,10 @@ def build():
         return p
 
     girdle(joint('hips','JeweledBelt',(0,0,.52)))
-    bodice(joint('chest','ErmineAndChain',(0,0,.606),'hips'))
+    bodice(joint('chest','ErmineAndChain',(0,0,.606),'hips'),collar)
     head=joint('head','KingPortrait',(0,.009,.846),'chest')
     king_face.build(head,joint)
-    king_crown.build(joint('crown','StateCrown',head.pivot,'head'))
+    crown(joint('crown','StateCrown',head.pivot,'head'))
     for s,label in [(-1,'Left'),(1,'Right')]:
         joint(('thigh',s),'Joint_'+label+'Thigh',(.055*s,0,.52),'hips')
         shin=joint(('shin',s),label+'Boot',(.066*s,.032-.045*s,.29),('thigh',s))
@@ -209,9 +210,11 @@ def build():
         sleeve(upper,fore,s)
         king_regalia.hand(hand,s)
     grip=j['hand',1].pivot+king_motion.HOLD
-    king_regalia.scepter(joint('scepter','Scepter',grip,('hand',1)))
+    scepter(joint('scepter','Scepter',grip,('hand',1)))
     king_robes.gown(joint('gown','DamaskGown',(0,0,0)))
-    king_robes.train(joint('train','RoyalMantle',(0,0,0)))
+    king_robes.train(joint('train','RoyalMantle',(0,0,0)),emblem)
+    if decorate:
+        decorate(j)
     for p in j.values():
         p.finish()
         if p.mesh and p.mesh.validate():

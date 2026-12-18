@@ -49,7 +49,8 @@ void fragment() {
 		vec3 gold = vec3(1.,.59,.105);
 		vec3 teal = vec3(.17,1.,.63);
 		vec3 warn = vec3(1.,.105,.025);
-		vec3 color = code>=4 ? warn : code==3 ? teal : code>0 ? gold : vec3(.87,.8,.58);
+		vec3 queued = vec3(.14,.52,1.);
+		vec3 color = code>=6 ? queued : code>=4 ? warn : code==3 ? teal : code>0 ? gold : vec3(.87,.8,.58);
 		float glow = 0.;
 		if (code==3) {
 			float disk = 1.-smoothstep(.093-aa,.093+aa,r);
@@ -57,10 +58,10 @@ void fragment() {
 			glow += disk*1.1;
 		}
 		if ((code!=0 && code!=3) || hot) {
-			float thick = code>=2 ? .016 : .009;
+			float thick = code>=2 && code!=6 ? .016 : .009;
 			float border = 1.-smoothstep(thick-aa,thick+aa,abs(edge-.462));
 			float corners = smoothstep(.25,.35,min(p.x,p.y));
-			float solid = (code==1 ? .42 : .76) + (hot ? .24 : 0.);
+			float solid = (code==1 || code==6 ? .42 : .76) + (hot ? .24 : 0.);
 			glow += solid*(.105 + (hot ? .04 : 0.) + border*(.46+corners*.94));
 		}
 		EMISSION = glow*color;

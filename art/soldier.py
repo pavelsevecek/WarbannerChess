@@ -352,6 +352,11 @@ def arm(upper,fore,hand,s):
     sleeve(PLATE,[(.19,.036),(.33,.039),(.57,.034),(.79,.027),(.99,.023)])
     sleeve(HIDE,[(.34,.04),(.41,.039)])
     sleeve(SILVER,[(.70,.031),(.85,.033),(.98,.027),(1.12,.024)])
+    gauntlet(hand,s)
+    return cap
+
+
+def gauntlet(hand,s):
     # A leather palm, knuckle plate, individual curled finger lames and thumb.
     x,y,z=s*.162,.181,.584
     hand.ball(HIDE,(x+s*.006,y-.006,z),(.023,.027,.031),n=14,m=8)
@@ -365,10 +370,9 @@ def arm(upper,fore,hand,s):
                       (.009,.011,.0075),(0,0,s*k*49),n=7,m=5)
     hand.ball(HIDE,(x-s*.016,y-.005,z+.009),(.011,.018,.023),(14,0,0),n=10,m=6)
     hand.ball(PLATE,(x-s*.018,y+.008,z+.016),(.008,.014,.012),n=9,m=6)
-    return cap
 
 
-def build():
+def build(kit=None):
     from soldier_helm import helmet
     from soldier_arms import sword, shield
     from soldier_motion import animate
@@ -379,30 +383,40 @@ def build():
     def joint(key,name,pivot,parent=None):
         j[key]=SoldierPart(name,pivot,root if parent is None else j[parent])
         return j[key]
-    belt_and_skirts(joint("hips","Pelvis",(0,0,.52)))
-    cuirass(joint("chest","Cuirass",(0,0,.606),"hips"))
-    head=joint("head","Sallet",(0,.013,.843),"chest")
-    helmet(head)
-    for v in head.verts:
-        v.x*=1.07
-        v.y=.018+(v.y-.013)*1.045
-        v.z-=.019
-    drape(joint("cape","Mantle",(0,-.066,.805),"chest"))
+    hips=joint("hips","Pelvis",(0,0,.52))
+    chest=joint("chest","Cuirass",(0,0,.606),"hips")
+    if kit:
+        kit.belt(hips)
+        kit.cuirass(chest)
+        kit.head(joint,"pawn")
+        sword,shield=kit.spear,kit.shield
+    else:
+        belt_and_skirts(hips)
+        cuirass(chest)
+        head=joint("head","Sallet",(0,.013,.843),"chest")
+        helmet(head)
+        for v in head.verts:
+            v.x*=1.07
+            v.y=.018+(v.y-.013)*1.045
+            v.z-=.019
+    (kit.mantle if kit else drape)(joint("cape","Mantle",(0,-.066,.805),"chest"))
     for s,label in [(-1,"Left"),(1,"Right")]:
         thigh=joint(("thigh",s),label+"Cuisses",(s*.055,0,.52),"hips")
         shin=joint(("shin",s),label+"Greave",(s*.066,.032-.045*s,.29),("thigh",s))
         boot=joint(("foot",s),label+"Sabaton",(s*.078,-.07*s,.047),("shin",s))
-        leg(thigh,shin,boot,s)
+        (kit.leg if kit else leg)(thigh,shin,boot,s)
         upper=joint(("upper",s),label+"Pauldron",(s*.117,0,.795),"chest")
         fore=joint(("fore",s),label+"Vambrace",(s*.155,.012,.617),("upper",s))
         hand=joint(("hand",s),label+"Gauntlet",(s*.162,.15,.582),("fore",s))
-        arm(upper,fore,hand,s)
+        (kit.arm if kit else arm)(upper,fore,hand,s)
         if s==1:
             sword(hand)
         else:
             shield(hand)
     for part in j.values():
         part.finish()
-    animate(j)
+    if kit:
+        kit.dress(j)
+    animate(j,kit.thrust if kit else None)
 
 

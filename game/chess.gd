@@ -136,24 +136,30 @@ func _candidate(list: Array[Dictionary], src: int, dst: int, capture := -1, cast
 		list.append(m)
 
 
-func _pawn_moves(list: Array[Dictionary], src: int, pos: Vector2i) -> void:
-	var forward := src + turn*8
-	if board[forward] == 0:
+func _can_land(dst: int, premove: bool) -> bool:
+	# An attacked friendly piece may be captured before our turn.
+	return board[dst]*turn<=0 or (premove and board[dst]!=turn*KING and threatened(dst,-turn))
+
+
+func _pawn_moves(list: Array[Dictionary], src: int, pos: Vector2i, premove: bool) -> void:
+	var steps := 2 if pos.y == (1 if turn == 1 else 6) else 1
+	for distance in range(1,steps+1):
+		var forward := src + turn*8*distance
+		if board[forward] and (not premove or board[forward]*turn>0):
+			break
 		_candidate(list,src,forward)
-		if pos.y == (1 if turn == 1 else 6) and board[forward+turn*8] == 0:
-			_candidate(list,src,forward+turn*8)
 	for dx in [-1,1]:
 		var dst := square(pos + Vector2i(dx,turn))
 		if dst < 0:
 			continue
-		if board[dst]*turn < 0:
+		if (premove or board[dst]!=0) and _can_land(dst,premove):
 			_candidate(list,src,dst)
 		elif dst == ep and board[dst-turn*8] == -turn*PAWN:
 			_candidate(list,src,dst,dst-turn*8)
 
 
-func _castles(list: Array[Dictionary], king: int) -> void:
-	if rights == 0 or king != (4 if turn==1 else 60) or threatened(king,-turn):
+func _castles(list: Array[Dictionary], king: int, premove: bool) -> void:
+	if rights == 0 or king != (4 if turn==1 else 60) or (not premove and threatened(king,-turn)):
 		return
 	for dir in [-1,1]:
 		var rook: int = king + (3 if dir==1 else -4)
@@ -161,37 +167,51 @@ func _castles(list: Array[Dictionary], king: int) -> void:
 			continue
 		if board[king+dir] or board[king+dir*2] or (dir == -1 and board[king-3]):
 			continue
-		if not threatened(king+dir,-turn):
+		if premove or not threatened(king+dir,-turn):
 			_candidate(list,king,king+dir*2,-1,rook)
 
 
-func legal_moves() -> Array[Dictionary]:
+func _candidates(premove: bool) -> Array[Dictionary]:
 	var pseudo: Array[Dictionary] = []
-	var king := board.find(turn*KING)
 	for src in 64:
 		var kind := board[src]*turn
 		if kind <= 0:
 			continue
 		var pos := Vector2i(src%8,src>>3)
 		if kind == PAWN:
-			_pawn_moves(pseudo,src,pos)
+			_pawn_moves(pseudo,src,pos,premove)
 			continue
 		if kind == KING:
-			_castles(pseudo,src)
+			_castles(pseudo,src,premove)
 		var steps := 1 if kind in [KING, KNIGHT] else 7
 		for i in 8:
 			if (kind == ROOK and i >= 4) or (kind == BISHOP and i < 4):
 				continue
 			var delta: Vector2i = LEAPS[i] if kind == KNIGHT else RAYS[i]
+			var can_move_away := premove
 			for d in range(1,steps+1):
 				var dst := square(pos + delta*d)
-				if dst < 0 or board[dst]*turn > 0:
+				if dst < 0 or not _can_land(dst,premove):
 					break
 				_candidate(pseudo,src,dst)
 				if board[dst] != 0:
-					break
+					if not can_move_away or board[dst]*turn>0:
+						break
+					# Just one enemy piece can vacate this line before our turn.
+					can_move_away = false
+	return pseudo
+
+
+# The opponent still has a move. Checks and pawn captures can change before
+# this side gets to play, so these candidates are only for planning.
+func premove_candidates() -> Array[Dictionary]:
+	return _candidates(true)
+
+
+func legal_moves() -> Array[Dictionary]:
+	var king := board.find(turn*KING)
 	var legal: Array[Dictionary] = []
-	for move in pseudo:
+	for move in _candidates(false):
 		var previous := board
 		_place(move)
 		if not threatened(move.to if move.src == king else king, -turn):

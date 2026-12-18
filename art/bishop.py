@@ -120,7 +120,7 @@ def rosary(p):
             stud(p,loop(i/21),.0052,TRIM if i%5==0 else IRON)
 
 
-def build():
+def build(kit=None):
     armor_material()
     bpy.context.scene.frame_end=bishop_motion.FRAMES["idle"]
     root=BishopPart("Root")
@@ -131,14 +131,22 @@ def build():
         j[key]=BishopPart(name,pivot,root if parent is None else j[parent])
         return j[key]
 
-    girdle(joint("hips","BishopGirdle",(0,0,.52)))
+    hips=joint("hips","BishopGirdle",(0,0,.52))
+    if kit:
+        kit.belt(hips,robe=True)
+    else:
+        girdle(hips)
     rosary(joint("rosary","PrayerBeads",(0,0,0)))
     chest=joint("chest","BishopHarness",(0,0,.606),"hips")
-    cuirass(chest,collar=False)
-    ornaments(chest)
-    head=joint("head","BishopPortrait",(0,.013,.843),"chest")
-    bishop_portrait.build(head,joint)
-    bishop_head.mitre(joint("mitre","Mitre",head.pivot,"head"))
+    if kit:
+        kit.cuirass(chest,robe=True)
+        kit.head(joint,"bishop")
+    else:
+        cuirass(chest,collar=False)
+        ornaments(chest)
+        head=joint("head","BishopPortrait",(0,.013,.843),"chest")
+        bishop_portrait.build(head,joint)
+        bishop_head.mitre(joint("mitre","Mitre",head.pivot,"head"))
     for s,label in [(-1,"Left"),(1,"Right")]:
         thigh=joint(("thigh",s),label+"Cuisses",(s*.055,0,.52),"hips")
         shin=joint(("shin",s),label+"Greave",(s*.066,.032-.045*s,.29),("thigh",s))
@@ -155,7 +163,7 @@ def build():
         upper=joint(("upper",s),label+"Pauldron",(s*.117,0,.795),"chest")
         fore=joint(("fore",s),label+"Vambrace",(s*.155,.004,.602),("upper",s))
         hand=joint(("hand",s),label+"Gauntlet",(s*.162,.161,.582),("fore",s))
-        cap=arm(upper,fore,hand,s)
+        cap=(kit.arm if kit else arm)(upper,fore,hand,s)
         # Leave the wrist free to turn inside the cuff as the shaft rolls.
         for v in fore.verts:
             v.y-=.019*vestments.smooth(.135,.178,v.y)
@@ -166,10 +174,10 @@ def build():
             k=(7 if s==1 else 21)+2*i
             tube(upper,TRIM if i==0 else SILVER,[r[k] for r in cap[1:]],.0018)
             stud(upper,cap[1][k],.0027)
-    bishop_arms.staff(joint("staff","BattleStaff",bishop_motion.REST))
+    (kit.staff if kit else bishop_arms.staff)(joint("staff","BattleStaff",bishop_motion.REST))
     for p in j.values():
         p.finish()
-    bishop_portrait.dress([head,j["lid",-1],j["lid",1]])
+    bishop_portrait.dress([j["head"],j["lid",-1],j["lid",1]])
     bishop_motion.animate(j)
-    vestments.bind(j)
+    vestments.bind(j,eastern=bool(kit))
 

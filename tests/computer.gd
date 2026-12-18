@@ -273,7 +273,12 @@ func run() -> void:
 		await click("black")
 		await click("level"+str(i))
 		await click("confirm")
-		await wait_for_turn(1)
+		# Black can play e5 against any first move. Let Stockfish reply to it.
+		table.select(52)
+		table.destination(36)
+		verify(table.premoves.size()==1,"queue as Black during the opening")
+		await wait_for_turn(3)
+		verify(table.game.uci_history()[1]=="e7e5" and table.premoves.is_empty(),"Stockfish answers the premove")
 		verify(table.difficulty==i and table.game.turn==-1,"legal opening on "+Stockfish.LEVELS[i].name)
 		await click("panel")
 

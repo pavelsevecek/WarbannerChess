@@ -196,7 +196,7 @@ def hoof(p):
                (.063,.029,.031,-.017),(.072,.023,.026,-.021)])
 
 
-def build():
+def build(kit=None):
     armor_material()
     bpy.context.scene.frame_end=knight_motion.FRAMES["idle"]
     root=MountedPart("Root")
@@ -228,9 +228,13 @@ def build():
                 parent=key,side
             hoof(j[parent])
 
-    knight_rider.build(j,joint)
+    if kit:
+        kit.barding(body,j["poll"])
+    knight_rider.build(j,joint,kit)
     for part in j.values():
         part.finish()
+    if kit:
+        kit.dress(j)
     knight_motion.animate(j)
     horse_skin.bind(j)
 

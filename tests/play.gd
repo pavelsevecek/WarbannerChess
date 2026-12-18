@@ -3,6 +3,7 @@ extends SceneTree
 const Chess = preload("res://game/chess.gd")
 const Stage = preload("res://game/stage.gd")
 var table
+var eastern := "--eastern" in OS.get_cmdline_user_args()
 var contacts: Array[StringName] = []
 const STEPS := [&"", &"boot", &"hoof", &"robe", &"wheel", &"queen_step", &"king_step"]
 const STRIKES := [&"", &"slash", &"mounted_cut", &"staff", &"ram", &"greatsword", &"scepter"]
@@ -46,6 +47,19 @@ func click_button(action: String) -> void:
 	var at: Vector2 = table.hud.hits[action].get_center()
 	click_at(at,true)
 	click_at(at,false)
+
+
+func verify_piece_set(expected_eastern: bool) -> void:
+	var stage: Stage = table.stage
+	var board: PackedInt32Array = table.view_board
+	var prefix := "eastern_" if expected_eastern else ""
+	verify(stage.eastern==expected_eastern,"piece set selection")
+	verify(stage.pieces.size()==64-board.count(0),"piece set preserves occupancy")
+	for sq in stage.pieces:
+		var model: Node3D = stage.pieces[sq]
+		var role: String = Chess.NAMES[absi(board[sq])].to_lower()
+		verify(model.get_meta("piece")==board[sq] and model.scene_file_path=="res://assets/"+prefix+role+".glb",
+			"visible "+prefix+role+" on "+Chess.square_name(sq))
 
 
 func test_credits() -> void:
@@ -218,6 +232,11 @@ func test_history() -> void:
 	var cells: PackedInt32Array = table.stage.earth.get_shader_parameter("cells")
 	verify(table.view_ply==6 and table.view_turn==1 and table.view_check,"click Black's checking move")
 	verify(cells[4]==12 and cells[35]==1 and cells[36]==9,"historical check and last move highlights")
+	click_button("knights" if eastern else "eastern")
+	verify_piece_set(not eastern)
+	verify(table.view_ply==6 and table.view_check,"piece change preserves the reviewed check")
+	click_button("eastern" if eastern else "knights")
+	verify_piece_set(eastern)
 	for i in 7:
 		press_key(KEY_LEFT)
 	await process_frame
@@ -263,7 +282,9 @@ func test_debug_mode() -> void:
 func test_lighting() -> void:
 	var stage: Stage = table.stage
 	var hits: Dictionary = table.hud.hits
-	verify(hits.help.end.y<=hits.day.position.y and hits.day.position.y==hits.night.position.y
+	verify(hits.help.end.y<=hits.knights.position.y and hits.knights.position.y==hits.eastern.position.y
+		and hits.eastern.end.y<=hits.day.position.y,"piece selector has its own row")
+	verify(hits.day.position.y==hits.night.position.y
 		and hits.night.end.y<=hits.volume.position.y,"match lighting has its own row")
 	var daylight := stage.key.light_energy
 	var pawn: Node3D = stage.pieces[12]
@@ -365,6 +386,8 @@ func play(a: int, b: int, drag := false) -> void:
 		click(b,true)
 	click(b,false)
 	verify(table.busy,"move %s to %s" % [Chess.square_name(a),Chess.square_name(b)])
+	table._action("knights" if eastern else "eastern")
+	verify(table.stage.eastern==eastern,"no piece change during a move")
 	await until_idle()
 	table.stage.piece_sound.disconnect(check_sync)
 	var move: Dictionary = table.game.history.back().move
@@ -407,7 +430,12 @@ func test_greatsword(model: Node3D, player: AnimationPlayer) -> void:
 			verify((pull+.185*edge).length()<.001,"draw along the scabbard")
 		if frame==Stage.GREATSWORD_IMPACT:
 			var tip := model.to_local(blade.to_global(edge*.665))
-			verify(absf(tip.x)<.035 and tip.z < -Stage.GREATSWORD_REACH and absf(tip.y-.636)<.015,"greatsword contact")
+			if eastern:
+				var curve := Vector3(cos(deg_to_rad(25.)),-sin(deg_to_rad(25.)),0)*.09
+				tip = model.to_local(blade.to_global(edge*.665+curve))
+				verify(absf(tip.x)<.055 and tip.z < -Stage.GREATSWORD_REACH and absf(tip.y-.719)<.015,"saber contact")
+			else:
+				verify(absf(tip.x)<.035 and tip.z < -Stage.GREATSWORD_REACH and absf(tip.y-.636)<.015,"greatsword contact")
 		for hand in ["Right","Left"]:
 			if frame<10 or frame>72 or (hand=="Left" and (frame<28 or frame>54)):
 				continue
@@ -437,7 +465,7 @@ func test_staff(model: Node3D, player: AnimationPlayer) -> void:
 				verify(palm.distance_to(grip)<.003,"two-handed grip at %s %s"%[clip,frame])
 			if clip=="attack" and frame==Stage.STAFF_IMPACT:
 				var hit := model.to_local(staff.to_global(Vector3.UP*.705))
-				# Leave the cross's leading edge against the opponent's breastplate.
+				# Measure from the head of the staff to the opponent's breastplate.
 				verify(absf(hit.x)<.02 and absf(hit.y-.657)<.02 and absf(-hit.z+.136-Stage.STAFF_REACH)<.01,
 					"bishop strikes with the head of the staff")
 	player.play("idle",0.)
@@ -473,45 +501,86 @@ func test_king(model: Node3D, player: AnimationPlayer) -> void:
 	player.advance(0.)
 
 
+func test_rook(model: Node3D, player: AnimationPlayer) -> void:
+	verify(model.get_meta("siege",[]).size()==4,"four carriage wheels")
+	if eastern:
+		for part in ["Throwing_arm","Shot","Winding_drum"]:
+			var mesh := model.find_child(part,true,false) as MeshInstance3D
+			verify(mesh!=null and mesh.material_override==table.stage.siege_materials[1],"catapult "+part)
+		verify(model.find_child("Battering_ram",true,false)==null,"catapult replaces the siege tower")
+		var shot: Node3D = model.get_meta("shot")
+		player.play("attack",0.)
+		player.seek(15./30.,true)
+		var release := model.to_local(shot.global_position)
+		player.seek(Stage.RAM_IMPACT/30.,true)
+		var impact := model.to_local(shot.global_position)
+		verify(release.y>1.0 and impact.z<release.z-.6,"catapult launches its stone")
+		verify(absf(impact.x)<.01 and absf(impact.y-.61)<.02 and absf(impact.z+Stage.RAM_REACH-.073)<.02,
+			"stone reaches the opponent at impact")
+		player.play("idle",0.)
+		player.advance(0.)
+		return
+	var ram := model.find_child("Battering_ram",true,false) as MeshInstance3D
+	verify(ram!=null and ram.material_override==table.stage.siege_materials[1],"rook ironwork")
+	player.play("attack",0.)
+	player.seek(14./30.,true)
+	var draw := model.to_local(ram.global_position)
+	player.seek(Stage.RAM_IMPACT/30.,true)
+	var hit := model.to_local(ram.global_position)
+	verify(draw.z-hit.z>.446 and absf(hit.y-.513)<.01,"chain suspension travel")
+	# From the forward trunnion to the center of the striking face.
+	var shoe := model.to_local(ram.to_global(Vector3(0,-.009,-.427)))
+	verify(absf(Stage.RAM_REACH+shoe.z-.059)<.01,"ram reach at impact")
+	player.play("idle",0.)
+	player.advance(0.)
+
+
 func test_motion() -> void:
 	for sq in [0,1,2,3,4,8]:
 		var model: Node3D = table.stage.pieces[sq]
 		var player: AnimationPlayer = model.get_node("AnimationPlayer")
+		if eastern and sq in [1,2,8]:
+			var portrait := model.find_child("GuardPortrait",true,false) as MeshInstance3D
+			var turban := model.find_child("Turban",true,false) as MeshInstance3D
+			verify(portrait!=null and portrait.material_override==table.stage.guard_portrait,
+				"guard portrait on "+Chess.square_name(sq))
+			verify(portrait!=null and turban!=null and turban.get_parent()==portrait,
+				"wrapped headdress follows the head on "+Chess.square_name(sq))
 		if sq==8:
 			verify(is_equal_approx(model.scale.x,.94),"smaller foot soldier")
-			verify(is_equal_approx(Stage.SWORD_REACH,.965*model.scale.x),"scaled sword reach")
+			verify(is_equal_approx(Stage.SWORD_REACH,.965*model.scale.x),"scaled infantry reach")
+			if eastern:
+				var wrist: Node3D = model.get_meta("spear")
+				player.play("attack",0.)
+				player.seek(Stage.IMPACT_FRAME/30.,true)
+				var tip := model.to_local(wrist.to_global(Stage.SPEAR_TIP))
+				verify(absf(tip.x)<.02 and absf(tip.y-.62)<.025 and absf(tip.z+.965)<.035,
+					"spear thrust lines up with the opponent on the contact frame")
+				player.play("idle",0.)
+				player.advance(0.)
 		if sq==3:
 			test_greatsword(model,player)
 		if sq==4:
 			test_king(model,player)
 		if sq==0:
-			var ram := model.find_child("Battering_ram",true,false) as MeshInstance3D
-			verify(ram!=null and ram.material_override==table.stage.siege_materials[1],"rook ironwork")
-			verify(model.get_meta("siege",[]).size()==4,"four carriage wheels")
-			player.play("attack",0.)
-			player.seek(14./30.,true)
-			var draw := model.to_local(ram.global_position)
-			player.seek(Stage.RAM_IMPACT/30.,true)
-			var hit := model.to_local(ram.global_position)
-			verify(draw.z-hit.z>.446 and absf(hit.y-.513)<.01,"chain suspension travel")
-			# From the forward trunnion to the center of the striking face.
-			var shoe := model.to_local(ram.to_global(Vector3(0,-.009,-.427)))
-			verify(absf(Stage.RAM_REACH+shoe.z-.059)<.01,"ram reach at impact")
-			player.play("idle",0.)
-			player.advance(0.)
+			test_rook(model,player)
 		if sq==2:
 			test_staff(model,player)
-			var face := model.find_child("BishopPortrait",true,false) as MeshInstance3D
-			var hat := model.find_child("Mitre",true,false) as MeshInstance3D
-			verify(face!=null and face.material_override==table.stage.bishop_portrait,"exposed bishop face")
-			verify(hat!=null and hat.get_parent()==face and hat.get_aabb().position.y>-.02,
-					"mitre follows the head without a visor")
+			if not eastern:
+				var face := model.find_child("BishopPortrait",true,false) as MeshInstance3D
+				var hat := model.find_child("Mitre",true,false) as MeshInstance3D
+				verify(face!=null and face.material_override==table.stage.bishop_portrait,"exposed bishop face")
+				verify(hat!=null and hat.get_parent()==face and hat.get_aabb().position.y>-.02,
+						"mitre follows the head without a visor")
 			var cloth := model.find_child("Vestments",true,false) as MeshInstance3D
 			verify(cloth!=null and cloth.material_override==table.stage.vestments[1],"bishop embroidery")
 			verify(model.find_child("*Mantle*",true,false)==null,"bishop has no cape")
 		for clip in ["idle","walk","attack","die"]:
 			verify(player.has_animation(clip),"missing "+clip)
 			var a := player.get_animation(clip)
+			if sq==8:
+				var frames: int = {"idle":90,"walk":30,"attack":38,"die":38}[clip]
+				verify(is_equal_approx(a.length,frames/30.),"pawn timing "+clip)
 			if sq==4:
 				var frames: int = {"idle":120,"walk":30,"attack":48,"die":50}[clip]
 				verify(is_equal_approx(a.length,frames/30.),"king timing "+clip)
@@ -576,6 +645,9 @@ func run() -> void:
 	await process_frame
 	verify(table.hud.modal=="new","opens on match setup")
 	await test_credits()
+	if eastern:
+		click_button("eastern")
+	verify_piece_set(eastern)
 	test_music()
 	await table.stage.rotating.finished
 	Engine.time_scale=1
@@ -592,6 +664,12 @@ func run() -> void:
 			verify(table.stage.pick(at,[])==i,"square click %d at angle %s" % [i,angle])
 	table.stage.yaw=0.
 	table.stage.frame()
+	if eastern:
+		var shot: Node3D = table.stage.pieces[0].get_meta("shot")
+		verify(table.stage.pick(table.stage.project(shot.global_position),[])==0,"select the loaded catapult")
+		var wrist: Node3D = table.stage.pieces[12].get_meta("spear")
+		var point: Vector2 = table.stage.project(wrist.to_global(Stage.SPEAR_TIP))
+		verify(table.stage.pick(point,[])==12,"select the spearman by his spearhead")
 	# A click on a soldier's head must not also move it to the square behind it.
 	var head_click := InputEventMouseButton.new()
 	head_click.position=table.stage.project(Stage.center(12)+Vector3.UP*.85)
@@ -625,8 +703,8 @@ func run() -> void:
 	await play(27,18)
 	verify(table.game.board[18]==-1,"foot soldier takes rider")
 	await setup({4:6,60:-6,2:3,29:-3,38:-1})
-	var mitre := Stage.center(2)+Vector3.UP*1.06
-	verify(table.stage.pick(table.stage.project(mitre),[])==2,"select bishop by mitre")
+	var headdress := Stage.center(2)+Vector3.UP*1.06
+	verify(table.stage.pick(table.stage.project(headdress),[])==2,"select bishop by headdress")
 	var staff: Node3D = table.stage.pieces[2].get_meta("bishop")
 	var staff_head: Vector2 = table.stage.project(staff.to_global(Vector3.UP*.705))
 	verify(table.stage.pick(staff_head,[])==2,"select bishop by staff")
@@ -642,16 +720,16 @@ func run() -> void:
 	await play(44,35)
 	verify(table.game.board[35]==-1,"foot soldier takes queen")
 	await setup({4:6,60:-6,0:4,32:-4,41:-1})
-	var gallery := Stage.center(0)+Vector3.UP*1.28
-	verify(table.stage.pick(table.stage.project(gallery),[])==0,"select rook by battlements")
+	var siege_top := Stage.center(0)+Vector3.UP*(.82 if eastern else 1.28)
+	verify(table.stage.pick(table.stage.project(siege_top),[])==0,"select rook by upper structure")
 	await play(0,32)
-	verify(contacts.count(&"wheel")>=3 and not contacts.has(&"boot"),"wheel creaks follow the ram")
+	verify(contacts.count(&"wheel")>=3 and not contacts.has(&"boot"),"wheel creaks follow the rook")
 	verify(table.game.board[32]==4 and table.stage.pieces[32].has_meta("siege"),"rook attacks rook")
 	await play(41,32)
-	verify(table.game.board[32]==-1,"foot soldier takes tower")
+	verify(table.game.board[32]==-1,"foot soldier takes rook")
 	await setup({4:6,60:-6,0:4,8:-1})
 	await play(0,8)
-	verify(table.game.board[8]==4,"adjacent ram strike")
+	verify(table.game.board[8]==4,"adjacent rook strike")
 	for wheel: Node3D in table.stage.pieces[8].get_meta("siege"):
 		var phase := wrapf(wheel.rotation.x+1./Stage.WHEEL_RADIUS,-PI,PI)
 		verify(absf(phase)<.01,"wheel preserves rotation after one square")
@@ -686,6 +764,7 @@ func run() -> void:
 	table._action("2")
 	await until_idle()
 	verify(table.game.board[56]==2,"underpromotion")
+	verify_piece_set(eastern)
 	press_key(KEY_LEFT)
 	verify(table.stage.pieces[48].has_meta("foot_soldier"),"review before promotion")
 	press_key(KEY_RIGHT)

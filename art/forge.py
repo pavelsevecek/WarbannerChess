@@ -134,7 +134,7 @@ def export(name):
     bpy.ops.export_scene.gltf(filepath=str(OUT/(name+".glb")), export_format='GLB',
         export_animations=name!="board", export_animation_mode='NLA_TRACKS',
         export_frame_step=1, export_force_sampling=True, export_image_format='NONE',
-        export_vertex_color='ACTIVE' if name in ('knight','board') else 'MATERIAL',
+        export_vertex_color='ACTIVE' if name in ('knight','eastern_knight','board') else 'MATERIAL',
         export_materials='EXPORT', export_optimize_animation_size=True, export_yup=True)
 
 
