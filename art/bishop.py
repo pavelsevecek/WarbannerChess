@@ -151,7 +151,7 @@ def build(kit=None):
         thigh=joint(("thigh",s),label+"Cuisses",(s*.055,0,.52),"hips")
         shin=joint(("shin",s),label+"Greave",(s*.066,.032-.045*s,.29),("thigh",s))
         boot=joint(("foot",s),label+"Sabaton",(s*.078,-.07*s,.047),("shin",s))
-        leg(thigh,shin,boot,s,tassets=False)
+        getattr(kit,"bishop_leg",leg)(thigh,shin,boot,s,tassets=False)
         # Recess the flaring poleyn wings under the longer vestment.
         # Keep the same greaves and articulated sabatons as the foot soldier.
         for v in thigh.verts:
@@ -163,7 +163,8 @@ def build(kit=None):
         upper=joint(("upper",s),label+"Pauldron",(s*.117,0,.795),"chest")
         fore=joint(("fore",s),label+"Vambrace",(s*.155,.004,.602),("upper",s))
         hand=joint(("hand",s),label+"Gauntlet",(s*.162,.161,.582),("fore",s))
-        cap=(kit.arm if kit else arm)(upper,fore,hand,s)
+        make_arm=getattr(kit,"bishop_arm",kit.arm) if kit else arm
+        cap=make_arm(upper,fore,hand,s)
         # Leave the wrist free to turn inside the cuff as the shaft rolls.
         for v in fore.verts:
             v.y-=.019*vestments.smooth(.135,.178,v.y)
@@ -178,6 +179,8 @@ def build(kit=None):
     for p in j.values():
         p.finish()
     bishop_portrait.dress([j["head"],j["lid",-1],j["lid",1]])
-    bishop_motion.animate(j)
+    if hasattr(kit,"dress_bishop"):
+        kit.dress_bishop(j)
+    bishop_motion.animate(j,getattr(kit,"staff_drop_roll",0))
     vestments.bind(j,eastern=bool(kit))
 

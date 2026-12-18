@@ -219,8 +219,9 @@ def build(j,joint,kit=None):
         if s==1:
             (kit.rider_weapon if kit else sword)(hand)
         else:
-            if not kit or kit.shield:
-                _rider_shield(fore,kit.shield if kit else shield)
+            make_shield=getattr(kit,"rider_shield",kit.shield) if kit else shield
+            if make_shield:
+                _rider_shield(fore,make_shield)
             hand.rod(HIDE,(-.162,.181,.545),(-.162,.181,.626),.009,n=10)
     for part in parts:
         for v in part.verts:

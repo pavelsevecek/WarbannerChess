@@ -7,7 +7,7 @@ var white_set := "knights"
 var black_set := "knights"
 var contacts: Array[StringName] = []
 const STEPS := [&"", &"boot", &"hoof", &"robe", &"wheel", &"queen_step", &"king_step"]
-const STRIKES := [&"", &"slash", &"mounted_cut", &"staff", &"ram", &"greatsword", &"scepter"]
+const STRIKES := [&"", &"slash", &"mounted_cut", &"staff", &"ram", &"greatsword", &"scepter", &"bow_shot"]
 var failures := 0
 
 
@@ -86,7 +86,7 @@ func choose_set(team: int, army: String) -> void:
 
 
 func verify_army_buttons(hits: Dictionary) -> void:
-	verify(Stage.ARMIES.size()==4,"four armies available")
+	verify(Stage.ARMIES.size()==7 and Stage.ARMIES.has("celts"),"seven armies available")
 	for side in ["white","black"]:
 		var last_x := 0.
 		var y: float = hits[side+"_knights"].position.y
@@ -95,14 +95,16 @@ func verify_army_buttons(hits: Dictionary) -> void:
 			verify(button.position.x>=last_x and button.position.y==y and button.end.x<=table.hud.size.x,
 				"separate "+army+" selector for "+side)
 			last_x = button.end.x
-	verify(hits.white_vikings.end.y<=hits.black_vikings.position.y
-		and hits.black_vikings.end.y<=hits.day.position.y,"separate piece selectors above lighting")
+	verify(hits.white_celts.end.y<=hits.black_celts.position.y
+		and hits.black_celts.end.y<=hits.day.position.y,"separate piece selectors above lighting")
 
 
 func open_visuals() -> void:
 	var hud = table.hud
 	for army: String in Stage.ARMIES:
 		verify(not hud.hits.has("white_"+army) and not hud.hits.has("black_"+army),"sidebar hides "+army)
+	for landscape: String in Stage.ENVIRONMENTS:
+		verify(not hud.hits.has("environment_"+landscape),"sidebar hides "+landscape)
 	verify(not hud.hits.has("day") and not hud.hits.has("night"),"sidebar hides lighting")
 	click_button("visuals")
 	await process_frame
@@ -111,6 +113,15 @@ func open_visuals() -> void:
 		and not hud.hits.has("volume") and not hud.hits.has("panel") and not hud.hits.has("new"),
 		"Visuals blocks menu and match actions")
 	verify_army_buttons(hud.hits)
+	var previews: Array[Rect2] = []
+	for landscape in Stage.ENVIRONMENTS:
+		var button: Rect2 = hud.hits["environment_"+landscape]
+		verify(button.position.x>=0. and button.end.x<=hud.size.x
+			and button.position.y>=hud.hits.black_celts.end.y and button.end.y<=hud.hits.day.position.y,
+			"visible environment choice for "+landscape)
+		for other in previews:
+			verify(not button.intersects(other),"separate environment choice for "+landscape)
+		previews.append(button)
 	verify(hud.hits.day.position.y==hud.hits.night.position.y
 		and hud.hits.night.end.y<=hud.hits.cancel.position.y,"lighting has its own row above Back")
 
@@ -152,7 +163,7 @@ func test_credits() -> void:
 	await process_frame
 	var overview: String = hud.credits.get_parsed_text()
 	verify(hud.credits.visible and "Kenney" in overview,"credits overview")
-	for label in ["Impact Sounds","RPG Audio","CC0 1.0 Universal","asset license"]:
+	for label in ["Lichess opening database","Impact Sounds","RPG Audio","CC0 1.0 Universal","asset license"]:
 		verify(label in overview,"credit link label "+label)
 	verify("](" not in overview and "https://" not in overview,"credits show labels without raw links")
 	verify(not hud.hits.has("confirm") and not hud.hits.has("visuals") and not hud.hits.has("volume"),
@@ -247,6 +258,7 @@ func test_volume() -> void:
 	var effects := AudioServer.get_bus_index(&"Effects")
 	verify(music>0 and effects>0 and table.menu_music.bus==&"Music" and table.match_music.bus==&"Music"
 		and table.incoming_music.bus==&"Music","all tracks use the music bus")
+	verify(is_zero_approx(AudioServer.get_bus_volume_db(music)),"default music preserves the original mix")
 	verify(table.audio.bus==&"Effects","selection, check and results use effects")
 	for player in table.piece_audio.values():
 		verify(player.bus==&"Effects","each piece uses effects")
@@ -256,9 +268,9 @@ func test_volume() -> void:
 	var bar: Rect2 = table.hud.hits.music_volume
 	click_at(bar.get_center(),true)
 	var drag := InputEventMouseMotion.new()
-	drag.position = bar.get_center()-Vector2(bar.size.x*.1,0)
+	drag.position = bar.get_center()+Vector2(bar.size.x*.4,0)
 	table._input(drag)
-	verify(table.music_volume==40 and is_equal_approx(AudioServer.get_bus_volume_db(music),linear_to_db(.25)),
+	verify(table.music_volume==90 and is_equal_approx(AudioServer.get_bus_volume_db(music),linear_to_db(4.)),
 		"music changes while dragging")
 	verify(is_zero_approx(AudioServer.get_bus_volume_db(effects)),"music leaves effects unchanged")
 	click_at(Vector2.ZERO,false)
@@ -266,16 +278,55 @@ func test_volume() -> void:
 	click_at(bar.end-Vector2(0,16),true)
 	click_at(bar.end-Vector2(0,16),false)
 	verify(table.music_volume==100 and not AudioServer.is_bus_mute(music),"right edge reaches full volume")
+	verify(is_equal_approx(AudioServer.get_bus_volume_db(music),linear_to_db((100./45.)**2)),
+		"full music volume uses the extended gain range")
 	bar = table.hud.hits.effects_volume
 	click_at(bar.position,true)
 	click_at(bar.position,false)
 	verify(AudioServer.is_bus_mute(effects) and not AudioServer.is_bus_mute(music),"effects alone muted at zero")
 	press_key(KEY_ESCAPE)
 	verify(not table.hud.volume_open and table.selected==12,"Esc closes volume without dropping selection")
-	table._set_volume("music_volume",80)
+	table._set_volume("music_volume",45)
 	table._set_volume("effects_volume",80)
 	await process_frame
 	await process_frame
+
+
+func test_openings() -> void:
+	# Start with the knights to reach the Ruy Lopez by a different move order.
+	await play(6,21)
+	var game: Chess = table.game
+	for move in ["b8c6","e2e4","e7e5","f1b5"]:
+		verify(game.play(game.find_uci(move)),"opening fixture "+move)
+	table._refresh()
+	table._action("opening")
+	verify(table.opening_name()=="Ruy Lopez","recognize transposed opening")
+	await play(62,45)
+	verify(table.opening_name()=="Ruy Lopez: Berlin Defense","identify a more specific variation")
+	table._action("undo")
+	table._action("undo")
+	await play(5,26)
+	verify(table.opening_name()=="Italian Game","replace opening after branching from undo")
+
+	# Returning to the exact Italian Game position still counts as four unchanged turns.
+	var hud = table.hud
+	for move in ["c6b4","f3h4","b4c6"]:
+		verify(game.play(game.find_uci(move)),"opening fade fixture "+move)
+	table._refresh()
+	hud._advance_opening(0.)
+	hud._advance_opening(3.)
+	verify(hud._opening_fade==0.,"no fade after three unchanged turns")
+	verify(game.play(game.find_uci("h4f3")),"return to Italian Game")
+	table._refresh()
+	hud._advance_opening(1.)
+	verify(hud._opening_fade>0. and hud._opening_fade<hud.OPENING_FADE_SECONDS,"fourth turn starts a gradual fade")
+	hud._advance_opening(2.)
+	verify(hud._opening_fade==hud.OPENING_FADE_SECONDS,"unchanged opening fades away")
+	verify(game.play(game.find_uci("g8f6")),"enter Two Knights Defense")
+	table._refresh()
+	hud._advance_opening(.1)
+	verify(hud._opening_text=="Italian Game: Two Knights Defense" and hud._opening_fade==0.,
+		"new variation immediately restores the label")
 
 
 func test_history() -> void:
@@ -313,6 +364,10 @@ func test_history() -> void:
 	await open_visuals()
 	press_key(KEY_RIGHT)
 	verify(table.view_ply==6,"Visuals blocks history navigation")
+	click_button("environment_desert")
+	verify(table.stage.environment=="desert" and table.stage.earth.get_shader_parameter("cells")==cells
+		and table.view_ply==6 and table.view_check,"switch terrain without losing the reviewed check")
+	click_button("environment_forest")
 	var alternate := "knights" if black_set=="japanese" else "japanese"
 	choose_set(-1,alternate)
 	verify_piece_sets(white_set,alternate)
@@ -385,6 +440,23 @@ func test_lighting() -> void:
 	var pawn: Node3D = stage.pieces[12]
 	click_button("night")
 	verify(stage.night and stage.key.light_energy<daylight,"night softens the main light")
+	var camera := stage.camera.transform
+	const SCENERY := {"desert":"Palms","tundra":"Slate","coast":"Ruins","castle":"Fortress",
+		"volcanic":"Peaks","forest":"Meadow"}
+	for landscape in SCENERY:
+		click_button("environment_"+landscape)
+		verify(stage.environment==landscape and stage.night and stage.torches.visible
+			and stage.camera.transform==camera and stage.pieces[12]==pawn and table.selected==12,
+			"switch to "+landscape+" at night without resetting the view or selection")
+		for name in SCENERY:
+			verify(stage.find_child(SCENERY[name],true,false).visible==(landscape==name),
+				"visibility of "+SCENERY[name]+" in "+landscape)
+			if name!="forest":
+				verify(stage.earth.get_shader_parameter(name)==(landscape==name),
+					"field material for "+landscape+" after switching")
+		verify(stage.get_node("Sea").visible==(landscape=="coast")
+			and stage.find_child("Outworks",true,false).visible==(landscape in ["desert","tundra","forest"]),
+			"coast and camp scenery in "+landscape)
 	verify(stage.torches.visible and stage.torches.lights.size()==12,"torchlight on all four sides")
 	var armor: MeshInstance3D = pawn.find_children("*","MeshInstance3D",true,false)[0]
 	var origins := PackedVector3Array()
@@ -473,6 +545,7 @@ func until_idle() -> void:
 
 func play(a: int, b: int, drag := false) -> void:
 	contacts.clear()
+	var archer: bool = table.stage.pieces[a].has_meta("camel")
 	var player: AnimationPlayer = table.stage.pieces[a].get_node("AnimationPlayer")
 	var check_sync := func(cue: StringName):
 		if cue in STRIKES:
@@ -494,7 +567,8 @@ func play(a: int, b: int, drag := false) -> void:
 	var move: Dictionary = table.game.history.back().move
 	var kind := absi(move.piece)
 	var strikes := contacts.filter(func(cue): return cue in STRIKES)
-	verify(strikes==([STRIKES[kind]] if move.captured else []),"one matching attack per capture")
+	var expected: StringName = &"bow_shot" if archer else STRIKES[kind]
+	verify(strikes==([expected] if move.captured else []),"one matching attack per capture")
 	verify(contacts.has(STEPS[kind]),"movement matches the piece")
 	for sq in 64:
 		verify(table.stage.pieces.has(sq)==(table.game.board[sq]!=0),"occupancy %d" % sq)
@@ -568,7 +642,7 @@ func test_queen(model: Node3D, player: AnimationPlayer) -> void:
 			verify((pull+.185*edge).length()<.001,"draw along the scabbard")
 		if frame==Stage.GREATSWORD_IMPACT:
 			var tip := model.to_local(blade.to_global(edge*.665))
-			if white_set in ["eastern","japanese"]:
+			if white_set in ["eastern","japanese","egyptians"]:
 				var curve := Vector3(cos(deg_to_rad(25.)),-sin(deg_to_rad(25.)),0)*.09
 				tip = model.to_local(blade.to_global(edge*.665+curve))
 				verify(absf(tip.x)<.055 and tip.z < -Stage.GREATSWORD_REACH and absf(tip.y-.719)<.015,"curved blade contact")
@@ -606,6 +680,12 @@ func test_staff(model: Node3D, player: AnimationPlayer) -> void:
 				# Measure from the head of the staff to the opponent's breastplate.
 				verify(absf(hit.x)<.02 and absf(hit.y-.657)<.02 and absf(-hit.z+.136-Stage.STAFF_REACH)<.01,
 					"bishop strikes with the head of the staff")
+	if white_set in ["romans","egyptians","celts"]:
+		player.seek(player.current_animation_length,true)
+		for side in [-1,1]:
+			var extent := Vector3(side*.13,.74,0) if white_set=="celts" else Vector3(side*.176,.76,0)
+			var tip := model.to_local(staff.to_global(extent))
+			verify(tip.y>0. and tip.y<.13,"both sides of the dropped staff lie above the ground")
 	player.play("idle",0.)
 	player.advance(0.)
 
@@ -641,6 +721,26 @@ func test_king(model: Node3D, player: AnimationPlayer) -> void:
 
 func test_rook(model: Node3D, player: AnimationPlayer) -> void:
 	verify(model.get_meta("siege",[]).size()==4,"four carriage wheels")
+	if white_set=="romans":
+		for part in ["Ballista","Windlass","Vexillum","Arm_Left","Arm_Right","String_Left","String_Right","Shot"]:
+			var mesh := model.find_child(part,true,false) as MeshInstance3D
+			verify(mesh!=null and mesh.material_override==table.stage.siege_materials[1],"Roman ballista "+part)
+		var bolt: Node3D = model.get_meta("shot")
+		player.play("attack",0.)
+		player.seek(0.,true)
+		var loaded := model.to_local(bolt.global_position)
+		player.seek(15./30.,true)
+		var release := model.to_local(bolt.global_position)
+		player.seek(Stage.RAM_IMPACT/30.,true)
+		var impact := model.to_local(bolt.global_position)
+		verify(release.z-impact.z>.55 and absf(impact.z+Stage.RAM_REACH-.073)<.015
+			and absf(impact.x)<.01 and absf(impact.y-.61)<.025,"ballista bolt at contact")
+		player.seek(48./30.,true)
+		verify(bolt.scale.x>.99 and model.to_local(bolt.global_position).distance_to(loaded)<.005,
+			"ballista returns the bolt to the loaded position")
+		player.play("idle",0.)
+		player.advance(0.)
+		return
 	if white_set=="vikings":
 		for part in ["Longship","Dragon_prow","Coiled_stern","Raven_sail"]:
 			var mesh := model.find_child(part,true,false) as MeshInstance3D
@@ -666,6 +766,14 @@ func test_rook(model: Node3D, player: AnimationPlayer) -> void:
 		player.play("idle",0.)
 		player.advance(0.)
 		return
+	if white_set=="egyptians":
+		for part in ["Pylon_Left","Pylon_Right","Sun_gate","Sanctuary","Falcon_head"]:
+			var mesh := model.find_child(part,true,false) as MeshInstance3D
+			verify(mesh!=null and mesh.material_override==table.stage.siege_materials[1],"Egyptian ram "+part)
+	if white_set=="celts":
+		for part in ["Palisade_Left","Palisade_Right","Roundhouse","Thatch","Pennon","Boar_head"]:
+			var mesh := model.find_child(part,true,false) as MeshInstance3D
+			verify(mesh!=null and mesh.material_override==table.stage.siege_materials[1],"Celtic hillfort "+part)
 	var ram := model.find_child("Battering_ram",true,false) as MeshInstance3D
 	verify(ram!=null and ram.material_override==table.stage.siege_materials[1],"rook ironwork")
 	player.play("attack",0.)
@@ -677,6 +785,45 @@ func test_rook(model: Node3D, player: AnimationPlayer) -> void:
 	# From the forward trunnion to the center of the striking face.
 	var shoe := model.to_local(ram.to_global(Vector3(0,-.009,-.427)))
 	verify(absf(Stage.RAM_REACH+shoe.z-.059)<.01,"ram reach at impact")
+	if white_set in ["egyptians","celts"]:
+		var animal := "Boar_head" if white_set=="celts" else "Falcon_head"
+		var head := model.find_child(animal,true,false) as Node3D
+		var nose := model.to_local(head.to_global(Vector3(0,-.009,-.220)))
+		verify(nose.distance_to(shoe)<.012,animal+" reaches the target at impact")
+	player.play("idle",0.)
+	player.advance(0.)
+
+
+func test_camel(model: Node3D, player: AnimationPlayer) -> void:
+	var coat := model.find_child("Dromedary",true,false) as MeshInstance3D
+	var camel: Node3D = model.get_meta("camel")
+	verify(coat!=null and coat.skin!=null,"skinned dromedary")
+	verify(model.to_local(camel.global_position).y>1.12,"full-size camel")
+	var reins := model.find_child("Reins",true,false) as MeshInstance3D
+	verify(reins!=null and reins.skin!=null,"reins follow the camel's neck")
+	var arrow := model.find_child("FlightArrow",true,false) as Node3D
+	var string := model.find_child("UpperString",true,false) as Node3D
+	for clip in ["idle","walk","attack","die"]:
+		player.play(clip,0.)
+		player.seek(8./30.,true)
+		verify(string.global_position.distance_to(arrow.global_position)<.003,"arrow nocked in "+clip)
+	player.play("walk",0.)
+	player.seek(16./30.,true)
+	for foot in ["ForePad_Left","HindPad_Left"]:
+		var pad := model.find_child(foot,true,false) as Node3D
+		verify(model.to_local(pad.global_position).y>.12,"camel paces with same-side legs")
+	player.play("attack",0.)
+	player.seek(16./30.,true)
+	var draw := model.to_local(arrow.global_position)
+	verify(draw.y>1.4 and absf(draw.z)<.11 and draw.x>.025,"mounted archer draws to his cheek")
+	player.seek(19./30.,true)
+	var shaft := model.to_local(arrow.to_global(Vector3.FORWARD*.24))
+	verify(shaft.x<model.to_local(camel.global_position).x-.12,"arrow clears the camel's head")
+	player.seek(Stage.MOUNTED_IMPACT/30.,true)
+	var tip := model.to_local(arrow.to_global(Vector3.FORWARD*.48))
+	tip = tip.rotated(Vector3.UP,Stage.BOW_TURN)
+	verify(absf(tip.x)<.01 and absf(tip.z+Stage.BOW_REACH)<.02 and absf(tip.y-.72)<.03,
+		"mounted archer's arrow on target at impact")
 	player.play("idle",0.)
 	player.advance(0.)
 
@@ -685,16 +832,28 @@ func test_motion() -> void:
 	for sq in [0,1,2,3,4,8]:
 		var model: Node3D = table.stage.pieces[sq]
 		var player: AnimationPlayer = model.get_node("AnimationPlayer")
+		if sq==1:
+			verify(model.has_meta("camel")==(white_set=="egyptians"),"only Egyptian knights use camels")
+			if model.has_meta("camel"):
+				test_camel(model,player)
 		if white_set!="knights" and sq in [1,2,8]:
 			var norse := white_set=="vikings"
-			var portrait := model.find_child("NorsePortrait" if norse else "GuardPortrait",true,false) as MeshInstance3D
+			var face: String = {"romans":"RomanPortrait","vikings":"NorsePortrait",
+				"egyptians":"EgyptianPortrait","celts":"CelticPortrait"}.get(white_set,"GuardPortrait")
+			var portrait := model.find_child(face,true,false) as MeshInstance3D
 			var detail_name := "Turban"
 			if norse:
 				detail_name = "SeerBraids" if sq==2 else "SpectacleHelmet"
 			elif white_set=="japanese":
 				detail_name = {1:"Kabuto",2:"MonkHood",8:"Jingasa"}[sq]
+			elif white_set=="romans":
+				detail_name = {1:"CavalryGalea",2:"LionPelt",8:"Galea"}[sq]
+			elif white_set=="egyptians":
+				detail_name = {1:"GuardPlumes",2:"PriestSidelock",8:"LinenFillet"}[sq]
+			elif white_set=="celts":
+				detail_name = {1:"BoarHelm",2:"OakWreath",8:"CopperLocks"}[sq]
 			var detail := model.find_child(detail_name,true,false) as MeshInstance3D
-			var skin: Material = table.stage.bishop_portrait if norse else table.stage.guard_portrait
+			var skin: Material = table.stage.guard_portrait if face in ["GuardPortrait","EgyptianPortrait"] else table.stage.bishop_portrait
 			verify(portrait!=null and portrait.material_override==skin,
 				"guard portrait on "+Chess.square_name(sq))
 			verify(portrait!=null and detail!=null and detail.get_parent()==portrait,
@@ -711,6 +870,21 @@ func test_motion() -> void:
 				var edge := model.to_local(hand.to_global(Vector3(-.0428,.4368,-.3133)))
 				verify(absf(edge.x)<.03 and absf(edge.y-.8)<.03 and absf(edge.z+.965)<.02,
 					"axe edge reaches the target on the contact frame")
+				player.play("idle",0.)
+				player.advance(0.)
+			elif white_set in ["romans","egyptians","celts"]:
+				var limbs := model.find_children("*Skin_*","MeshInstance3D",true,false)
+				verify(limbs.size()==(4 if white_set=="celts" else 8),"exposed limbs of the light infantry")
+				var hem := model.find_child("LinenTunic",true,false) as MeshInstance3D
+				verify(hem!=null and hem.skin!=null,"linen hem follows the stride")
+				var portrait: Material = table.stage.guard_portrait if white_set=="egyptians" else table.stage.bishop_portrait
+				for limb: MeshInstance3D in limbs:
+					verify(limb.material_override==portrait,"matching skin on "+limb.name)
+				var hand := model.find_child("RightGauntlet",true,false) as Node3D
+				player.play("attack",0.)
+				player.seek(Stage.IMPACT_FRAME/30.,true)
+				var tip := model.to_local(hand.to_global(Stage.SHORT_SWORD_TIP))
+				verify(absf(tip.x)<.055 and -tip.z>.85,"short sword reaches the defender")
 				player.play("idle",0.)
 				player.advance(0.)
 			elif white_set in ["eastern","japanese"]:
@@ -826,6 +1000,21 @@ func run() -> void:
 			verify(table.stage.pick(at,[])==i,"square click %d at angle %s" % [i,angle])
 	table.stage.yaw=0.
 	table.stage.frame()
+	if white_set in ["romans","egyptians","celts"]:
+		var sword: Node3D = table.stage.pieces[12].get_meta("short_sword")
+		var tip: Vector2 = table.stage.project(sword.to_global(Stage.SHORT_SWORD_TIP))
+		verify(table.stage.pick(tip,[])==12,"select the foot soldier by his sword")
+		var standard: Node3D = table.stage.pieces[2].get_meta("bishop")
+		for side in [-1,1]:
+			var height := .69 if white_set=="egyptians" else .76
+			var point := Vector3(side*.13,.74,0) if white_set=="celts" else Vector3(side*.155,height,0)
+			var tip_screen: Vector2 = table.stage.project(standard.to_global(point))
+			verify(table.stage.pick(tip_screen,[])==2,"select the bishop by either side of the staff")
+		if white_set=="egyptians":
+			var curve: Vector2 = table.stage.project(sword.to_global(Stage.KHOPESH_EDGE))
+			verify(table.stage.pick(curve,[])==12,"select by the outside curve of the khopesh")
+			var loop: Vector2 = table.stage.project(standard.to_global(Vector3.UP*.85))
+			verify(table.stage.pick(loop,[])==2,"select the priest by the ankh loop")
 	if white_set in ["eastern","japanese"]:
 		var wrist: Node3D = table.stage.pieces[12].get_meta("spear")
 		var point: Vector2 = table.stage.project(wrist.to_global(Stage.SPEAR_TIP))
@@ -869,6 +1058,11 @@ func run() -> void:
 	await setup({4:6,60:-6,1:2,9:1,10:1,18:-2,27:-1})
 	var rider := Stage.center(1)+Vector3.UP*1.28
 	verify(table.stage.pick(table.stage.project(rider),[])==1,"select mounted rider")
+	if white_set=="egyptians":
+		var mounted: Node3D = table.stage.pieces[1]
+		for detail in ["EgyptianPortrait","CamelHead"]:
+			var part := mounted.find_child(detail,true,false) as Node3D
+			verify(table.stage.pick(table.stage.project(part.global_position),[])==1,"select camel rider by "+detail)
 	await play(1,18)
 	verify(contacts.front()==&"hoof" and contacts.back()==&"hoof" and not contacts.has(&"boot"),
 		"trot up to the victim and onto its square")
@@ -894,12 +1088,16 @@ func run() -> void:
 	verify(table.game.board[35]==-1,"foot soldier takes queen")
 	await setup({4:6,60:-6,0:4,32:-4,41:-1})
 	for sq in [0,32]:
-		var catapult := (white_set if sq==0 else black_set)=="eastern"
-		var siege_top := Stage.center(sq)+Vector3.UP*(.82 if catapult else 1.28)
+		var army := white_set if sq==0 else black_set
+		var siege_top := Stage.center(sq)+Vector3.UP*(.82 if army=="eastern" else 1.28)
 		verify(table.stage.pick(table.stage.project(siege_top),[])==sq,"select rook by upper structure")
-		if catapult:
+		if army=="romans":
+			var flag: MeshInstance3D = table.stage.pieces[sq].get_meta("ballista")
+			var badge: Vector3 = flag.to_global(flag.get_aabb().get_center())
+			verify(table.stage.pick(table.stage.project(badge),[])==sq,"select ballista by its standard")
+		if army in ["eastern","romans"]:
 			var shot: Node3D = table.stage.pieces[sq].get_meta("shot")
-			verify(table.stage.pick(table.stage.project(shot.global_position),[])==sq,"select the loaded catapult")
+			verify(table.stage.pick(table.stage.project(shot.global_position),[])==sq,"select the loaded projectile")
 	await play(0,32)
 	verify(contacts.count(&"wheel")>=3 and not contacts.has(&"boot"),"wheel creaks follow the rook")
 	verify(table.game.board[32]==4 and table.stage.pieces[32].has_meta("siege"),"rook attacks rook")
@@ -951,8 +1149,8 @@ func run() -> void:
 	click(0,false)
 	table._action("4")
 	await until_idle()
-	verify(table.game.board[0]==-Chess.ROOK and table.stage.pieces[0].has_meta("shot")==(black_set=="eastern"),
-		"Black promotes to its own tower or catapult")
+	verify(table.game.board[0]==-Chess.ROOK and table.stage.pieces[0].has_meta("shot")==(black_set in ["eastern","romans"]),
+		"Black promotes to its own rook")
 	verify_piece_sets(white_set,black_set)
 	await setup({42:6,50:5,56:-6})
 	await play(50,58)
@@ -1012,7 +1210,7 @@ func run() -> void:
 	await table.stage.rotating.finished
 	verify(table.stage.flipped and cos(table.stage.yaw)<-.99,"flip board")
 	verify_piece_sets(white_set,black_set)
-	await play(6,21)
+	await test_openings()
 	await test_history()
 	print("Chess scene: ",failures," failures")
 	quit(failures)

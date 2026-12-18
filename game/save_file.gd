@@ -1,7 +1,8 @@
 extends RefCounted
-## Shared JSON storage for the match and the player's preferences.
+## Shared JSON storage for the match, campaign and player's preferences.
 
 const AUTOSAVE = "autosave.json"
+const CAMPAIGN = "campaign.json"
 const SETTINGS = "settings.json"
 
 

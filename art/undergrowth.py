@@ -135,8 +135,8 @@ class Meadow:
                 self.point(bx+.73*wx+.42*wy,by+.73*wy-.42*wx,bz+height*.032,0,t+.032,HUSK,.84)
                 self.faces.append((n,n+1,n+2))
 
-    def finish(self):
-        mesh=bpy.data.meshes.new("Meadow")
+    def finish(self,name="Meadow"):
+        mesh=bpy.data.meshes.new(name)
         mesh.from_pydata(self.verts,[],self.faces,shade_flat=False)
         mesh.update()
         color=mesh.color_attributes.new(name="Leaf",type='FLOAT_COLOR',domain='POINT')
@@ -145,7 +145,7 @@ class Meadow:
         indices=np.empty(len(mesh.loops),dtype='i')
         mesh.loops.foreach_get("vertex_index",indices)
         uv.data.foreach_set("uv",np.asarray(self.uv,dtype='f')[indices].ravel())
-        mat=bpy.data.materials.new("Meadow • grass and wildflowers")
+        mat=bpy.data.materials.new("Meadow • grass and wildflowers" if name=="Meadow" else name)
         mat.use_nodes=True
         tree=mat.node_tree
         leaf=tree.nodes.new("ShaderNodeVertexColor")
@@ -155,7 +155,7 @@ class Meadow:
         surface.inputs["Roughness"].default_value=.87
         tree.links.new(leaf.outputs["Color"],surface.inputs["Base Color"])
         mesh.materials.append(mat)
-        obj=bpy.data.objects.new("Meadow",mesh)
+        obj=bpy.data.objects.new(name,mesh)
         bpy.context.collection.objects.link(obj)
 
 

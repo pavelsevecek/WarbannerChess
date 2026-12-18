@@ -200,13 +200,17 @@ def frame(j,action,t,released):
     return angles,offsets
 
 
-def animate(j):
+def animate(j,drop_roll=0):
     for action,end in FRAMES.items():
         tracks={}
         previous={}
         released={}
         for t in range(end+1):
             angles,offsets=frame(j,action,t,released)
+            if action=="die" and drop_roll:
+                # Roll a broad standard flat once both hands release the pole.
+                turn,=curve(t,[(8,0),(18,drop_roll)])
+                angles["staff"]=angles["staff"]@rotation((0,0,turn))
             for key,q in angles.items():
                 e=q.to_euler("XYZ",previous[key]) if key in previous else q.to_euler()
                 previous[key]=e

@@ -49,6 +49,7 @@ func line(state: Chess, text: String) -> void:
 
 func _init() -> void:
 	var state := Chess.new()
+	verify(state.position_key()=="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -","opening position key")
 	verify(perft(state,3)==8902,"initial perft(3)")
 	var kiwi := position("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R")
 	verify(perft(kiwi,2)==2039,"Kiwipete perft(2)")
@@ -56,13 +57,17 @@ func _init() -> void:
 	verify(state.board[35]==0 and state.history.back().san=="exd6","en passant")
 	state.undo()
 	verify(state.ep==43 and state.board[35]==-1,"undo restores en passant")
+	verify(state.position_key().ends_with(" w KQkq d6"),"position includes legal en passant")
 	state = position("k7/8/8/r4pPK/8/8/8/8")
+	state.rights = 0
 	state.ep = 45
 	state.refresh()
 	verify(state.find_uci("g5f6").is_empty(),"en passant cannot expose own king")
-	state = position("4k3/8/8/8/8/8/8/R3K2R")
+	verify(state.position_key().ends_with(" w - -"),"position ignores pinned en passant")
+	state = position("r3k2r/8/8/8/8/8/8/R3K2R")
 	line(state,"e1c1")
 	verify(state.board[3]==4 and state.history.back().san=="O-O-O","castling")
+	verify(state.position_key().ends_with(" b kq -"),"position reflects lost castling rights")
 	state.undo()
 	verify(not state.find_uci("e1g1").is_empty(),"castling rights restored")
 	state = position("5rk1/8/8/8/8/8/8/4K2R")
@@ -80,6 +85,12 @@ func _init() -> void:
 	state = Chess.new()
 	line(state,"g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1 f6g8")
 	verify(state.reason=="Threefold repetition","repetition")
+	var reviewed := Chess.new(state,3)
+	verify(reviewed.result.is_empty() and reviewed.uci_history()=="g1f3 g8f6 f3g1".split(" "),
+		"history search starts before the selected move")
+	line(reviewed,"f6g8")
+	verify(reviewed.result.is_empty() and reviewed.repetitions[reviewed.position_key()]==2
+		and state.repetitions[state.position_key()]==3,"review counts only repetitions up to the selected move")
 	state.undo()
 	verify(state.result.is_empty(),"undo repetition")
 	var preview := Chess.new(state)

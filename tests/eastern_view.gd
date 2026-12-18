@@ -15,7 +15,8 @@ func _initialize() -> void:
 
 
 func shot(label: String) -> void:
-	for i in 4:
+	# Let the temporal upscaler settle after switching armies or camera angles.
+	for i in 12:
 		await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("res://.preview/"+army+"_"+label+".png")
@@ -47,6 +48,7 @@ func lineup(team: int, label: String) -> void:
 	board.resize(64)
 	var roles := [Chess.ROOK,Chess.PAWN,Chess.QUEEN,Chess.KING,Chess.BISHOP,Chess.KNIGHT]
 	var norse := stage.piece_set(team)=="vikings"
+	var rook_yaw := .35 if stage.piece_set(team)=="romans" else .74
 	for i in roles.size():
 		board[24+i] = team*roles[i]
 	stage.populate(board)
@@ -56,7 +58,7 @@ func lineup(team: int, label: String) -> void:
 		if norse and roles[i]==Chess.PAWN:
 			piece.position.x += .13
 		var pawn_yaw := -.27 if norse else .32
-		piece.rotation.y = PI+[.74,pawn_yaw,.31,-.24,-.45,-.74][i]
+		piece.rotation.y = PI+[rook_yaw,pawn_yaw,.31,-.24,-.45,-.74][i]
 		pose(piece,"idle",8)
 	look(Vector3(0,.64,0),0.,.18,4.55*root.size.y/root.size.x)
 	await shot(label)
@@ -70,6 +72,8 @@ func run() -> void:
 	table.sound = false
 	root.add_child(table)
 	stage = table.stage
+	if army=="egyptians":
+		table._action("environment_desert")
 	table._action("black_"+army)
 	await shot("mixed_menu")
 	table._action("visuals")
@@ -84,7 +88,8 @@ func run() -> void:
 	table._action("panel")
 	await create_timer(table.hud.SLIDE_SECONDS).timeout
 	await shot("sidebar")
-	var opponent: String = {"japanese":"eastern","vikings":"japanese"}.get(army,"knights")
+	var opponent: String = {"japanese":"eastern","vikings":"japanese","romans":"vikings",
+		"egyptians":"romans","celts":"romans"}.get(army,"knights")
 	table._action("black_"+opponent)
 	await shot("mixed_sidebar")
 	table._action("black_"+army)
@@ -106,8 +111,12 @@ func run() -> void:
 		var a: Node3D = stage.pieces[27]
 		var b: Node3D = stage.pieces[28]
 		var height: float = [0.,1.35,1.79,1.65,1.45 if army=="eastern" else 1.98,1.41,1.56][role]
-		if role==Chess.QUEEN and army=="vikings":
+		if role==Chess.QUEEN and army in ["vikings","egyptians","celts"]:
 			height = 1.65
+		if role==Chess.ROOK and army=="romans":
+			height = 1.68
+		if role==Chess.KNIGHT and army=="egyptians":
+			height = 2.1
 		a.position = Vector3(-height*.37,0,0)
 		b.position = Vector3(height*.37,0,0)
 		a.rotation.y = PI+.35
@@ -116,15 +125,61 @@ func run() -> void:
 		pose(b,"idle",33)
 		look(Vector3(0,height*.44,0),0.,.21,height)
 		await shot(Chess.NAMES[role].to_lower())
+		if army=="egyptians" and role==Chess.KNIGHT:
+			b.hide()
+			a.position = Vector3.ZERO
+			a.rotation.y = PI-.97
+			look(Vector3(0,.782,0),0.,.15,1.88)
+			await shot("camel")
+			pose(a,"walk",6)
+			look(Vector3(0,.782,0),1.15,.29,1.93)
+			await shot("camel_pace")
+			pose(a,"attack",16)
+			look(Vector3(0,.782,0),.36,.19,1.89)
+			await shot("camel_draw")
+			pose(a,"die",42)
+			look(Vector3(0,.38,0),.18,.47,1.38)
+			await shot("camel_fall")
+			b.show()
+			b.position = Vector3(.62,0,0)
+			b.rotation.y = PI
+			a.rotation.y = -PI*.5+Stage.BOW_TURN
+			a.position = b.position-Vector3.RIGHT*(Stage.BOW_REACH*a.scale.x+.085)
+			pose(a,"attack",Stage.MOUNTED_IMPACT)
+			look(Vector3(0,.78,0),.1,.19,1.95)
+			await shot("camel_hit")
+			stage.set_piece_set(-1,"knights")
+			b = stage.pieces[28]
+			a.position = Vector3(-.66,0,0)
+			b.position = Vector3(.66,0,0)
+			a.rotation.y = PI+.94
+			b.rotation.y = PI-.94
+			pose(a,"idle",8)
+			pose(b,"idle",8)
+			await shot("camel_comparison")
+			stage.set_piece_set(-1,army)
+			board[28] = -Chess.PAWN
+			stage.populate(board)
+			b = stage.pieces[28]
+			b.position = Vector3(.66,0,0)
+			b.rotation.y = PI*.5+Stage.OPEN_GUARD
+			a.position = b.position-Vector3.RIGHT*Stage.BOW_REACH*a.scale.x
+			a.rotation.y = -PI*.5+Stage.BOW_TURN
+			pose(a,"attack",Stage.MOUNTED_IMPACT)
+			pose(b,"idle",0)
+			await shot("camel_pawn")
 		if role in [Chess.PAWN,Chess.ROOK]:
 			a.rotation.y = -PI*.5
-			var guard := Stage.AXE_GUARD if army=="vikings" else Stage.SHIELD_TURN
+			var guard := Stage.OPEN_GUARD if army in ["vikings","romans","egyptians","celts"] else Stage.SHIELD_TURN
 			b.rotation.y = PI*.5+guard if role==Chess.PAWN else PI
 			var distance := Stage.SWORD_REACH if role==Chess.PAWN else Stage.RAM_REACH+Stage.TOWER_CLEARANCE
 			a.position.x = -distance*.5
 			b.position.x = distance*.5
 			pose(a,"attack",Stage.IMPACT_FRAME if role==Chess.PAWN else Stage.RAM_IMPACT)
 			pose(b,"die",0)
-			look(Vector3(0,.55,0),.1,.26,1.41)
+			if role==Chess.ROOK and army=="romans":
+				look(Vector3(0,.654,0),.1,.23,1.68)
+			else:
+				look(Vector3(0,.55,0),.1,.26,1.41)
 			await shot(Chess.NAMES[role].to_lower()+"_hit")
 	quit()

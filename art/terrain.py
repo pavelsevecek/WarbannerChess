@@ -83,17 +83,17 @@ def pigment(rgb):
     return np.array(rgb,dtype='f')/255.
 
 
-def clay_cells(x,y):
+def clay_cells(x,y,period=173):
     # Separation of the two closest clods forms winding drying fissures.
     xi,yi=np.floor(x).astype('i'),np.floor(y).astype('i')
     dx,dy=x-xi.astype('f'),y-yi.astype('f')
     rng=np.random.default_rng(451)
-    dots=rng.uniform(.08,.92,(2,173,173)).astype('f')
+    dots=rng.uniform(.08,.92,(2,period,period)).astype('f')
     first=np.full_like(x,5.)
     second=first.copy()
     for a in range(-1,2):
         for b in range(-1,2):
-            r=(a+dots[0,(yi+b)%173,(xi+a)%173]-dx)**2+(b+dots[1,(yi+b)%173,(xi+a)%173]-dy)**2
+            r=(a+dots[0,(yi+b)%period,(xi+a)%period]-dx)**2+(b+dots[1,(yi+b)%period,(xi+a)%period]-dy)**2
             second=np.minimum(second,np.maximum(r,first))
             first=np.minimum(first,r)
     return np.sqrt(second)-np.sqrt(first)

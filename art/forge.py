@@ -131,10 +131,13 @@ def export(name):
     scene.frame_set(0)
     bpy.ops.wm.save_as_mainfile(filepath=str(ART/(name+".blend")), relative_remap=False)
     # Maps are shared between all the runtime meshes. Godot applies the chosen livery.
+    scenery = name in ("board", "landscapes")
     bpy.ops.export_scene.gltf(filepath=str(OUT/(name+".glb")), export_format='GLB',
-        export_animations=name!="board", export_animation_mode='NLA_TRACKS',
+        export_animations=not scenery, export_animation_mode='NLA_TRACKS',
         export_frame_step=1, export_force_sampling=True, export_image_format='NONE',
-        export_vertex_color='ACTIVE' if name.endswith('knight') or name=='board' else 'MATERIAL',
+        export_vertex_color='ACTIVE' if name.endswith('knight') or scenery or name.startswith(('egyptians_','celts_')) else 'MATERIAL',
+        # The bowstring has constant, non-rest transforms in some clips.
+        export_optimize_animation_keep_anim_object=name=="egyptians_knight",
         export_materials='EXPORT', export_optimize_animation_size=True, export_yup=True)
 
 
@@ -193,6 +196,7 @@ class Part:
     def __init__(self, name, pivot=(0,0,0), parent=None):
         self.pivot = V(pivot)
         self.verts, self.faces, self.uvs, self.smooth = [], [], [], []
+        self.inlays=[]
         self.mesh = None if name == "Root" or name.startswith("Joint_") else bpy.data.meshes.new(name)
         self.obj = bpy.data.objects.new(name,self.mesh)
         bpy.context.collection.objects.link(self.obj)
@@ -212,10 +216,18 @@ class Part:
         mesh.polygons.foreach_set("use_smooth", self.smooth)
         uv = mesh.uv_layers.new(name="Atlas")
         uv.data.foreach_set('uv',np.array(self.uvs,dtype='f').ravel())
+        if self.inlays:
+            colors=np.ones((len(self.uvs),4),dtype='f')
+            for start,end,tint in self.inlays:
+                colors[start:end]=tint
+            layer=mesh.color_attributes.new(name="Inlay",type='FLOAT_COLOR',domain='CORNER')
+            layer.data.foreach_set("color",colors.ravel())
         mesh.update()
 
     def face(self, inds, mat, smooth=False, planar=None):
         verts = [self.verts[i] for i in inds]
+        if hasattr(mat,"tint"):
+            self.inlays.append((len(self.uvs),len(self.uvs)+len(inds),mat.tint))
         if planar:
             uv = [planar(v) for v in verts]
         else:

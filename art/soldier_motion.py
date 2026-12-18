@@ -178,10 +178,12 @@ DIE = {
 }
 
 
-def animate(j,weapon_pose=None):
+def animate(j,weapon_pose=None,bind=None):
     rest = guard(0)
+    clips = {}
     for action, end in [("idle",90), ("walk",30), ("attack",38), ("die",38)]:
         tracks = {}
+        clips[action] = []
         for t in range(end+1):
             if action == "idle":
                 pose = guard(t)
@@ -199,8 +201,12 @@ def animate(j,weapon_pose=None):
             if weapon_pose:
                 weapon_pose(pose,t,action)
             shift = pose.pop("shift")
+            if bind:
+                clips[action].append(({k:rotation(v) for k,v in pose.items()},{"hips":shift}))
             for key, angles in pose.items():
                 sample = (t,angles,shift) if key=="hips" else (t,angles)
                 tracks.setdefault(key,[]).append(sample)
         for key, samples in tracks.items():
             j[key].clip(action,samples)
+    if bind:
+        bind(j,clips)

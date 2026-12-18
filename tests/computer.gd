@@ -84,6 +84,16 @@ func wait_for_hint() -> void:
 	verify(not table.hint_pending and table.hud.modal=="","hint search finishes without interrupting play")
 
 
+func wait_for_grades() -> void:
+	var deadline := Time.get_ticks_msec()+15000
+	for entry in table.game.history:
+		while entry.get("grade") not in Stockfish.GRADES:
+			if table.hud.modal!="" or Time.get_ticks_msec()>deadline:
+				verify(false,"waiting for postgame grade on "+entry.san)
+				return
+			await process_frame
+
+
 func request_hint(early := false) -> void:
 	var position: String = table.game.position_key()
 	var history: PackedStringArray = table.game.uci_history()
@@ -133,6 +143,34 @@ func open_table() -> void:
 	root.add_child(table)
 
 
+func test_campaign_strength() -> void:
+	var first := Stockfish.campaign_level(200)
+	var last := Stockfish.campaign_level(2500)
+	verify(first.elo==200 and first.random_chance>Stockfish.campaign_level(500).random_chance
+		and not Stockfish.campaign_level(800).has("random_chance"),"fewer random moves up to Easy")
+	var middle := Stockfish.campaign_level(1000)
+	verify(Stockfish.campaign_level(800).candidates>middle.candidates
+		and middle.candidates>Stockfish.campaign_level(1200).candidates,"narrow the depth-one pool")
+	for preset in Stockfish.LEVELS:
+		var level := Stockfish.campaign_level(preset.elo)
+		var key := "ms" if preset.has("ms") else "candidates"
+		verify(level[key]==preset[key],"match "+preset.name+" at its target Elo")
+	verify(Stockfish.campaign_level(Stockfish.MIN_ELO).ms>0
+		and last.ms>Stockfish.LEVELS[3].ms and last.elo==2500,"extend native strength past Expert")
+
+	var engine := Stockfish.new()
+	engine.path = Stockfish.executable()
+	var game := Chess.new()
+	for level in [first,middle,last]:
+		var reply := {}
+		var deadline := Time.get_ticks_msec()+15000
+		while reply.is_empty() and engine.error.is_empty() and Time.get_ticks_msec()<deadline:
+			reply = engine.poll_move(game,level,null)
+			await process_frame
+		verify(game.play(reply),"legal campaign reply at %d Elo: %s" % [level.elo,engine.error])
+	engine.close()
+
+
 func run() -> void:
 	test_hint_path()
 	verify(Stockfish.parse_score("info depth 14 score cp -25 nodes 123")==-25,"signed centipawns")
@@ -146,6 +184,7 @@ func run() -> void:
 		return
 	Engine.time_scale = 6
 	Engine.max_fps = 90
+	await test_campaign_strength()
 	open_table()
 	table._action("cancel")
 	table.select(12)
@@ -206,6 +245,7 @@ func run() -> void:
 	await click("level3")
 	await click("time_3+2")
 	await click("evaluate")
+	await click("opening")
 	await click("confirm")
 	verify(table.difficulty==3 and table.computer_side==-1 and not table.stage.flipped,"White on Expert")
 	verify(table._hint_position==table.game and not table.hint_pending,"opening hint runs silently")
@@ -214,6 +254,7 @@ func run() -> void:
 	verify(table.reviewing and not table.clock.is_running(),"evaluate during animation with clocks paused")
 	await wait_for_turn(1)
 	verify(table.game.history[0].get("grade")=="Good move","White's opening gets a good grade")
+	verify(table.opening_name()=="King's Pawn Game","opening and grade are independent")
 	open_table()
 	await create_timer(.2,true,false,true).timeout
 	verify(table.hud.modal=="resume" and table.computer_turn() and table.engine.path.is_empty(),"wait before searching")
@@ -236,6 +277,8 @@ func run() -> void:
 	await click("hint")
 	await wait_for_turn(2)
 	await wait_for_hint()
+	verify(table.show_opening and table.opening_name().is_empty(),"review hides the live opening after a reply")
+	verify(table.hud._grade_index()==-1,"no grade on the starting position")
 	verify(table.view_ply==0 and table.view_board==Chess.new().board and Chess.new().moves.has(table.hint_move),
 		"Stockfish replies without changing the reviewed position")
 	verify(table._hint_position!=null or not table._cached_hint.is_empty(),
@@ -244,12 +287,16 @@ func run() -> void:
 	verify(table.view_board==table.game.board and table.can_hint() and table.hint_move.is_empty(),
 		"return to the live reply without the historical suggestion")
 	verify(not table.game.history[1].has("grade"),"opponent receives no grade")
+	verify(table.hud._grade_index()==0 and table.move_grade(0)=="Good move",
+		"live label keeps the player's grade through the reply")
 	verify(table.game.turn==1 and table.can_undo(),"Stockfish replies to White")
 	verify(table.clock.spent[1]>0 and table.clock.remaining[-1]==182000-table.clock.spent[1],
 		"charge Stockfish thinking time and add increment")
 	await click("panel")
+	await click("opening")
+	verify(table.opening_name().is_empty() and table.evaluate_moves,"hide opening without disabling reviews")
 	await click("evaluate")
-	verify(not table.evaluate_moves,"disable review mid-game")
+	verify(not table.evaluate_moves and table.move_grade(0).is_empty(),"disable review mid-game")
 	var before_hint: Dictionary = table.clock.remaining.duplicate()
 	await request_hint()
 	verify(table.clock.remaining[1]<before_hint[1] and table.clock.remaining[-1]==before_hint[-1],
@@ -269,6 +316,23 @@ func run() -> void:
 	await click("undo")
 	verify(table.game.history.is_empty() and not table.computer_turn(),"undo during search")
 	verify(not FileAccess.file_exists(save_path),"undo to opening clears save")
+	table.execute(table.game.find_uci("e2e4"))
+	await wait_for_turn(1)
+	await click("resign")
+	verify(table.hud.modal=="resign" and table.engine._state==Stockfish.State.OFF,
+		"resignation prompt stops the computer search")
+	await click("confirm_resign")
+	await process_frame
+	await process_frame
+	verify(table.game.turn==-1 and table.game.result=="Black wins" and table.game.history.size()==1,
+		"White can resign while Stockfish is thinking")
+	verify(table.hud.banner.outcome==HUD.ResultBanner.Outcome.DEFEAT and not table.hud.hits.has("resign"),
+		"resignation shows defeat and removes the button")
+	await wait_for_grades()
+	verify(not table.evaluate_moves and table.game.history[0].get("grade")=="Good move",
+		"resignation grades White's opening with live evaluation off")
+	verify(table.hud._grade_index()==0 and table.move_grade(0)=="Good move",
+		"show the last grade after resignation")
 	open_table()
 	verify(table.hud.modal=="new" and not table.menu_evaluate and table.menu_time=="3+2"
 		and table.menu_level==3 and table.menu_color==1,"sidebar preference survives undo and restart")
@@ -343,7 +407,8 @@ func run() -> void:
 	verify(table.game.history.size()==2 and not table.game.history[0].has("grade"),"undo removes grade")
 
 	# A full-strength hint must find mate even against the weakest opponent.
-	table.Autosave.write(save_path,["f2f3","e7e5","g2g4"],1,0)
+	# Give e5 a distinctive saved grade so a fresh search can't silently replace it.
+	table.Autosave.write(save_path,["f2f3","e7e5","g2g4"],1,0,null,false,[{},{"grade":"Mistake"}])
 	open_table()
 	await click("resume")
 	await request_hint()
@@ -372,6 +437,8 @@ func run() -> void:
 	verify(table.game.history.back().get("grade")=="Good move","Black mate receives a good grade")
 
 	await click("history_2")
+	verify(table.hud._grade_index()==1 and table.move_grade(1)=="Mistake",
+		"the label follows the selected move, including saved grades")
 	press_hint_key()
 	verify(table.hint_pending and table.view_turn==table.computer_side,"H requests a hint for the reviewed side")
 	await click("history_3")
@@ -386,9 +453,41 @@ func run() -> void:
 	verify(table.hint_move.is_empty() and table.view_ply==3,"dismiss a hint without leaving review")
 	await click("hint")
 	verify(not table.hint_pending and table.hint_move==table.game.history[3].move,"reuse the reviewed hint")
+	await wait_for_grades()
+	verify(table.view_ply==3 and table.game.history[2].get("grade")=="Blunder",
+		"postgame review grades Stockfish's move without changing the viewed position")
+	verify(table.game.history[1].get("grade")=="Mistake","keep the original saved grade")
 	await click("latest")
 	verify(table.game.reason=="Checkmate" and table.game.history.size()==4 and table.hint_move.is_empty(),
 		"analysis preserves the completed game")
+	await click("undo")
+	verify(not table.game.history[0].has("grade") and table.game.history[1].get("grade")=="Mistake",
+		"undo keeps only grades earned during play")
+
+	table.Autosave.write(save_path,["f2f3","e7e5","g2g4"],0,0)
+	open_table()
+	await click("resume")
+	table.execute(table.game.find_uci("d8h4"))
+	await wait_for_turn(4)
+	await click("panel")
+	await click("history_3")
+	await wait_for_grades()
+	verify(not table.evaluate_moves and table.view_ply==3 and table.hud._grade_index()==2
+		and table.move_grade(2)=="Blunder","local review labels the blunder with live evaluation off")
+	await click("latest")
+	verify(table.hud._grade_index()==3 and table.move_grade(3)=="Good move","label the mating move at Latest")
+	await click("undo")
+	verify(table.game.history.all(func(entry): return not entry.has("grade")),
+		"undo removes local postgame grades")
+
+	OS.set_environment("STOCKFISH_PATH","res://.preview/no-such-engine")
+	table.engine.path = ""
+	await click("resign")
+	await click("confirm_resign")
+	await click("history_1")
+	verify(table.view_ply==1 and table.move_grade(0)==Stockfish.UNAVAILABLE and not table.busy,
+		"missing Stockfish leaves the finished game browsable")
+	OS.set_environment("STOCKFISH_PATH",original_path)
 
 	DirAccess.remove_absolute(save_path)
 	DirAccess.remove_absolute(settings_path)

@@ -19,10 +19,30 @@ func capture() -> void:
 	table.settings_path = ""
 	root.add_child(table)
 	table.sound = false
-	await snapshot("field_menu")
+	var show_environments := "--environments" in OS.get_cmdline_user_args()
+	if show_environments:
+		table._action("visuals")
+		await snapshot("field_visuals")
+		table._action("cancel")
+	else:
+		await snapshot("field_menu")
 	table._action("local")
 	table._action("confirm")
 	await create_timer(table.hud.SLIDE_SECONDS).timeout
+	if show_environments:
+		for landscape: String in table.stage.ENVIRONMENTS:
+			table._action("environment_"+landscape)
+			await angle(0.,49.,1.,Vector3.ZERO,landscape)
+			table.select(12)
+			await snapshot("field_"+landscape+"_select")
+			table.select(-1)
+			table._action("night")
+			await snapshot("field_"+landscape+"_night")
+			table._action("day")
+			await angle(0.,14.,1.,Vector3.ZERO,landscape+"_low")
+			await angle(.78,14.,1.,Vector3.ZERO,landscape+"_diagonal")
+		quit()
+		return
 	await snapshot("field_opening")
 	table.select(12)
 	await snapshot("field_select")

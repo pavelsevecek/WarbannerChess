@@ -83,20 +83,27 @@ def apply_modifier(obj,kind,**settings):
     bpy.ops.object.modifier_apply(modifier=modifier.name)
 
 
-def fuse():
-    horse=musculature()
-    bpy.context.view_layer.objects.active=horse
-    horse.select_set(True)
-    horse.data.remesh_voxel_size=.005
-    horse.data.use_remesh_preserve_volume=True
+def remesh(obj,name):
+    """Fuse a mount's overlapping muscles into a single deformable coat."""
+    bpy.context.view_layer.objects.active=obj
+    obj.select_set(True)
+    obj.data.remesh_voxel_size=.005
+    obj.data.use_remesh_preserve_volume=True
     bpy.ops.object.voxel_remesh()
-    apply_modifier(horse,'SMOOTH',iterations=10,factor=.68)
-    count=sum(len(p.vertices)-2 for p in horse.data.polygons)
-    apply_modifier(horse,'DECIMATE',ratio=min(1.,25500/count),use_collapse_triangulate=True)
-    horse.name=horse.data.name="Charger"
-    mesh=horse.data
+    apply_modifier(obj,'SMOOTH',iterations=10,factor=.68)
+    count=sum(len(p.vertices)-2 for p in obj.data.polygons)
+    apply_modifier(obj,'DECIMATE',ratio=min(1.,25500/count),use_collapse_triangulate=True)
+    obj.name=obj.data.name=name
+    mesh=obj.data
     mesh.materials.clear()
     mesh.materials.append(forge.material)
+    obj.select_set(False)
+
+
+def fuse():
+    horse=musculature()
+    remesh(horse,"Charger")
+    mesh=horse.data
     uv=mesh.uv_layers.active or mesh.uv_layers.new(name="Coat")
     colors=mesh.color_attributes.new(name="Points",type='FLOAT_COLOR',domain='POINT')
     for vert in mesh.vertices:
@@ -115,7 +122,6 @@ def fuse():
             v=.035+.795*z+.238*abs(x)
             uv.data[i].uv=((SKIN%4+u)/4,(SKIN//4+v)/4)
     mesh.update()
-    horse.select_set(False)
     return horse
 
 
@@ -189,11 +195,7 @@ def straps(coat):
 
 
 def reins():
-    # Deform both reins from the bit rings through a slack arc to the left fist.
-    from soldier import SoldierPart, tube
-    p=SoldierPart("Reins")
-    weights=[]
-    for s in (-1,1):
+    def stations_for(s):
         hand=("hand",-1)
         stations=[((s*.064,.602,.914),{"poll":1}),
                   ((s*.085,.534,.891),{"poll":.78,"neck":.22}),
@@ -205,6 +207,17 @@ def reins():
             stations.extend([((.073,.134,1.008),{"neck":.29,hand:.71}),
                              ((-.014,.115,1.03),{"neck":.12,hand:.88})])
         stations.append(((-.162,.109,1.044),{hand:1.}))
+        return stations
+    return rein_mesh(stations_for)
+
+
+def rein_mesh(stations_for):
+    # Deform the leather along a slack arc between the bit and its anchor.
+    from soldier import SoldierPart, tube
+    p=SoldierPart("Reins")
+    weights=[]
+    for s in (-1,1):
+        stations=stations_for(s)
         # Interpolate both curve and weights on a quadratic B-spline.
         path=[]
         chain=[stations[0],*stations,stations[-1]]
@@ -224,19 +237,24 @@ def reins():
 
 
 def bind(j):
-    """A single deformation rig beneath the separately articulated plate armor."""
     obj=fuse()
-    arm=bpy.data.armatures.new("Equine")
-    rig=bpy.data.objects.new("Equine",arm)
+    bind_mount(j,"Equine",[(obj,None),(straps(obj),None),reins()],influences)
+
+
+def bind_mount(j,label,surfaces,weights_for):
+    """Bake coat and tack from the same joint samples as the rigid pieces."""
+    arm=bpy.data.armatures.new(label)
+    rig=bpy.data.objects.new(label,arm)
     bpy.context.collection.objects.link(rig)
     parent=j["body"].obj.parent
     rig.parent=parent
-    obj.parent=rig
     bpy.context.view_layer.objects.active=rig
     rig.select_set(True)
     names={}
-    parents={"body":None,"neck":"body","poll":"neck","seat":"body","chest":"seat",
-             ("upper",-1):"chest",("fore",-1):("upper",-1),("hand",-1):("fore",-1)}
+    parents={"body":None,"neck":"body","poll":"neck"}
+    if "seat" in j:
+        parents.update({"seat":"body","chest":"seat",("upper",-1):"chest",
+                        ("fore",-1):("upper",-1),("hand",-1):("fore",-1)})
     for s in (-1,1):
         for segment in (("shoulder","elbow","knee","fore_fetlock"),("hip","stifle","hock","hind_fetlock")):
             last="body"
@@ -252,12 +270,10 @@ def bind(j):
         if previous is not None:
             bone.parent=arm.edit_bones[names[previous]]
     bpy.ops.object.mode_set(mode='OBJECT')
-    leather,weights=reins()
-    leather.parent=rig
-    bands=straps(obj)
-    bands.parent=rig
-    for surface in (obj,bands,leather):
-        influence=weights if surface==leather else [influences(v.co) for v in surface.data.vertices]
+    for surface,influence in surfaces:
+        surface.parent=rig
+        if influence is None:
+            influence=[weights_for(v.co) for v in surface.data.vertices]
         groups={key:surface.vertex_groups.new(name=name) for key,name in names.items()}
         for i,vertex in enumerate(influence):
             for key,weight in vertex.items():
@@ -265,8 +281,8 @@ def bind(j):
                     groups[key].add([i],weight,'REPLACE')
         surface.modifiers.new("Skin","ARMATURE").object=rig
     for name in j["body"].clips:
-        for key,label in names.items():
-            bone=rig.pose.bones[label]
+        for key,bone_name in names.items():
+            bone=rig.pose.bones[bone_name]
             bone.rotation_mode='XYZ'
             for frame,angles,*offset in j[key].clips.get(name,[]):
                 bone.location=V(offset[0]) if offset else V((0,0,0))
@@ -275,7 +291,7 @@ def bind(j):
                 bone.keyframe_insert("rotation_euler",frame=frame)
         anim=rig.animation_data
         action=anim.action
-        action.name="Equine_"+name
+        action.name=label+"_"+name
         slot=anim.action_slot
         anim.action=None
         track=anim.nla_tracks.new()
@@ -287,5 +303,5 @@ def bind(j):
         for bone in rig.pose.bones:
             bone.matrix_basis=Matrix.Identity(4)
     rig.select_set(False)
-    print("Horse skin triangles:",len(obj.data.polygons))
+    print(label,"skin triangles:",len(surfaces[0][0].data.polygons))
 

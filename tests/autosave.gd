@@ -103,9 +103,11 @@ func test_replay() -> void:
 func test_settings() -> void:
 	await open_table()
 	verify(table.sound and table.menu_computer and table.menu_color==1 and table.menu_level==1
-		and table.menu_time=="Unlimited" and not table.menu_evaluate,"first launch defaults")
-	verify(table.music_volume==80 and table.effects_volume==80,"original mix without a settings file")
+		and table.menu_time=="Unlimited" and not table.menu_evaluate and not table.menu_show_opening,
+		"first launch defaults")
+	verify(table.music_volume==45 and table.effects_volume==80,"default levels without a settings file")
 	verify(not table.stage.night and not table.hud.hits.has("night"),"first launch starts in day")
+	verify(table.stage.environment=="forest","first launch defaults to the forest")
 	var visuals: Rect2 = table.hud.hits.visuals
 	var credits: Rect2 = table.hud.hits.credits
 	var volume: Rect2 = table.hud.hits.volume
@@ -125,6 +127,8 @@ func test_settings() -> void:
 	await open_table()
 	verify(table.music_volume==0 and table.effects_volume==80 and table.sound,
 		"slider release alone saves the new mix")
+	click_at(table.hud.hits.opening.get_center())
+	verify(table.menu_show_opening and not table.menu_evaluate,"opening switch is independent of evaluation")
 	table._set_volume("effects_volume",47)
 	for action in ["black","level3","time_5+3","evaluate","sound"]:
 		table._action(action)
@@ -139,18 +143,23 @@ func test_settings() -> void:
 	click_at(black.get_center())
 	verify(table.stage.pieces[56].has_meta("shot") and table.stage.pieces[0]==tower,
 		"Black gets a catapult while White keeps its tower")
+	click_at(table.hud.hits.environment_desert.get_center())
 	await open_table()
+	verify(table.stage.environment=="desert","restore desert before the first move")
 	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="eastern","restore mixed armies before the first move")
 	verify(table.stage.night and table.stage.torches.visible,"restore night before the first move")
 	verify(not table.sound and not table.menu_music.playing,"restore mute before menu music starts")
 	verify(table.music_volume==0 and table.effects_volume==47,"master mute preserves both levels")
 	verify(table.menu_computer and table.menu_color==-1 and table.menu_level==3
-		and table.menu_time=="5+3" and table.menu_evaluate,"remember choices before starting")
+		and table.menu_time=="5+3" and table.menu_evaluate and table.menu_show_opening,
+		"remember choices before starting")
 	table._action("local")
 	table._action("confirm")
+	verify(table.show_opening and not table.evaluate_moves,"local play can show openings without the engine")
 	await open_table()
 	verify(table.hud.modal=="new" and not table.menu_computer and table.menu_time=="5+3",
 		"local preferences survive without any moves")
+	verify(table.hud.hits.has("opening") and not table.hud.hits.has("evaluate"),"local setup switches")
 	table._action("computer")
 	verify(table.menu_color==-1 and table.menu_level==3 and table.menu_evaluate,
 		"local play keeps computer choices")
@@ -160,6 +169,7 @@ func test_settings() -> void:
 	await open_table()
 	verify(table.hud.modal=="resume" and table.computer_side==0 and table.clock.preset=="Unlimited",
 		"preferences leave the saved match intact")
+	verify(table.menu_show_opening and not table.show_opening,"saved opening choice is independent of setup")
 	verify(table.stage.night and table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="eastern",
 		"saved-game screen keeps lighting and both armies")
 	var new_game: Rect2 = table.hud.hits.new
@@ -172,6 +182,8 @@ func test_settings() -> void:
 	await open_visuals()
 	verify(table.hud.hits.day==day and table.hud.hits.white_eastern==white and table.hud.hits.black_eastern==black
 		and not table.hud.hits.has("resume"),"same Visuals window blocks saved-game actions")
+	click_at(table.hud.hits.environment_tundra.get_center())
+	verify(table.stage.environment=="tundra" and table.stage.night,"switch to snowy tundra on the saved-game screen")
 	table._action("cancel")
 	verify(not table.hud.visuals_open and table.hud.modal=="resume" and not table.started,
 		"Back returns to the saved-game menu")
@@ -182,20 +194,29 @@ func test_settings() -> void:
 		"Back to saved game uses the same full-width row above the footer")
 	verify(table.menu_computer and table.menu_time=="5+3","new game uses preferences")
 	table._set_volume("music_volume",62)
-	for action in ["local","time_1+1","sound","visuals","day","black_knights","white_eastern","cancel"]:
+	for action in ["local","time_1+1","opening","sound","visuals","day","black_knights","white_eastern","cancel"]:
 		table._action(action)
 	verify(table.hud.modal=="new" and not table.menu_computer,"closing Visuals preserves pending setup")
 	table._action("cancel")
 	await open_table()
 	verify(not table.stage.night and table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="knights",
 		"both appearance choices survive cancel and reopening")
-	verify(table.menu_computer and table.menu_time=="5+3" and table.sound,
+	verify(table.stage.environment=="tundra","environment survives changing lighting and cancelling setup")
+	verify(table.menu_computer and table.menu_time=="5+3" and table.menu_show_opening and table.sound,
 		"cancel restores setup but keeps the sound change")
 	verify(table.music_volume==62 and table.effects_volume==47,"volume survives cancel and reopening")
 	DirAccess.remove_absolute(save_path)
 
+	for landscape in ["coast","castle","volcanic"]:
+		await open_visuals()
+		click_at(table.hud.hits["environment_"+landscape].get_center())
+		await open_table()
+		verify(table.stage.environment==landscape and table.stage.earth.get_shader_parameter(landscape),
+			"restore the "+landscape+" terrain on startup")
+
 	SaveFile.write(settings_path,{"piece_set":"eastern"})
 	await open_table()
+	verify(table.stage.environment=="forest","older settings use the forest")
 	verify(table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="eastern","legacy selection applies to both colors")
 	table._action("white_knights")
 	await open_table()
@@ -225,16 +246,50 @@ func test_settings() -> void:
 	await open_table()
 	verify(table.stage.piece_set(1)=="japanese" and table.stage.piece_set(-1)=="vikings"
 		and table.stage.pieces[56].scene_file_path=="res://assets/vikings_rook.glb","restore Black's longship")
+	await open_visuals()
+	click_at(table.hud.hits.white_romans.get_center())
+	await open_table()
+	verify(table.stage.piece_set(1)=="romans" and table.stage.piece_set(-1)=="vikings"
+		and table.stage.pieces[0].has_meta("ballista"),"restore White's ballista")
+	await open_visuals()
+	click_at(table.hud.hits.white_knights.get_center())
+	click_at(table.hud.hits.black_romans.get_center())
+	await open_table()
+	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="romans"
+		and table.stage.pieces[58].has_meta("aquila"),"restore Black's eagle standard")
+	await open_visuals()
+	click_at(table.hud.hits.white_egyptians.get_center())
+	await open_table()
+	verify(table.stage.piece_set(1)=="egyptians" and table.stage.piece_set(-1)=="romans"
+		and table.stage.pieces[8].has_meta("khopesh"),"restore Egyptian infantry against the Romans")
+	await open_visuals()
+	click_at(table.hud.hits.white_knights.get_center())
+	click_at(table.hud.hits.black_egyptians.get_center())
+	await open_table()
+	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="egyptians"
+		and table.stage.pieces[58].has_meta("ankh"),"restore Black's ankh priest")
+	await open_visuals()
+	click_at(table.hud.hits.white_celts.get_center())
+	await open_table()
+	verify(table.stage.piece_set(1)=="celts" and table.stage.piece_set(-1)=="egyptians"
+		and table.stage.pieces[2].has_meta("oak_staff"),"restore White's druid against the Egyptians")
+	await open_visuals()
+	click_at(table.hud.hits.white_romans.get_center())
+	click_at(table.hud.hits.black_celts.get_center())
+	await open_table()
+	verify(table.stage.piece_set(1)=="romans" and table.stage.piece_set(-1)=="celts"
+		and table.stage.pieces[58].has_meta("oak_staff"),"restore Black's druid against the Romans")
 
-	SaveFile.write(settings_path,{"computer":"false","color":0,"difficulty":1.5,"night":"yes",
-		"white_piece_set":"obsolete","black_piece_set":"eastern",
+	SaveFile.write(settings_path,{"computer":"false","color":0,"difficulty":1.5,"night":"yes","environment":"obsolete",
+		"white_piece_set":"obsolete","black_piece_set":"eastern","show_opening":"false",
 		"time_control":"obsolete","evaluate_moves":1,"sound":false,"music_volume":"quiet","effects_volume":120})
 	await open_table()
-	verify(table.menu_computer and table.menu_color==1 and table.menu_level==1
-		and table.menu_time=="Unlimited" and not table.menu_evaluate and not table.sound,
+	verify(table.menu_computer and table.menu_color==1 and table.menu_level==1 and table.menu_time=="Unlimited"
+		and not table.menu_evaluate and not table.menu_show_opening and not table.sound,
 		"ignore invalid choices independently")
-	verify(table.music_volume==80 and table.effects_volume==80,"invalid volumes fall back safely")
+	verify(table.music_volume==45 and table.effects_volume==80,"invalid volumes fall back safely")
 	verify(not table.stage.night,"invalid scene falls back to day")
+	verify(table.stage.environment=="forest","unknown environment falls back to forest")
 	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="eastern","unknown set only resets its own color")
 	DirAccess.remove_absolute(settings_path)
 
@@ -258,6 +313,12 @@ func run() -> void:
 		verify(not saved.is_empty() and saved.game.history.size()==table.game.history.size()+1,"saved during "+move)
 		while table.busy:
 			await process_frame
+	table._action("panel")
+	await create_timer(table.hud.SLIDE_SECONDS).timeout
+	await process_frame
+	click_at(table.hud.hits.opening.get_center())
+	verify(table.show_opening and table.opening_name()=="Scandinavian Defense",
+		"enabling the sidebar switch identifies moves already played")
 	var board: PackedInt32Array = table.game.board
 	await open_table()
 	verify(table.hud.hits.has("resume") and table.hud.hits.has("new"),"startup choices")
@@ -268,20 +329,31 @@ func run() -> void:
 	verify(table.hud.modal=="resume" and FileAccess.file_exists(save_path),"cancel keeps save")
 	table._action("resume")
 	verify(table.started and table.hud.modal=="" and table.computer_side==0,"continue local match")
+	verify(table.show_opening and table.menu_show_opening and table.opening_name()=="Scandinavian Defense",
+		"sidebar saves the opening choice and resume identifies the line")
+	table._view_history(1)
+	verify(table.opening_name()=="King's Pawn Game","review shows the opening at the selected move")
 	table._view_history(0)
+	verify(table.opening_name().is_empty(),"starting position has no opening")
 	table._action("white_eastern")
 	verify(table.stage.piece_set(1)=="eastern" and table.view_ply==0 and table.stage.pieces.size()==32
 		and table.game.board==board,"changing pieces preserves the reviewed and live positions")
 	table._action("latest")
+	verify(table.opening_name()=="Scandinavian Defense","latest restores the live opening")
 	table._action("white_knights")
 	verify(table.stage.piece_set(1)=="knights" and table.stage.pieces.size()==31 and table.game.board==board,
 		"switching back preserves the capture")
 	table._action("undo")
 	await open_table()
 	verify(table.game.uci_history()==PackedStringArray(["e2e4","d7d5"]) and table.stage.pieces.size()==32,"undo persisted")
+	table._action("resume")
+	table._action("undo")
+	verify(table.opening_name()=="King's Pawn Game","undo restores the previous opening")
+	await open_table()
 	table._action("new")
 	table._action("confirm")
 	verify(not FileAccess.file_exists(save_path) and table.game.history.is_empty(),"confirmed restart retires save")
+	verify(table.show_opening and table.opening_name().is_empty(),"new game clears the opening but keeps the switch")
 	await open_table()
 	verify(table.hud.modal=="new","no stale game at next launch")
 	DirAccess.remove_absolute(settings_path)

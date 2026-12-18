@@ -160,6 +160,7 @@ def attacks():
         ("ram", 21/30, .24, .54, 1, .285),
         ("greatsword", 38/30, .273, .87, -1, .285),
         ("scepter", 22/30, .167, .83, 1, .243),
+        ("bow_shot", 24/30, .193, 1.74, 1, .264),
     ]:
         cue = Cue(2.65 if name=="greatsword" else contact+.49)
         strength = {"ram": .32, "staff": .56, "scepter": .46}.get(name, .74)
@@ -172,6 +173,22 @@ def attacks():
             cue.sound("impactWood_heavy_004", contact+.061, .58, .73, 100, 3000)
             cue.sound("beltHandle1", contact+.083, .093, .61)
             cue.sound("impactPlank_medium_001", contact+.118, .2, .9)
+        elif name=="bow_shot":
+            # The archer draws, releases on frame 17 and hits seven frames later.
+            release = 17/30
+            cue.sound("cloth2", .05, .056, .94, 300, 3500)
+            cue.sound("creak3", .263, .047, .62, 280, 3100, length=.18)
+            cue.sound("impactWood_light_002", release, .65, 1.27, 470, 6900)
+            cue.brush(release+.008, .006, 1700, 8600, .068)
+            # String tension falls rapidly after the nock leaves the bow.
+            t = cue.t[:round(RATE*.23)]
+            phase = 2*np.pi*161*(t+.007*(1-np.exp(-t/.015)))
+            for harmonic, gain in [(1,.23),(2,.21),(3,.16),(5,.12),(8,.08)]:
+                wave = np.sin(phase*harmonic)*np.exp(-t*(16+2*harmonic))
+                cue.layer(wave, release, gain, -.12)
+            cue.sound("impactWood_medium_003", contact-.002, .53, .94, 100, 6000)
+            cue.sound("impactPunch_medium_002", contact-.01, .55, .88, 90, 3600, trim=.031)
+            cue.sound("chop", contact-.023, .34, 1.21, 500, 7900, trim=.026)
         elif name=="staff":
             cue.sound("cloth2", .155, .12, 1.1)
             cue.sound("chop", contact-.037, 1.18, 1.12, 175, 6100, trim=.01)

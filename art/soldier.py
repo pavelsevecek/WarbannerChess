@@ -400,6 +400,7 @@ def build(kit=None):
             v.y=.018+(v.y-.013)*1.045
             v.z-=.019
     (kit.mantle if kit else drape)(joint("cape","Mantle",(0,-.066,.805),"chest"))
+    make_arm=getattr(kit,"pawn_arm",kit.arm) if kit else arm
     for s,label in [(-1,"Left"),(1,"Right")]:
         thigh=joint(("thigh",s),label+"Cuisses",(s*.055,0,.52),"hips")
         shin=joint(("shin",s),label+"Greave",(s*.066,.032-.045*s,.29),("thigh",s))
@@ -408,7 +409,7 @@ def build(kit=None):
         upper=joint(("upper",s),label+"Pauldron",(s*.117,0,.795),"chest")
         fore=joint(("fore",s),label+"Vambrace",(s*.155,.012,.617),("upper",s))
         hand=joint(("hand",s),label+"Gauntlet",(s*.162,.15,.582),("fore",s))
-        (kit.arm if kit else arm)(upper,fore,hand,s)
+        make_arm(upper,fore,hand,s)
         if s==1:
             sword(hand)
         elif shield:
@@ -417,6 +418,6 @@ def build(kit=None):
         part.finish()
     if kit:
         kit.dress(j)
-    animate(j,kit.weapon_pose if kit else None)
+    animate(j,kit.weapon_pose if kit else None,getattr(kit,"bind_pawn",None))
 
 

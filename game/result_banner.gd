@@ -52,10 +52,9 @@ func setup(font: Font) -> void:
 
 
 func play(game: Chess, computer_side: int) -> void:
-	# The side to move has lost, regardless of which way the camera is facing.
-	if game.result=="Draw":
+	if game.winner==0:
 		outcome = Outcome.DRAW
-	elif computer_side==-game.turn:
+	elif computer_side==game.winner:
 		outcome = Outcome.DEFEAT
 	else:
 		outcome = Outcome.VICTORY

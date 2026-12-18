@@ -1,0 +1,75 @@
+// A continuous inlaid border around the playing surface. The inner edge
+// of the border always meets the seams of the 64 full-size stone slabs.
+vec3 inlay(float along, float across) {
+	vec3 bronze = vec3(.57,.323,.104);
+	vec3 trim = coast ? vec3(.042,.136,.15) : vec3(.068,.039,.028);
+	float line = abs(abs(across-.21)-.17);
+	float pattern;
+	if (coast) {
+		// A repeated Greek key made from two interlocking angular spirals.
+		vec2 p = vec2(fract(along*2.),(across-.21)*3.6+.5);
+		vec2 a = abs(p-vec2(.4,.41))-vec2(.28,.26);
+		vec2 b = abs(p-vec2(.9,.59))-vec2(.28,.26);
+		b.x = min(b.x,abs(p.x+.1)-.28);
+		float d = min(max(a.x,abs(a.y)),max(b.x,abs(b.y)));
+		d = min(d,min(max(abs(p.x-.12),a.y),max(abs(p.x-.62),b.y)));
+		pattern = 1.-smoothstep(.031,.063,d);
+	} else {
+		// The brass diamonds mirror the ornament used on the menu borders.
+		vec2 p = abs(vec2(fract(along)-.5,across-.21));
+		float d = min(abs(p.x+p.y-.108),abs(.086-p.y));
+		pattern = 1.-smoothstep(.005,.019,d);
+	}
+	float rim = 1.-smoothstep(.009,.023,line);
+	return mix(trim,bronze,max(rim,pattern));
+}
+
+vec3 paving(vec2 xy, vec3 micro, out vec2 slope) {
+	vec2 size = vec2(1.);
+	float edge = max(abs(xy.x),abs(xy.y));
+	bool board = edge<=4.;
+	float vein = texture(grain,xy*vec2(.172,.098)).b;
+	float grit = micro.b-.5;
+	vec2 chip = (micro.xy-.5)*.019;
+	vec2 uv = xy+chip;
+	if (!board) {
+		// Stagger the courses of smaller paving blocks beyond the board.
+		size = coast ? vec2(.78,.52) : vec2(.58,.32);
+		uv /= size;
+		uv.x += .5*mod(floor(uv.y),2.);
+	}
+	vec2 cell = floor(uv);
+	vec2 local = fract(uv)-.5;
+	vec2 inset = (.5-abs(local))*size;
+	float gap = min(inset.x,inset.y)+.008*grit;
+	float tone = fract(dot(cell,vec2(.7548777,.5698403)));
+	vec3 base;
+	if (board) {
+		float dark = 1.-mod(floor(xy.x)+floor(xy.y),2.);
+		vec3 light = coast ? vec3(.749,.676,.505) : vec3(.545,.399,.252);
+		vec3 shade = coast ? vec3(.066,.212,.204) : vec3(.102,.111,.14);
+		base = mix(light,shade,dark);
+	} else {
+		base = coast ? mix(vec3(.48,.384,.259),vec3(.67,.621,.506),tone)
+		             : mix(vec3(.142,.123,.11),vec3(.32,.273,.217),tone);
+	}
+	float fissure = texture(drifts,xy*.31+chip).b;
+	base *= .65+.22*tone+.5*vein+.4*grit;
+	base *= 1.-fissure*(coast ? .38 : .21);
+	slope = (micro.xy-.5)*(coast ? .31 : .58);
+	vec2 bevel = 1.-smoothstep(vec2(.004),vec2(.032),inset);
+	slope += sign(local)*bevel*.205;
+	base *= mix(.18,1.,smoothstep(.002,.019,gap));
+	if (edge>4. && edge<4.42) {
+		float along = abs(xy.x)>abs(xy.y) ? xy.y : xy.x;
+		base = inlay(along,edge-4.)*(.78+.46*vein+.52*grit);
+		slope = (micro.xy-.5)*.36;
+	}
+	if (coast && edge>5.25) {
+		float shore = coastline(vec2(xy.x,-xy.y));
+		float broken = smoothstep(-.91,-.24,shore+.44*grit+.31*vein);
+		base = mix(base,vec3(.25,.235,.194)*(.27+vein+.77*micro.b),broken);
+		base *= 1.-.68*smoothstep(-.24,.02,shore);
+	}
+	return base;
+}

@@ -8,10 +8,13 @@ const ARCHIVE_SHA256 = "3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408f
 const ENGINE_SHA256 = "45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd9854394901bcbd0"
 const CACHE = "user://stockfish-19/"
 const MIN_ELO = 1320
+const CAMPAIGN_MIN_ELO = 200
+const CAMPAIGN_MAX_ELO = 2500
 const HINT = {"ms":1000}
 const REVIEW = {"ms":300}
 const MATE_SCORE = 100000
 const GRADES = ["Good move", "Mistake", "Blunder"]
+const UNAVAILABLE = "Review unavailable"
 const LEVELS = [
 	{"name":"Easy", "elo":800, "candidates":48},
 	{"name":"Normal", "elo":1200, "candidates":5},
@@ -29,6 +32,30 @@ var _process_info := {}
 var _pipe: FileAccess
 var _buffer := ""
 var _deadline := 0
+var _review_deadline := 0
+var _best_score: Variant = null
+
+
+static func campaign_level(elo: int) -> Dictionary:
+	elo = clampi(elo,CAMPAIGN_MIN_ELO,CAMPAIGN_MAX_ELO)
+	# Anchor the curve to the four regular opponents. Below Stockfish's
+	# minimum, shrink the depth-one pool towards its four-move skill floor.
+	var easy := LEVELS[0]
+	var normal := LEVELS[1]
+	if elo<easy.elo:
+		# A wider pool alone cannot help when Easy already considers every move.
+		return {"elo":elo, "candidates":easy.candidates,
+			"random_chance":remap(elo,CAMPAIGN_MIN_ELO,easy.elo,1.,0.)}
+	if elo<normal.elo:
+		# Reduce the pool proportionally so it falls below common legal move counts early.
+		var fraction := inverse_lerp(easy.elo,normal.elo,elo)
+		var candidates: float = easy.candidates*pow(float(normal.candidates)/easy.candidates,fraction)
+		return {"elo":elo, "candidates":roundi(candidates)}
+	if elo<MIN_ELO:
+		return {"elo":elo, "candidates":roundi(remap(elo,normal.elo,MIN_ELO,normal.candidates,4))}
+	var hard := LEVELS[2]
+	var expert := LEVELS[3]
+	return {"elo":elo, "ms":roundi(remap(elo,hard.elo,expert.elo,hard.ms,expert.ms))}
 
 
 # Reveal an intact copy of the official distribution without starting the engine.
@@ -95,6 +122,8 @@ func close() -> void:
 	_pipe = null
 	_buffer = ""
 	_state = State.OFF
+	_review_deadline = 0
+	_best_score = null
 	error = ""
 
 
@@ -125,6 +154,28 @@ static func grade(best: int, played: int) -> String:
 	return GRADES[2] if loss>=200 else (GRADES[1] if loss>=100 else GRADES[0])
 
 
+# Poll both searches from the position before the move. An empty grade means
+# the search is still running. Live and postgame reviews use the same budget.
+func poll_grade(game: Chess, move: Dictionary) -> String:
+	if _review_deadline==0:
+		_review_deadline = Time.get_ticks_msec()+2500
+	var choice := poll_move(game,REVIEW,null,"" if _best_score==null else Chess.uci(move))
+	if error.is_empty() and Time.get_ticks_msec()<_review_deadline:
+		if choice.is_empty():
+			return ""
+		if _best_score==null and choice!=move and score!=null:
+			_best_score = score
+			return ""
+		if choice==move and (_best_score==null or score!=null):
+			var result := GRADES[0] if _best_score==null else grade(_best_score,score)
+			_best_score = null
+			_review_deadline = 0
+			return result
+	# Discard any late bestmove before the engine is used again.
+	close()
+	return UNAVAILABLE
+
+
 static func parse_score(line: String) -> Variant:
 	# Keep the last exact score when the next iteration reports a bound.
 	if " score " not in line or "lowerbound" in line or "upperbound" in line:
@@ -147,7 +198,10 @@ func _search(game: Chess, clock: MatchClock, only_move: String) -> void:
 	_send("position startpos" if moves.is_empty() else "position startpos moves "+" ".join(moves))
 	# At its minimum Elo Stockfish 19 picks its move at depth one.
 	if not _level.has("ms"):
-		_send("go depth 1")
+		if _level.has("random_chance") and randf()<_level.random_chance:
+			_send("go depth 1 searchmoves "+Chess.uci(game.moves.pick_random()))
+		else:
+			_send("go depth 1")
 	else:
 		var budget: int = _level.ms
 		if clock and clock.preset!=MatchClock.UNLIMITED:

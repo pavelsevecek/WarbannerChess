@@ -18,10 +18,22 @@ static func read(path: String) -> Dictionary:
 	var level = data.get("difficulty")
 	if not level is float or level<0 or level>=Stockfish.LEVELS.size() or level!=floorf(level):
 		return {}
-	if not data.get("moves") is Array or data.moves.is_empty():
-		return {}
 	var preset = data.get("time_control",MatchClock.UNLIMITED)
 	if not preset is String or not MatchClock.PRESETS.has(preset):
+		return {}
+	var computer_side := int(data.computer_side)
+	var saved := replay(data,preset,computer_side)
+	if saved.is_empty() or saved.game.history.is_empty():
+		return {}
+	saved.computer_side = computer_side
+	saved.difficulty = int(level)
+	saved.evaluate_moves = computer_side!=0 and data.get("evaluate_moves") is bool and data.evaluate_moves
+	return saved
+
+
+# Campaign matches can be saved before the first move and never load grades.
+static func replay(data: Dictionary, preset: String, computer_side := 0) -> Dictionary:
+	if not data.get("moves") is Array:
 		return {}
 	var clock := MatchClock.new(preset)
 	if preset!=MatchClock.UNLIMITED:
@@ -30,8 +42,6 @@ static func read(path: String) -> Dictionary:
 	elif data.has("spent"):
 		return {}
 	var game := Chess.new()
-	var computer_side := int(data.computer_side)
-	var evaluate_moves: bool = computer_side!=0 and data.get("evaluate_moves") is bool and data.evaluate_moves
 	var grades = data.get("grades",{})
 	for text in data.moves:
 		if not text is String or not game.play(game.find_uci(text)):
@@ -42,15 +52,19 @@ static func read(path: String) -> Dictionary:
 				game.history.back().grade = grade
 	if not game.result.is_empty():
 		return {}
-	return {"game":game, "clock":clock, "computer_side":computer_side, "difficulty":int(level),
-		"evaluate_moves":evaluate_moves}
+	return {"game":game, "clock":clock, "show_opening":data.get("show_opening") is bool and data.show_opening}
 
 
 static func write(path: String, moves: PackedStringArray, computer_side: int, difficulty: int,
-		clock: MatchClock = null, evaluate_moves := false, history: Array = []) -> bool:
+		clock: MatchClock = null, evaluate_moves := false, history: Array = [], show_opening := false) -> bool:
 	if moves.is_empty():
 		return not FileAccess.file_exists(path) or DirAccess.remove_absolute(path)==OK
-	var data := {"version":VERSION, "moves":moves, "computer_side":computer_side, "difficulty":difficulty}
+	var data := encode(moves,clock,show_opening)
+	data.version = VERSION
+	data.computer_side = computer_side
+	data.difficulty = difficulty
+	if clock and clock.preset!=MatchClock.UNLIMITED:
+		data.time_control = clock.preset
 	if computer_side!=0:
 		if evaluate_moves:
 			data.evaluate_moves = true
@@ -60,7 +74,13 @@ static func write(path: String, moves: PackedStringArray, computer_side: int, di
 				grades[str(i+1)] = history[i].grade
 		if not grades.is_empty():
 			data.grades = grades
-	if clock and clock.preset!=MatchClock.UNLIMITED:
-		data.time_control = clock.preset
-		data.spent = Array(clock.spent)
 	return SaveFile.write(path,data)
+
+
+static func encode(moves: PackedStringArray, clock: MatchClock, show_opening: bool) -> Dictionary:
+	var data := {"moves":moves}
+	if show_opening:
+		data.show_opening = true
+	if clock and clock.preset!=MatchClock.UNLIMITED:
+		data.spent = Array(clock.spent)
+	return data

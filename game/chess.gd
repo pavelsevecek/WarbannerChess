@@ -26,11 +26,16 @@ var history: Array[Dictionary] = []
 var repetitions := {}
 var moves: Array[Dictionary] = []
 var check := false
-var result := ""
+var winner := 0
 var reason := ""
+var result: String:
+	get:
+		if winner!=0:
+			return side(winner)+" wins"
+		return "" if reason.is_empty() else "Draw"
 
 
-func _init(source = null) -> void:
+func _init(source = null, ply := -1) -> void:
 	if source:
 		# Playing a move replaces the board and legal moves. Only the history
 		# and repetition counts are updated in place and need their own copies.
@@ -43,8 +48,10 @@ func _init(source = null) -> void:
 		repetitions = source.repetitions.duplicate()
 		moves = source.moves
 		check = source.check
-		result = source.result
+		winner = source.winner
 		reason = source.reason
+		if ply>=0 and ply<history.size():
+			_rewind(ply)
 		return
 	board.resize(64)
 	for file in 8:
@@ -89,14 +96,36 @@ static func side(color: int) -> String:
 
 
 func position_key() -> String:
+	# The first four FEN fields identify a position for both repetition and
+	# the opening book, even if the moves were played in a different order.
+	var placement := ""
+	for rank in range(7,-1,-1):
+		if rank<7:
+			placement += "/"
+		var empty := 0
+		for file in 8:
+			var piece := board[rank*8+file]
+			if piece==0:
+				empty += 1
+				continue
+			if empty:
+				placement += str(empty)
+				empty = 0
+			placement += "kqrbnp.PNBRQK"[piece+KING]
+		if empty:
+			placement += str(empty)
+	var castling := ""
+	for i in 4:
+		if rights & (1<<i):
+			castling += "KQkq"[i]
 	# A nominal en passant target only changes the position if it can be used.
-	var target := -1
+	var target := "-"
 	if ep >= 0:
 		for move in moves:
 			if move.capture != move.to:
-				target = ep
+				target = square_name(ep)
 				break
-	return str(board, "/", turn, "/", rights, "/", target)
+	return str(placement, " w " if turn==1 else " b ", castling if rights else "-", " ", target)
 
 
 func threatened(index: int, by: int) -> bool:
@@ -280,19 +309,25 @@ func play(move: Dictionary) -> bool:
 	if check:
 		history.back().san += "#" if moves.is_empty() else "+"
 	var key := position_key()
+	history.back().position_after = key
 	repetitions[key] = repetitions.get(key,0)+1
 	if result.is_empty() and repetitions[key] >= 3:
-		result = "Draw"
 		reason = "Threefold repetition"
 	return true
 
 
 func undo() -> void:
-	if history.is_empty():
-		return
-	repetitions[position_key()] -= 1
-	var prev: Dictionary = history.pop_back()
-	turn = -turn
+	if not history.is_empty():
+		_rewind(history.size()-1)
+
+
+func _rewind(ply: int) -> void:
+	# A history search only needs legal moves for the position it will analyze.
+	var prev := history[ply]
+	for i in range(ply,history.size()):
+		repetitions[history[i].position_after] -= 1
+	history.resize(ply)
+	turn = prev.turn
 	board = prev.board
 	ep = prev.ep
 	rights = prev.rights
@@ -303,27 +338,30 @@ func undo() -> void:
 func refresh() -> void:
 	check = threatened(board.find(turn*KING),-turn)
 	moves = legal_moves()
-	result = ""
+	winner = 0
 	reason = ""
 	if moves.is_empty():
-		result = side(-turn)+" wins" if check else "Draw"
+		winner = -turn if check else 0
 		reason = "Checkmate" if check else "Stalemate"
 	elif not _has_mating_material(1) and not _has_mating_material(-1):
-		result = "Draw"
 		reason = "Insufficient material"
 	elif halfmove >= 100:
-		result = "Draw"
 		reason = "Fifty-move rule"
+
+
+func resign(player: int) -> void:
+	if result.is_empty():
+		winner = -player
+		reason = "Resignation"
 
 
 func timeout() -> void:
 	if not result.is_empty():
 		return
 	if _has_mating_material(-turn):
-		result = side(-turn)+" wins"
+		winner = -turn
 		reason = "Time expired"
 	else:
-		result = "Draw"
 		reason = "Time · No mating material"
 
 

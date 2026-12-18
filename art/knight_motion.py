@@ -209,8 +209,9 @@ def pose_at(t,action):
     return pose
 
 
-def sample(j,t,action):
-    pose=pose_at(t,action)
+def sample(j,t,action,pose=None,footwork=foot):
+    if pose is None:
+        pose=pose_at(t,action)
     offsets={"body":Vector(pose.pop("shift")),"seat":Vector(pose.pop("rise",ZERO))}
     if action=="die":
         offsets["seat"]=Vector(curve(t,[(20,0,0,0),(31,.069,.012,.017),(42,.066,.012,.022)]))
@@ -228,7 +229,7 @@ def sample(j,t,action):
         weight=0
     for chain in [FORE,HIND]:
         for side in [-1,1]:
-            goal=foot(t,side,chain==FORE,action)
+            goal=footwork(t,side,chain==FORE,action)
             rotations,offset=solve(j,root,base,chain,side,goal)
             offsets[chain[0],side]=offset*(1-weight)
             folded=[-15,73,-119,23,-17] if chain==FORE else [31,-52,74,-38,8]

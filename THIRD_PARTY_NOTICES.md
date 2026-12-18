@@ -10,6 +10,10 @@ Stockfish is distributed without warranty under the [GNU General Public License,
 
 Stockfish credits the [Leela Chess Zero project](https://storage.lczero.org/files/training_data) for neural network training data made available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
 
+## Chess openings
+
+The [Lichess chess-openings dataset](https://github.com/lichess-org/chess-openings/tree/48a8c0e733facfdc9a3723fe882e51ec28014074) is available under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). Crownfall's [offline opening list](game/openings.json) maps each position to its English name. To refresh it, use the `epd` and `name` columns of the project's `dist/all.tsv` as JSON keys and values.
+
 ## Godot Engine
 
 Copyright © 2014–present Godot Engine contributors. Copyright © 2007–2014 Juan Linietsky and Ariel Manzur.
