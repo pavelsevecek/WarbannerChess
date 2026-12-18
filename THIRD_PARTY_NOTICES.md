@@ -1,0 +1,21 @@
+# Third-party notices
+
+## Stockfish 19
+
+Copyright © 2004–2026 The Stockfish developers. [Stockfish](https://stockfishchess.org/) is a UCI chess engine derived from Glaurung 2.1. See the [full list of authors](https://github.com/official-stockfish/Stockfish/blob/sf_19/AUTHORS).
+
+Crownfall runs Stockfish as a separate process. The Windows release includes the unmodified [Stockfish 19 Windows x64 archive](https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-windows-x86-64-universal.zip), including the executable, source, build scripts, authors and license. The [source at tag sf_19](https://github.com/official-stockfish/Stockfish/tree/sf_19) is also pinned in `third_party/stockfish`.
+
+Stockfish is distributed without warranty under the [GNU General Public License, version 3 or any later version](LICENSE). You may copy, modify and redistribute it under those terms.
+
+Stockfish credits the [Leela Chess Zero project](https://storage.lczero.org/files/training_data) for neural network training data made available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
+
+## Godot Engine
+
+Copyright © 2014–present Godot Engine contributors. Copyright © 2007–2014 Juan Linietsky and Ariel Manzur.
+
+[Godot Engine](https://godotengine.org/) is distributed under the [MIT license](https://godotengine.org/license/). Its libraries have their own [copyright and license notices](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt). In **Credits & licenses**, **Godot Engine** and **Godot libraries** display the notices supplied by the running engine.
+
+## Kenney audio
+
+Crownfall's movement and attack sounds mix samples from [Impact Sounds](https://kenney.nl/assets/impact-sounds) and [RPG Audio](https://kenney.nl/assets/rpg-audio) by Kenney. The original samples remain available under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). The [asset license](LICENSE-ASSETS) covers Crownfall's original contributions to the mixes.

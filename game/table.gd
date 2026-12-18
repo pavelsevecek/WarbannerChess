@@ -142,6 +142,8 @@ func _ready() -> void:
 		menu_evaluate = evaluate_moves
 	var settings := SaveFile.read(settings_path)
 	_apply_setup(settings)
+	if settings.get("night") is bool:
+		stage.night = settings.night
 	if settings.get("sound") is bool:
 		sound = settings.sound
 	for key in VOLUME_SLIDERS:
@@ -369,6 +371,7 @@ func _save_settings() -> void:
 	if settings_path.is_empty():
 		return
 	var settings := _setup_values()
+	settings.night = stage.night
 	settings.sound = sound
 	settings.music_volume = music_volume
 	settings.effects_volume = effects_volume
@@ -578,7 +581,11 @@ func execute(move: Dictionary) -> void:
 
 
 func _action(key: String) -> void:
-	if busy and key not in ["reset","flip","sound","volume","panel"]:
+	if busy and key not in ["reset","flip","sound","volume","panel","day","night"]:
+		return
+	if hud.credits.visible or key=="credits":
+		hud.hits.clear()
+		hud.credits.action(key)
 		return
 	if _tick_clock():
 		return
@@ -647,6 +654,9 @@ func _action(key: String) -> void:
 			select(-1)
 		"reset","flip":
 			stage.reset_view(key=="flip")
+		"day","night":
+			stage.night = key=="night"
+			_save_settings()
 		"volume":
 			hud.volume_open = true
 			hover = -1
@@ -787,6 +797,9 @@ func _input(event: InputEvent) -> void:
 	if hud.volume_open:
 		_volume_input(event)
 		return
+	# Let the document scroll without moving the saved game's history.
+	if hud.credits.visible and event is InputEventMouseButton and event.button_index!=MOUSE_BUTTON_LEFT:
+		return
 	# A timeout or engine startup can close the popup during a drag.
 	if pressed in VOLUME_SLIDERS:
 		_save_settings()
@@ -801,6 +814,7 @@ func _input(event: InputEvent) -> void:
 		elif hud.modal=="":
 			match event.keycode:
 				KEY_F: _action("flip")
+				KEY_H: _action("hint")
 				KEY_R: _action("reset")
 				KEY_Z:
 					if event.is_command_or_control_pressed():

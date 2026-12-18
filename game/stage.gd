@@ -4,11 +4,13 @@ extends Node3D
 signal piece_sound(cue: StringName)
 
 const Chess = preload("res://game/chess.gd")
+const Torches = preload("res://game/torches.gd")
 const MODEL = [null, preload("res://assets/pawn.glb"), preload("res://assets/knight.glb"),
 	preload("res://assets/bishop.glb"), preload("res://assets/rook.glb"),
 	preload("res://assets/queen.glb"), preload("res://assets/king.glb")]
 const SIZE = [0., .94, .95, 1., 1., 1.10, 1.08]
 const REST_ELEVATION := 49.0
+const MAX_3D_PIXELS := 1920 * 1200
 const SWORD_REACH := .965*SIZE[Chess.PAWN]
 const GUARD_TURN := -.57
 const IMPACT_FRAME := 17.
@@ -50,6 +52,20 @@ var king_portraits := {}
 var earth := ShaderMaterial.new()
 var view_height: float
 var rotating: Tween
+var env := Environment.new()
+var sky := ProceduralSkyMaterial.new()
+var key := DirectionalLight3D.new()
+var rim := DirectionalLight3D.new()
+var torches: Torches
+var night := false:
+	set(value):
+		if night==value:
+			return
+		night = value
+		if is_node_ready():
+			_apply_lighting()
+			if night:
+				torches.frame(camera.position)
 
 
 func _ready() -> void:
@@ -120,7 +136,18 @@ func _ready() -> void:
 	camera.near=.2
 	camera.far=85.
 	_lights()
-	get_viewport().size_changed.connect(frame)
+	get_window().size_changed.connect(_resize)
+	_resize()
+
+
+func _resize() -> void:
+	# Budget physical pixels for the 3D pass. FSR 2 reconstructs larger
+	# frames while the HUD and picking keep their original coordinates.
+	var window := get_window()
+	var pixels := window.size.x * window.size.y
+	if pixels <= 0:
+		return
+	window.scaling_3d_scale = minf(1.,sqrt(float(MAX_3D_PIXELS)/pixels))
 	frame()
 
 
@@ -164,24 +191,16 @@ func _battlefield() -> void:
 
 
 func _lights() -> void:
-	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
-	var sky := ProceduralSkyMaterial.new()
-	sky.sky_top_color = Color("7c99ba")
-	sky.sky_horizon_color = Color("ffe7bf")
-	sky.ground_horizon_color = Color("ceb495")
-	sky.ground_bottom_color = Color("36303a")
 	env.sky.sky_material = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = .38
 	env.background_energy_multiplier = .65
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = .87
 	env.tonemap_white = 4.
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color("b4b4a4")
 	env.fog_depth_begin = 32.
 	env.fog_depth_end = 47.
 	env.fog_density = .92
@@ -192,25 +211,45 @@ func _lights() -> void:
 	env.ssao_power = 1.55
 	env.ssao_light_affect = .8
 	env.ssao_detail = .9
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.glow_hdr_threshold = 2.
+	env.glow_intensity = .43
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
-	var key := DirectionalLight3D.new()
 	add_child(key)
-	key.rotation_degrees = Vector3(-38,-56,0)
-	key.light_color = Color("ffdfaf")
-	key.light_energy = 2.35
 	key.shadow_enabled = true
 	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	key.directional_shadow_max_distance = 39.
-	key.light_angular_distance = 3.0
 	key.shadow_bias = .022
 	key.shadow_normal_bias = .43
-	var rim := DirectionalLight3D.new()
 	add_child(rim)
-	rim.rotation_degrees = Vector3(-33,145,0)
-	rim.light_color = Color("b2d9ff")
-	rim.light_energy = .71
+	_apply_lighting()
+
+
+func _apply_lighting() -> void:
+	sky.sky_top_color = Color("203765") if night else Color("7c99ba")
+	sky.sky_horizon_color = Color("86ace3") if night else Color("ffe7bf")
+	sky.ground_horizon_color = Color("354972") if night else Color("ceb495")
+	sky.ground_bottom_color = Color("14172c") if night else Color("36303a")
+	env.fog_light_color = Color("243758") if night else Color("b4b4a4")
+	env.ambient_light_energy = .54 if night else .38
+	env.glow_enabled = night
+	key.rotation_degrees = Vector3(-51,-56,0) if night else Vector3(-38,-56,0)
+	key.light_color = Color("6da4ff") if night else Color("ffdfaf")
+	key.light_energy = .85 if night else 2.35
+	# Soften the shadow map without a per-pixel blocker search.
+	key.shadow_blur = 1.5 if night else 1.
+	rim.rotation_degrees = Vector3(-17,156,0) if night else Vector3(-33,145,0)
+	rim.light_color = Color("a7caff") if night else Color("b2d9ff")
+	rim.light_energy = .78 if night else .71
+	if night and not torches:
+		torches = Torches.new()
+		add_child(torches)
+		torches.setup(siege_materials[1])
+	if torches:
+		torches.visible = night
+		torches.set_process(night)
 
 
 func frame() -> void:
@@ -224,9 +263,12 @@ func frame() -> void:
 	camera.look_at(target)
 	var near_h := view_height*camera.near/DIST
 	camera.set_frustum(near_h,Vector2(near_h*.5*panel_width/size.y,0),camera.near,camera.far)
+	if night:
+		torches.frame(camera.position)
 
 
 func _paint(model: Node, team: int) -> void:
+	var piece := model.has_meta("piece")
 	var surface_material: Material = soldier_materials[team] if model.has_node("AnimationPlayer") else materials[team]
 	if model.has_meta("siege"):
 		surface_material = siege_materials[team]
@@ -235,6 +277,10 @@ func _paint(model: Node, team: int) -> void:
 	elif model.has_meta("king"):
 		surface_material = sovereign[team]
 	for mesh in model.find_children("*","MeshInstance3D",true,false):
+		# The ground and woods receive torchlight, but don't redraw those
+		# field-sized meshes into every moving light's shadow map.
+		if piece or mesh.name=="Outworks" or mesh.name.begins_with("Standard"):
+			mesh.layers |= Torches.SHADOW_CASTERS
 		if mesh.name == "Vestments":
 			mesh.material_override = vestments[team]
 		elif model.has_meta("bishop") and (mesh.name == "BishopPortrait" or mesh.name.ends_with("Eyelid")):

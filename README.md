@@ -1,8 +1,10 @@
 # Crownfall
 
-Open **dist/Crownfall.exe** on Windows x64. Choose **Computer** or **Local player** and click **Start game**. Against Stockfish, choose White or Black and a difficulty from Easy to Expert. Your army starts at the bottom. If you pick Black, Stockfish makes the first move.
+Crownfall is a free, open-source 3D chess game for local play or matches against Stockfish. Open **Crownfall.exe** on Windows x64 or [run the project from source](#running-from-source-and-exporting).
 
-Crownfall remembers your opponent type, color, difficulty, time control, move evaluation and sound in `%APPDATA%\Crownfall\settings.json`. Choices are saved as you change them, even before the first move. Backing out of **New game** restores your previous setup and keeps any sound change. **Continue game** always uses the saved match's settings and clocks.
+Choose **Computer** or **Local player** and click **Start game**. Against Stockfish, choose White or Black and a difficulty from Easy to Expert. Your army starts at the bottom. If you pick Black, Stockfish makes the first move.
+
+Crownfall remembers your opponent type, color, difficulty, time control, move evaluation, scene and sound in `%APPDATA%\Crownfall\settings.json`. Choices are saved as you change them, even before the first move. Backing out of **New game** restores your previous setup and keeps any scene or sound changes. **Continue game** always uses the saved match's settings and clocks.
 
 **Time control** defaults to **Unlimited**. Choose 1, 3, 5, 10 or 30 minutes per player for a fixed clock. The other presets add time after each move. For example, **3+2** gives each player three minutes to start and two extra seconds per move. Other options are **1+1**, **2+1**, **5+3**, **10+5** and **15+10**.
 
@@ -30,10 +32,12 @@ White fields silver armor and crimson cloth. Black fields dark steel and blue cl
 
 | Action | Input |
 | --- | --- |
+| Read credits and licenses | Click **Credits** beside **Volume** on the new-game or saved-game screen. Scroll to read each document. Press Esc or click **Back** to return. |
 | Show or hide move history, captures and game controls | Click the chevron at the top right of the board. Each match starts with the panel hidden. |
+| Change the lighting | Choose **Day** (default) or **Night** in the row above **Volume** on the main menu or match sidebar. At night, three torches on each side cast soft, flickering shadows across the moonlit board. |
 | Adjust music and sound effects separately | Choose **Volume** at the bottom of the main menu or match sidebar. Drag a slider or use the mouse wheel over it. Both levels are saved automatically. |
 | Mute or restore both channels | Click the speaker beside **Volume**. Muting keeps both slider settings. |
-| Show or dismiss a Stockfish hint | Click **Hint** on your turn against the computer or while reviewing a position. Click again to hide it. |
+| Show or dismiss a Stockfish hint | Press **H** or click **Hint** on your turn against the computer or while reviewing a position. |
 | Select and move | Click a piece and then a highlighted square, or drag between them |
 | Cancel selection or dismiss dialog | Esc |
 | Dismiss the end-of-game banner and stop its sound | Click the board or press Esc. Open the sidebar to see the result again. |
@@ -56,31 +60,48 @@ Click **Hint** beside **Latest** to see Stockfish’s best move for the side to 
 
 The view stays in place between moves unless you flip it. Moves use standard algebraic notation. Captures play out before the turn changes. Castling, en passant, check, checkmate, stalemate, common insufficient-material positions and all four promotions are supported. This version ends the game automatically on the third repetition or after 100 half-moves without a capture or pawn move.
 
+## Credits and licenses
+
+Copyright © 2026 Crownfall contributors. Crownfall is provided without warranty.
+
+| Material | License |
+| --- | --- |
+| Crownfall code, including GDScript, shaders, Python tools, tests and project files | [GNU General Public License, version 3 or any later version](LICENSE) (`GPL-3.0-or-later`) |
+| Original artwork, Blender scenes, models, animations, textures, previews, music and sound effects in `art/` and `assets/` | [Creative Commons Attribution-ShareAlike 4.0 International](LICENSE-ASSETS) (`CC-BY-SA-4.0`) |
+
+You may use, modify and redistribute the code under the GPL. When distributing modified versions, keep the code under the GPL and provide the corresponding source. To reuse original assets, credit the Crownfall contributors, link to [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), identify any changes and share adaptations under the same or a compatible license.
+
+Stockfish, Godot and Kenney's original sound samples retain their own terms. See [Third-party notices](THIRD_PARTY_NOTICES.md) for credits and source links. The **Credits & licenses** screen includes the license texts and Godot library notices offline. Select **Stockfish 19** and **Show source ZIP** to access the bundled engine, source, build scripts and authors.
+
+### Publishing a download
+
+Alongside **Crownfall.exe**, offer the complete corresponding Crownfall source for that exact release at no extra charge. Include the project files, editable assets, tools, export settings, these instructions and all license notices. Provide the matching [Stockfish 19 archive](https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-windows-x86-64-universal.zip) there too, or provide a clear link and keep the source available. A Git source archive alone omits the Stockfish submodule and the ignored ZIP.
+
 ## Running from source and exporting
 
-Open **Play Crownfall.cmd** on Windows, or open **project.godot** with Godot 4.8 and press F5. The launcher uses `D:\programs\Godot`. The first run imports the art. Local play requires only Godot.
+Open **Play Crownfall.cmd** on Windows, or open **project.godot** with Godot 4.8 and press F5. The first run imports the art. Local play requires only Godot.
 
-The [Stockfish submodule](https://github.com/official-stockfish/Stockfish/tree/sf_19) pins the source to `sf_19`. For a fresh checkout, run these commands in PowerShell to fetch the matching official Windows x64 archive. Keep the ZIP intact for export. The archive and exported game are ignored by Git.
+Both Windows launchers use the `GODOT` environment variable if set. Otherwise they look for `godot.exe` and then `godot4.exe` on `PATH`. For double-click use with a versioned executable, set `GODOT` to its full path in your Windows user environment variables.
 
-```powershell
-git submodule update --init third_party/stockfish
-New-Item -ItemType Directory -Force bundle,dist | Out-Null
-$archive = 'bundle/stockfish-19.zip'
-Invoke-WebRequest -UseBasicParsing -OutFile $archive -Uri 'https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-windows-x86-64-universal.zip'
-if ((Get-FileHash $archive).Hash -ne '3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7') {
-    throw 'Unexpected Stockfish archive checksum'
-}
-```
+### Build the Windows executable
 
-Install the Godot 4.8 export templates and use the **Windows Desktop** preset to create the single-file game.
+Install Godot 4.8 and its matching Windows export templates. Double-click **Build Crownfall.cmd** or run this command in PowerShell from the project folder.
 
 ```powershell
-$godot = 'D:\programs\Godot\Godot_v4.8-stable_win64_console.exe'
-& $godot --headless --path . --import
-& $godot --headless --path . --export-release "Windows Desktop" dist/Crownfall.exe
+& '.\Build Crownfall.cmd'
 ```
 
-For development, set `STOCKFISH_PATH` to an absolute path to a Stockfish executable or use the [upstream build instructions](https://github.com/official-stockfish/Stockfish/wiki/Compiling-from-source) and leave the binary in `third_party/stockfish/src` as `stockfish` or `stockfish.exe`. The environment variable takes priority. Stockfish uses the [GNU GPL v3](third_party/stockfish/Copying.txt). The bundled release includes its source, license and authors.
+The script imports the assets and runs Godot's **Windows Desktop** release preset to produce a single **`dist\Crownfall.exe`** for Windows x64. Use `-Godot` to override both `GODOT` and `PATH` for one build.
+
+```powershell
+& '.\Build Crownfall.cmd' -Godot 'path\to\godot.exe'
+```
+
+The first build downloads the [official Stockfish 19 Windows x64 archive](https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-windows-x86-64-universal.zip) if `bundle/stockfish-19.zip` is missing. Every build checks its SHA-256 before embedding it. For an offline build, put the intact ZIP at that path beforehand. Git ignores both the archive and the executable.
+
+To inspect or build the [Stockfish source](https://github.com/official-stockfish/Stockfish/tree/sf_19), run `git submodule update --init third_party/stockfish`.
+
+For development, set `STOCKFISH_PATH` to an absolute path to a Stockfish executable or use the [upstream build instructions](https://github.com/official-stockfish/Stockfish/wiki/Compiling-from-source) and leave the binary in `third_party/stockfish/src` as `stockfish` or `stockfish.exe`. The environment variable takes priority.
 
 ## Art and source
 
@@ -96,11 +117,11 @@ The six characters and the field have editable Blender 5.0 scenes in `art`. The 
 
 Godot uses the GLBs and shared maps in `assets`. The light and dark uniforms use the same geometry and UVs. The finish map stores roughness in green and metallic in blue. The ground shader draws legal moves and check indicators on the field. The saved .blend scenes and all generated game assets are included.
 
-To regenerate from the scripts, run the following from the project folder in PowerShell. This overwrites the generated scenes, GLBs and textures, including any manual edits to them.
+To regenerate from the scripts, run the following from the project folder in PowerShell. The art and verification commands assume `GODOT` points to the Godot executable. This overwrites the generated scenes, GLBs and textures, including any manual edits to them.
 
 ```powershell
 & 'C:\Program Files\Blender Foundation\Blender 5.0\blender.exe' -b --factory-startup --python-exit-code 1 --python art/create.py
-& 'D:\programs\Godot\Godot_v4.8-stable_win64_console.exe' --headless --path . --import
+& $env:GODOT --headless --path . --import
 ```
 
 Append `-- knight` to the Blender command to regenerate a single piece. Other targets are `paint`, `board`, `pawn`, `soldier_maps`, `bishop`, `rook`, `queen` and `king`.
@@ -121,8 +142,12 @@ The king wears a belted damask gown, a chain of office and an ermine collar. The
 
 ## Verification
 
+To compare Day and Night on the same opening position, run `& $env:GODOT --path . --fullscreen --disable-vsync --script tests/performance.gd`. It reports average FPS, 95th-percentile frame time and median GPU and CPU rendering times. Add `--gpu-profile` for a breakdown by pass.
+
+The 3D scene renders at native resolution up to 2.3 million pixels (1920 × 1200). On larger displays, FSR 2 reconstructs the full image. The menus, labels and controls always render at the window resolution.
+
 ```powershell
-$godot = 'D:\programs\Godot\Godot_v4.8-stable_win64_console.exe'
+$godot = $env:GODOT
 & $godot --headless --path . --script tests/rules.gd
 & $godot --headless --path . --script tests/play.gd
 & $godot --headless --path . --script tests/autosave.gd

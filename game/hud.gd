@@ -6,6 +6,7 @@ const Stage = preload("res://game/stage.gd")
 const Stockfish = preload("res://game/stockfish.gd")
 const MatchClock = preload("res://game/match_clock.gd")
 const ResultBanner = preload("res://game/result_banner.gd")
+const Credits = preload("res://game/credits.gd")
 const GOLD = Color("dfbb76")
 const PALE = Color("f3e8cf")
 const MUTED = Color("a6aba8")
@@ -17,6 +18,8 @@ const GRADE_COLORS = [Color("83dba5"),Color("ffbb60"),RED]
 const GRADE_MARKS = ["✓","?","??"]
 const GLYPHS = ["","♟","♞","♝","♜","♛","♚"]
 const WIDTH := 334.
+const FOOTER_HEIGHT := 92.
+const HISTORY_ROW_HEIGHT := 26
 const SLIDE_SECONDS := .28
 const HINT_SPEED := 4.0
 
@@ -32,6 +35,7 @@ var hits := {}
 var mouse := Vector2(-1,-1)
 var scroll := 0
 var banner := ResultBanner.new()
+var credits := Credits.new()
 var debug_mode := false
 var volume_open := false
 var volume_box := Rect2()
@@ -68,6 +72,7 @@ func _ready() -> void:
 	banner.show_behind_parent = true
 	add_child(banner)
 	banner.setup(serif)
+	add_child(credits)
 	_slide_panel(SLIDE_SECONDS)
 
 
@@ -120,7 +125,7 @@ func ceil_div_moves() -> int:
 
 
 func rows() -> int:
-	return 5+floori((size.y-900.)/32.)
+	return 5+floori((size.y-900.)/HISTORY_ROW_HEIGHT)
 
 
 func _text(t: String, at: Vector2, px: int, color: Color, font: Font, center := false, outline := 0) -> void:
@@ -187,11 +192,13 @@ func _king(at: Vector2, light: bool, radius: int) -> void:
 	_text("♚",at+Vector2(0,radius*.46),roundi(radius*1.34),INK if light else PALE,symbols,true)
 
 
-func _choice(rect: Rect2, action: String, chosen: bool) -> void:
+func _choice(rect: Rect2, action: String, chosen: bool) -> Color:
 	hits[action] = rect
 	var hover := rect.has_point(mouse)
-	draw_rect(rect,Color("33352e") if chosen else (Color("29383b") if hover else Color("182429")))
+	var fill := Color("33352e") if chosen else (Color("29383b") if hover else Color("182429"))
+	draw_rect(rect,fill)
 	draw_rect(rect,GOLD if chosen or hover else EDGE,false,1.5 if chosen else 1.)
+	return fill
 
 
 func _evaluation_toggle(x: float, y: float, enabled: bool) -> void:
@@ -210,30 +217,30 @@ func _evaluation_toggle(x: float, y: float, enabled: bool) -> void:
 	draw_circle(center+Vector2(10 if enabled else -10,0),7.,INK if enabled else PALE,true,-1.,true)
 
 
-func _time_control(x: float, cx: float) -> void:
-	_section(x,546,"TIME CONTROL")
+func _time_control(x: float, cx: float, start_y: float) -> void:
+	# Leave room below the grid for both the clock description and the save warning.
+	var top := minf(546,start_y-194)
+	_section(x,top,"TIME CONTROL")
 	var i := 0
 	for preset in MatchClock.PRESETS:
-		var rect := Rect2(x+28+(i%3)*95,558+floori(i/3.)*36,88,32)
+		var rect := Rect2(x+28+(i%3)*95,top+12+floori(i/3.)*33,88,29)
 		var chosen: bool = table.menu_time==preset
 		_choice(rect,"time_"+preset,chosen)
 		_text(preset,rect.get_center()+Vector2(0,5),16,GOLD if chosen else PALE,sans,true)
 		i += 1
 	if table.engine_missing:
-		_text("Stockfish unavailable",Vector2(cx,718),17,RED,sans,true)
+		_text("Stockfish unavailable",Vector2(cx,top+161),17,RED,sans,true)
 		var hint := "See README for setup." if OS.has_feature("editor") else "Check disk space or play locally."
-		_text(hint,Vector2(cx,738),16,MUTED,sans,true)
+		_text(hint,Vector2(cx,top+181),16,MUTED,sans,true)
 		return
 	var settings: Vector2i = MatchClock.PRESETS[table.menu_time]
 	if settings.x:
 		var note := "%d min per player" % settings.x
 		if settings.y:
 			note += "  ·  +%d sec per move" % settings.y
-		_text(note,Vector2(cx,718),16,MUTED,sans,true)
-	elif not table.menu_computer:
-		_text("White moves first",Vector2(cx,718),16,MUTED,sans,true)
+		_text(note,Vector2(cx,top+161),16,MUTED,sans,true)
 	if not game.history.is_empty() and game.result=="":
-		_text("Starting replaces your saved game.",Vector2(cx,size.y-162),15,PALE,sans,true)
+		_text("Starting replaces your saved game.",Vector2(cx,start_y-13),15,PALE,sans,true)
 
 
 func _setup(x: float, cx: float) -> void:
@@ -245,22 +252,22 @@ func _setup(x: float, cx: float) -> void:
 		_text("♚",center+Vector2(0,13),38,PALE,symbols,true)
 		_text("Preparing Stockfish…",center+Vector2(0,88),23,PALE,serif,true)
 		return
-	_section(x,172,"OPPONENT")
-	_button(Rect2(x+28,184,134,42),"computer","Computer",table.menu_computer)
-	_button(Rect2(x+172,184,134,42),"local","Local player",not table.menu_computer)
+	_section(x,169,"OPPONENT")
+	_button(Rect2(x+28,180,134,40),"computer","Computer",table.menu_computer)
+	_button(Rect2(x+172,180,134,40),"local","Local player",not table.menu_computer)
 	if table.menu_computer:
-		_section(x,254,"PLAY AS")
+		_section(x,243,"PLAY AS")
 		for i in 2:
-			var rect := Rect2(x+28+i*144,266,134,46)
+			var rect := Rect2(x+28+i*144,254,134,42)
 			var color := 1 if i==0 else -1
 			var chosen: bool = table.menu_color==color
 			_choice(rect,Chess.side(color).to_lower(),chosen)
-			_king(rect.position+Vector2(32,23),i==0,16)
-			_text(Chess.side(color),rect.position+Vector2(61,29),18,PALE,sans)
-		_section(x,340,"DIFFICULTY")
+			_king(rect.position+Vector2(32,21),i==0,15)
+			_text(Chess.side(color),rect.position+Vector2(61,27),18,PALE,sans)
+		_section(x,319,"DIFFICULTY")
 		for i in Stockfish.LEVELS.size():
 			var level: Dictionary = Stockfish.LEVELS[i]
-			var rect := Rect2(x+28,352+i*35,278,31)
+			var rect := Rect2(x+28,330+i*33,278,30)
 			var chosen: bool = table.menu_level==i
 			_choice(rect,"level"+str(i),chosen)
 			_text(level.name,rect.position+Vector2(20,22),18,GOLD if chosen else PALE,sans)
@@ -268,26 +275,26 @@ func _setup(x: float, cx: float) -> void:
 			for bar in 4:
 				var h := 6+bar*4
 				draw_rect(Rect2(rect.position+Vector2(230+bar*8,25-h),Vector2(5,h)),GOLD if bar<=i else EDGE)
-		_evaluation_toggle(x,492,table.menu_evaluate)
+		_evaluation_toggle(x,464,table.menu_evaluate)
 	else:
 		_king(Vector2(cx-61,302),true,32)
 		_king(Vector2(cx+61,302),false,32)
 		_diamond(Vector2(cx,302),4,GOLD)
 		_text("Two players",Vector2(cx,379),26,PALE,serif,true)
-		_text("Take turns on this computer.",Vector2(cx,410),17,MUTED,sans,true)
-		_section(x,438,"CONTROLS")
-		_text("Click or drag to move.",Vector2(cx,465),17,PALE,sans,true)
-		_text("Press F to flip the board.",Vector2(cx,490),17,PALE,sans,true)
-		_text("Press F2 to toggle debug mode.",Vector2(cx,515),17,PALE,sans,true)
-	_time_control(x,cx)
+		_section(x,414,"CONTROLS")
+		_text("Click or drag to move.",Vector2(cx,441),17,PALE,sans,true)
+		_text("Press F to flip the board.",Vector2(cx,465),17,PALE,sans,true)
+		_text("Press F2 to toggle debug mode.",Vector2(cx,489),17,PALE,sans,true)
 	var can_return: bool = table.started or not game.history.is_empty()
-	var start_y := size.y-150 if can_return else size.y-137
-	_button(Rect2(x+28,start_y,278,50),"confirm","Start game",true)
+	var bottom := size.y-FOOTER_HEIGHT
+	var start_y := bottom-100 if can_return else bottom-84
+	_time_control(x,cx,start_y)
+	_button(Rect2(x+28,start_y,278,48),"confirm","Start game",true)
 	if can_return:
 		var label := "Return to game" if table.started else "Back to saved game"
-		_button(Rect2(x+28,size.y-92,278,46),"cancel",label)
+		_button(Rect2(x+28,bottom-44,278,44),"cancel",label)
 	elif table.menu_computer:
-		_text("Powered by Stockfish",Vector2(cx,size.y-60),15,MUTED,sans,true)
+		_text("Powered by Stockfish",Vector2(cx,bottom-12),15,MUTED,sans,true)
 
 
 func _turn(x: float) -> void:
@@ -327,30 +334,33 @@ func _turn(x: float) -> void:
 
 
 func _ledger(x: float) -> void:
-	var top := 302
+	var top := 294
 	if table.computer_side!=0 and modal!="resume":
 		_evaluation_toggle(x,263,table.evaluate_moves)
-		top = 321
+		top = 315
 	_section(x,top,"MOVE HISTORY")
-	_text("#",Vector2(x+51,top+38),15,MUTED,sans,true)
-	_text("White (you)" if table.computer_side==-1 else "White",Vector2(x+131,top+38),16,PALE,sans,true)
-	_text("Black (you)" if table.computer_side==1 else "Black",Vector2(x+247,top+38),16,PALE,sans,true)
-	draw_line(Vector2(x+31,top+51),Vector2(x+WIDTH-31,top+51),Color("39403e"))
+	_text("#",Vector2(x+51,top+30),15,MUTED,sans,true)
+	_text("White (you)" if table.computer_side==-1 else "White",Vector2(x+131,top+30),16,PALE,sans,true)
+	_text("Black (you)" if table.computer_side==1 else "Black",Vector2(x+247,top+30),16,PALE,sans,true)
+	var first_y := top+41
+	draw_line(Vector2(x+31,first_y-2),Vector2(x+WIDTH-31,first_y-2),Color("39403e"))
+	var capacity := rows()
+	var track := capacity*HISTORY_ROW_HEIGHT
 	if game.history.is_empty():
-		_text("No moves yet",Vector2(x+WIDTH*.5,top+115),17,MUTED,sans,true)
+		_text("No moves yet",Vector2(x+WIDTH*.5,first_y+track*.5+6),17,MUTED,sans,true)
 		return
 	var count := ceil_div_moves()
-	var start := maxi(0,count-rows()-scroll)
+	var start := maxi(0,count-capacity-scroll)
 	var clickable: bool = modal=="" and not table.busy
-	for row in range(mini(count,rows())):
+	for row in range(mini(count,capacity)):
 		var number := row+start
-		var y := top+75+row*32
+		var y := first_y+(row+.5)*HISTORY_ROW_HEIGHT+6
 		_text(str(number+1)+".",Vector2(x+52,y),15,MUTED,sans,true)
 		for column in 2:
 			var idx := number*2+column
 			if idx < game.history.size():
 				var at := Vector2(x+131+116*column,y)
-				var rect := Rect2(at-Vector2(56,22),Vector2(112,31))
+				var rect := Rect2(at.x-56,first_y+row*HISTORY_ROW_HEIGHT,112,HISTORY_ROW_HEIGHT-1)
 				var active: bool = idx+1==table.view_ply
 				var hover := clickable and rect.has_point(mouse)
 				if clickable:
@@ -358,15 +368,14 @@ func _ledger(x: float) -> void:
 				if active or hover:
 					draw_rect(rect,Color("33352e") if active else Color("29383b"))
 				if active:
-					draw_rect(Rect2(rect.position,Vector2(3,31)),GOLD)
+					draw_rect(Rect2(rect.position,Vector2(3,rect.size.y)),GOLD)
 				_text(game.history[idx].san,at,18,GOLD if active or hover else PALE,sans,true)
 				var grade := Stockfish.GRADES.find(game.history[idx].get("grade"))
 				if table.evaluate_moves and grade>=0:
 					_text(GRADE_MARKS[grade],at+Vector2(42,0),17,GRADE_COLORS[grade],symbols,true)
-	if count>rows():
-		var track := rows()*32
-		draw_rect(Rect2(x+WIDTH-23,top+53,2,track),EDGE)
-		draw_rect(Rect2(x+WIDTH-24,top+53+track*start/float(count),4,track*rows()/float(count)),GOLD)
+	if count>capacity:
+		draw_rect(Rect2(x+WIDTH-23,first_y,2,track),EDGE)
+		draw_rect(Rect2(x+WIDTH-24,first_y+track*start/float(count),4,track*capacity/float(count)),GOLD)
 
 
 func _move_grade(board_width: float) -> void:
@@ -531,19 +540,37 @@ func _clocks() -> void:
 		_text(MatchClock.display(ms),at+Vector2(59,52),27,accent if active or ms==0 else PALE,sans)
 
 
-func _audio_y() -> float:
-	return size.y-24. if modal in ["new","resume"] else size.y-49.
+func _scene_buttons(x: float) -> void:
+	for i in 2:
+		var night := i==1
+		var rect := Rect2(x+28+i*144,size.y-FOOTER_HEIGHT+10,134,36)
+		var chosen := stage.night==night
+		var fill := _choice(rect,"night" if night else "day",chosen)
+		var tint := GOLD if chosen else PALE
+		var at := rect.get_center()-Vector2(22 if night else 18,0)
+		if night:
+			draw_circle(at,8.,tint,true,-1.,true)
+			draw_circle(at+Vector2(3,-3),7.,fill,true,-1.,true)
+		else:
+			draw_circle(at,4.5,tint,true,-1.,true)
+			for ray in 8:
+				var dir := Vector2.RIGHT.rotated(ray*TAU/8.)
+				draw_line(at+dir*6.,at+dir*9.,tint,1.5,true)
+		_text("Night" if night else "Day",rect.get_center()+Vector2(12,5),16,tint,sans,true)
+
+
+func _footer_link(x: float, width: float, action: String, label: String, active := false) -> void:
+	var box := Rect2(x,size.y-44,width,40)
+	hits[action] = box
+	var color := GOLD if active or box.has_point(mouse) else MUTED
+	_text(label,box.get_center()+Vector2(0,5),15,color,sans,true)
+	draw_line(Vector2(box.end.x,size.y-32),Vector2(box.end.x,size.y-16),EDGE)
 
 
 func _audio_buttons(x: float) -> void:
-	var right := x+WIDTH*.5+57 if modal in ["new","resume"] else x+WIDTH-5
-	var y := _audio_y()
-	var button := Rect2(right-112,y-20,68,40)
-	hits["volume"] = button
-	var color := GOLD if volume_open or button.has_point(mouse) else MUTED
-	_text("Volume",button.get_center()+Vector2(0,5),15,color,sans,true)
-	draw_line(Vector2(right-44,y-8),Vector2(right-44,y+8),EDGE)
-	var box := Rect2(right-44,y-20,42,40)
+	var divider := x+(232 if modal in ["new","resume"] else 190)
+	_footer_link(divider-92,92,"volume","Volume",volume_open)
+	var box := Rect2(divider,size.y-44,46,40)
 	hits["sound"] = box
 	var at := box.get_center()
 	var tint := GOLD if box.has_point(mouse) else MUTED
@@ -576,7 +603,7 @@ func _volume_slider(key: String, label: String, level: int, y: float) -> void:
 
 func _volume_popup() -> void:
 	var left := size.x-WIDTH
-	var y := _audio_y()-227.
+	var y := size.y-FOOTER_HEIGHT-198.
 	volume_box = Rect2(left+19,y,WIDTH-32,198)
 	# Keep the speaker accessible while the controls underneath are covered.
 	hits.clear()
@@ -607,6 +634,9 @@ func _sidebar(x: float) -> void:
 		_diamond(Vector2(x+6,i),5,GOLD)
 	_crown(Vector2(cx,53))
 	_text("CROWNFALL",Vector2(cx,111),32,PALE,title,true)
+	_scene_buttons(x)
+	if modal in ["new","resume"] and not table.busy:
+		_footer_link(x+56,84,"credits","Credits")
 	if not volume_open:
 		_audio_buttons(x)
 	if modal=="new":
@@ -619,35 +649,69 @@ func _sidebar(x: float) -> void:
 	_text(mode,Vector2(cx,139),13,GOLD,caption,true)
 	_turn(x)
 	_ledger(x)
-	_prisoners(x,bottom-337)
-	draw_line(Vector2(x+30,bottom-220),Vector2(x+WIDTH-30,bottom-220),EDGE)
+	var actions_end := bottom-FOOTER_HEIGHT
+	_prisoners(x,actions_end-291)
+	draw_line(Vector2(x+30,actions_end-174),Vector2(x+WIDTH-30,actions_end-174),EDGE)
 	if modal=="resume":
 		if table.engine_missing and not table.busy:
-			_text("Stockfish unavailable",Vector2(cx,bottom-180),17,RED,sans,true)
-			_button(Rect2(x+28,bottom-150,134,50),"continue_local","Play locally")
-			_button(Rect2(x+172,bottom-150,134,50),"resume","Retry",true)
+			_text("Stockfish unavailable",Vector2(cx,actions_end-130),17,RED,sans,true)
+			_button(Rect2(x+28,actions_end-100,134,48),"continue_local","Play locally")
+			_button(Rect2(x+172,actions_end-100,134,48),"resume","Retry",true)
 		else:
 			var label := "Preparing Stockfish…" if table.busy else "Saved game"
-			_text(label,Vector2(cx,bottom-180),23,PALE,serif,true)
-			_button(Rect2(x+28,bottom-150,278,50),"resume","Continue game",true)
-		_button(Rect2(x+28,bottom-92,278,46),"new","New game")
+			_text(label,Vector2(cx,actions_end-130),23,PALE,serif,true)
+			_button(Rect2(x+28,actions_end-100,278,48),"resume","Continue game",true)
+		_button(Rect2(x+28,actions_end-44,278,44),"new","New game")
 		return
-	_button(Rect2(x+28,bottom-196,134,47),"undo","↶  Undo",false,table.can_undo())
-	_button(Rect2(x+172,bottom-196,134,47),"flip","⇄  Flip board")
-	_button(Rect2(x+28,bottom-137,278,50),"new","New game",true)
+	_button(Rect2(x+28,actions_end-150,134,47),"undo","↶  Undo",false,table.can_undo())
+	_button(Rect2(x+172,actions_end-150,134,47),"flip","⇄  Flip board")
+	_button(Rect2(x+28,actions_end-91,278,50),"new","New game",true)
 	for i in 2:
 		var action: String = ["help","reset"][i]
 		var label: String = ["Controls","Reset view"][i]
-		var box := Rect2(x+18+i*93,bottom-71,93,45)
+		var box := Rect2(x+28+i*144,actions_end-40,134,40)
 		hits[action]=box
 		_text(label,box.get_center()+Vector2(0,6),15,GOLD if box.has_point(mouse) else MUTED,sans,true)
+
+
+func _credits_dialog() -> void:
+	hits.clear()
+	draw_rect(Rect2(Vector2.ZERO,size),Color("03080ac8"))
+	var rect := Rect2((size-Vector2(984,724))*.5,Vector2(984,724))
+	draw_rect(rect,BG)
+	draw_rect(rect,GOLD,false,1.5)
+	draw_rect(rect.grow(-7),EDGE,false,1)
+	var top := rect.position.y
+	var x := rect.position.x+40
+	_crown(Vector2(size.x*.5,top+49))
+	_text("Credits & licenses",Vector2(size.x*.5,top+109),32,PALE,serif,true)
+	draw_line(Vector2(x,top+136),Vector2(rect.end.x-40,top+136),EDGE)
+	_diamond(Vector2(size.x*.5,top+136),5,GOLD)
+	var y := top+181
+	for key in Credits.PAGES:
+		if key in ["credits","stockfish"]:
+			if key=="stockfish":
+				y += 36
+			_text("CROWNFALL" if key=="credits" else "THIRD PARTY",Vector2(x,y),13,GOLD,caption)
+			y += 15
+		var selected: bool = key==credits.page
+		_choice(Rect2(x,y,202,44),key,selected)
+		_text(Credits.PAGES[key],Vector2(x+18,y+28),18,GOLD if selected else PALE,sans)
+		y += 52
+	_button(Rect2(x,rect.end.y-88,202,48),"cancel","Back",true)
+	credits.position = Vector2(x+244,top+165)
+	var show_source := credits.page=="stockfish" and credits.has_archive
+	credits.size = rect.end-Vector2(40,108 if show_source else 40)-credits.position
+	if show_source:
+		_button(Rect2(credits.position.x,rect.end.y-88,202,48),"source","Show source ZIP")
+		_text(credits.source_error,Vector2(credits.position.x+218,rect.end.y-59),15,RED,sans)
 
 
 func _dialog() -> void:
 	hits.clear()
 	draw_rect(Rect2(Vector2.ZERO,size),Color("03080aaf"))
 	var c := size*.5
-	var h := 490 if modal=="help" else 270
+	var h := 523 if modal=="help" else 270
 	var rect := Rect2(c-Vector2(254,h*.5),Vector2(508,h))
 	draw_rect(rect,BG)
 	draw_rect(rect,GOLD,false,1.5)
@@ -659,6 +723,7 @@ func _dialog() -> void:
 		var keys := [["Select and move","Click or drag"],["Look around","Right drag"],
 		["Zoom at pointer","Scroll wheel"],["Pan while zoomed","Middle drag"],
 		["Flip board / reset view","F  /  R"],["Review moves","Click a move or use ← →"],
+		["Show or hide hint","H"],
 		["Undo a move","Ctrl + Z"],["Cancel or exit review","Esc"],
 		["Debug mode (FPS counter)","F2"]]
 		for i in keys.size():
@@ -737,4 +802,6 @@ func _draw() -> void:
 		_text("%d FPS" % Engine.get_frames_per_second(),Vector2(20,112 if show_clocks else 40),18,PALE,sans,false,5)
 	if volume_open:
 		_volume_popup()
+	elif credits.visible:
+		_credits_dialog()
 

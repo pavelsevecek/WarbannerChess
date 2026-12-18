@@ -89,10 +89,12 @@ func test_settings() -> void:
 	verify(table.sound and table.menu_computer and table.menu_color==1 and table.menu_level==1
 		and table.menu_time=="Unlimited" and not table.menu_evaluate,"first launch defaults")
 	verify(table.music_volume==80 and table.effects_volume==80,"original mix without a settings file")
+	verify(not table.stage.night and table.hud.hits.has("night"),"first launch offers night and starts in day")
 	var volume: Rect2 = table.hud.hits.volume
 	var mute: Rect2 = table.hud.hits.sound
-	verify(volume.position.y>=table.hud.hits.confirm.end.y and mute.position.y==volume.position.y,
-		"audio controls share the row below Start game")
+	var day: Rect2 = table.hud.hits.day
+	verify(table.hud.hits.confirm.end.y<=day.position.y and day.end.y<=volume.position.y
+		and mute.position.y==volume.position.y,"lighting sits between Start game and audio")
 	table._action("volume")
 	await process_frame
 	await process_frame
@@ -110,9 +112,10 @@ func test_settings() -> void:
 	verify(table.music_volume==0 and table.effects_volume==80 and table.sound,
 		"slider release alone saves the new mix")
 	table._set_volume("effects_volume",47)
-	for action in ["black","level3","time_5+3","evaluate","sound"]:
+	for action in ["black","level3","time_5+3","evaluate","sound","night"]:
 		table._action(action)
 	await open_table()
+	verify(table.stage.night and table.stage.torches.visible,"restore night before the first move")
 	verify(not table.sound and not table.menu_music.playing,"restore mute before menu music starts")
 	verify(table.music_volume==0 and table.effects_volume==47,"master mute preserves both levels")
 	verify(table.menu_computer and table.menu_color==-1 and table.menu_level==3
@@ -131,32 +134,36 @@ func test_settings() -> void:
 	await open_table()
 	verify(table.hud.modal=="resume" and table.computer_side==0 and table.clock.preset=="Unlimited",
 		"preferences leave the saved match intact")
+	verify(table.stage.night and table.hud.hits.has("day"),"saved-game screen uses the current scene")
 	var new_game: Rect2 = table.hud.hits.new
-	verify(new_game.size.x==table.hud.hits.resume.size.x and new_game.end.y<=volume.position.y
+	verify(new_game.size.x==table.hud.hits.resume.size.x and new_game.end.y<=day.position.y
+		and table.hud.hits.day==day and table.hud.hits.credits.position.y==volume.position.y
 		and table.hud.hits.volume==volume and table.hud.hits.sound==mute,
-		"audio controls sit below the full-width New game button")
+		"saved-game menu preserves both footer rows")
 	table._action("new")
 	await process_frame
 	await process_frame
-	verify(table.hud.hits.cancel==new_game and table.hud.hits.volume.position.y>=new_game.end.y,
-		"Back to saved game uses the same full-width row above volume")
+	verify(table.hud.hits.cancel==new_game and table.hud.hits.day==day,
+		"Back to saved game uses the same full-width row above lighting")
 	verify(table.menu_computer and table.menu_time=="5+3","new game uses preferences")
 	table._set_volume("music_volume",62)
-	for action in ["local","time_1+1","sound","cancel"]:
+	for action in ["local","time_1+1","sound","day","cancel"]:
 		table._action(action)
 	await open_table()
+	verify(not table.stage.night,"scene changes survive cancel and reopening")
 	verify(table.menu_computer and table.menu_time=="5+3" and table.sound,
 		"cancel restores setup but keeps the sound change")
 	verify(table.music_volume==62 and table.effects_volume==47,"volume survives cancel and reopening")
 	DirAccess.remove_absolute(save_path)
 
-	SaveFile.write(settings_path,{"computer":"false","color":0,"difficulty":1.5,
+	SaveFile.write(settings_path,{"computer":"false","color":0,"difficulty":1.5,"night":"yes",
 		"time_control":"obsolete","evaluate_moves":1,"sound":false,"music_volume":"quiet","effects_volume":120})
 	await open_table()
 	verify(table.menu_computer and table.menu_color==1 and table.menu_level==1
 		and table.menu_time=="Unlimited" and not table.menu_evaluate and not table.sound,
 		"ignore invalid choices independently")
 	verify(table.music_volume==80 and table.effects_volume==80,"invalid volumes fall back safely")
+	verify(not table.stage.night,"invalid scene falls back to day")
 	DirAccess.remove_absolute(settings_path)
 
 

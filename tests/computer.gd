@@ -39,6 +39,14 @@ func click(action: String) -> void:
 		await process_frame
 
 
+func press_hint_key(echo := false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = KEY_H
+	event.pressed = true
+	event.echo = echo
+	table._input(event)
+
+
 func wait_for_turn(plies: int) -> void:
 	var deadline := Time.get_ticks_msec()+15000
 	while table.busy or table.game.history.size()<plies:
@@ -277,8 +285,9 @@ func run() -> void:
 	await click("confirm")
 	await create_timer(1.5,true,false,true).timeout
 	verify(table.computer_side==0 and table.game.history.is_empty(),"no late move in local game")
+	press_hint_key()
 	verify(not table.hud.hits.has("hint") and not table.can_hint() and table._hint_position==null
-		and table._cached_hint.is_empty(),"no hints in local play")
+		and table._cached_hint.is_empty() and not table.hint_pending,"no hints in live local play")
 	await click("panel")
 	verify(not table.hud.hits.has("evaluate"),"no review in local game")
 	await click("new")
@@ -330,14 +339,16 @@ func run() -> void:
 	verify(table.hint_move==table.game.find_uci("d8h4"),"Black mate in one on Easy")
 	await process_frame
 	verify(table.stage.earth.get_shader_parameter("hint_destination")==31,"hint lands on h4 on flipped board")
-	await click("hint")
-	verify(table.hint_move.is_empty() and not table.hint_pending,"dismiss hint")
+	press_hint_key()
+	verify(table.hint_move.is_empty() and not table.hint_pending,"H dismisses a hint opened by mouse")
 	await process_frame
 	await process_frame
 	verify(table.stage.earth.get_shader_parameter("hint_glow").count(0.)==64,"dismissal clears all pulses")
-	await click("hint")
+	press_hint_key()
 	verify(not table.hint_pending and table.hint_move==table.game.find_uci("d8h4"),
-		"reopening a hint reuses the cached move")
+		"H instantly reopens the cached hint")
+	press_hint_key(true)
+	verify(not table.hint_move.is_empty(),"holding H does not toggle the hint again")
 	table._action("cancel")
 	verify(table.hint_move.is_empty() and not table._cached_hint.is_empty(),"Esc hides the cached hint")
 	await click("panel")
@@ -350,8 +361,8 @@ func run() -> void:
 	verify(table.game.history.back().get("grade")=="Good move","Black mate receives a good grade")
 
 	await click("history_2")
-	await click("hint")
-	verify(table.hint_pending and table.view_turn==table.computer_side,"request a hint for the opponent")
+	press_hint_key()
+	verify(table.hint_pending and table.view_turn==table.computer_side,"H requests a hint for the reviewed side")
 	await click("history_3")
 	verify(not table.hint_pending and table.hint_move.is_empty(),"moving through history cancels the old search")
 	await click("hint")

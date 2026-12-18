@@ -48,6 +48,45 @@ func click_button(action: String) -> void:
 	click_at(at,false)
 
 
+func test_credits() -> void:
+	var hud = table.hud
+	var credits: Rect2 = hud.hits.credits
+	var volume: Rect2 = hud.hits.volume
+	verify(credits.end.x==volume.position.x and credits.get_center().y==volume.get_center().y,
+		"credits beside volume in the sidebar")
+	verify(hud.hits.night.end.y<=credits.position.y and volume.end.x<=hud.hits.sound.position.x,
+		"lighting sits above the credits and audio controls")
+	click_button("credits")
+	await process_frame
+	await process_frame
+	var overview: String = hud.credits.get_parsed_text()
+	verify(hud.credits.visible and "Kenney" in overview,"credits overview")
+	for label in ["Impact Sounds","RPG Audio","CC0 1.0 Universal","asset license"]:
+		verify(label in overview,"credit link label "+label)
+	verify("](" not in overview and "https://" not in overview,"credits show labels without raw links")
+	verify(not hud.hits.has("confirm") and not hud.hits.has("volume"),"credits block menu actions")
+	hud.credits.meta_clicked.emit("assets")
+	await process_frame
+	await process_frame
+	verify(hud.credits.page=="assets" and "Section 8 -- Interpretation." in hud.credits.get_parsed_text(),
+		"asset license link opens the bundled license")
+	var pages := {"gpl":"END OF TERMS AND CONDITIONS","assets":"Section 8 -- Interpretation.",
+		"stockfish":"Stockfish developers","godot":"Godot Engine contributors","libraries":"MIT"}
+	for page in pages:
+		click_button(page)
+		await process_frame
+		await process_frame
+		var document: String = hud.credits.get_parsed_text()
+		verify(pages[page] in document,"license text for "+page)
+		verify("](" not in document,"no raw Markdown links on "+page)
+		if page=="stockfish" and hud.credits.has_archive:
+			verify("Tord Romstad" in document and hud.hits.has("source"),"bundled authors and source")
+	press_key(KEY_ESCAPE)
+	verify(not hud.credits.visible and hud.modal=="new" and not table.started,"Esc returns to setup")
+	await process_frame
+	await process_frame
+
+
 func test_music() -> void:
 	var menu: AudioStreamPlayer = table.menu_music
 	var music: AudioStreamPlayer = table.match_music
@@ -169,6 +208,10 @@ func test_history() -> void:
 	table._action("panel")
 	await create_timer(table.hud.SLIDE_SECONDS).timeout
 	await process_frame
+	var first: Rect2 = table.hud.hits.history_5
+	var next: Rect2 = table.hud.hits.history_7
+	verify(first.end.y<=next.position.y and next.position.y-first.position.y<32,
+		"compact history rows have separate click targets")
 	click_button("history_6")
 	await process_frame
 	await process_frame
@@ -217,6 +260,44 @@ func test_debug_mode() -> void:
 	await process_frame
 
 
+func test_lighting() -> void:
+	var stage: Stage = table.stage
+	var hits: Dictionary = table.hud.hits
+	verify(hits.help.end.y<=hits.day.position.y and hits.day.position.y==hits.night.position.y
+		and hits.night.end.y<=hits.volume.position.y,"match lighting has its own row")
+	var daylight := stage.key.light_energy
+	var pawn: Node3D = stage.pieces[12]
+	click_button("night")
+	verify(stage.night and stage.key.light_energy<daylight,"night softens the main light")
+	verify(stage.torches.visible and stage.torches.lights.size()==12,"torchlight on all four sides")
+	var armor: MeshInstance3D = pawn.find_children("*","MeshInstance3D",true,false)[0]
+	var origins := PackedVector3Array()
+	for light in stage.torches.lights:
+		verify(light.shadow_enabled and light.shadow_blur>1. and (light.shadow_caster_mask & armor.layers)!=0,
+			"each torch casts soft piece shadows")
+		origins.append(light.position)
+	stage.torches._process(.17)
+	for i in origins.size():
+		var light := stage.torches.lights[i]
+		verify(light.position!=origins[i] and light.position.distance_to(origins[i])<.13,
+			"shadow source moves within its flame")
+		verify((light.shadow_caster_mask & stage.torches.fixtures[i].layers)==0,"basket does not block torchlight")
+	for edge in [Vector3.LEFT,Vector3.RIGHT,Vector3.FORWARD,Vector3.BACK]:
+		var count := 0
+		for fixture in stage.torches.fixtures:
+			if fixture.position.dot(edge)>4. and fixture.is_visible_in_tree():
+				count += 1
+		verify(count==3,"three visible torches on edge "+str(edge))
+		stage.torches.frame(edge*26.+Vector3.UP*6.6)
+		for fixture in stage.torches.fixtures:
+			verify(fixture.visible==(fixture.position.dot(edge)<4.),"only the near row fades at low angles")
+		stage.torches.frame(stage.camera.position)
+	click_button("day")
+	verify(not stage.night and stage.key.light_energy==daylight and not stage.torches.visible,
+		"day restores sunlight and hides the torches")
+	verify(table.selected==12 and stage.pieces[12]==pawn,"lighting preserves the selected piece")
+
+
 func test_panel() -> void:
 	var hud = table.hud
 	var edge := Vector2(hud.size.x-50,hud.size.y*.5)
@@ -239,6 +320,7 @@ func test_panel() -> void:
 		await process_frame
 		verify(hud.hits.has("new")==opening and hud.over_panel(edge)==opening,"panel controls and input area")
 		if opening:
+			test_lighting()
 			await test_volume()
 		verify(table.selected==12,"panel click preserves selection")
 		var center: float = (hud.size.x-(hud.WIDTH if opening else 0.))*.5
@@ -493,6 +575,7 @@ func run() -> void:
 	)
 	await process_frame
 	verify(table.hud.modal=="new","opens on match setup")
+	await test_credits()
 	test_music()
 	await table.stage.rotating.finished
 	Engine.time_scale=1

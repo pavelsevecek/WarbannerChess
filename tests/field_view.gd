@@ -35,6 +35,11 @@ func capture() -> void:
 		await tour()
 		quit()
 		return
+	table._action("night")
+	await snapshot("field_night")
+	await angle(PI*.5,14.,1.,Vector3.ZERO,"night_flank")
+	await angle(.73,78.,1.,Vector3.ZERO,"night_overhead")
+	table._action("day")
 	await angle(.56,26.,2.7,Vector3(.18,0,.09),"crossing")
 	await angle(-.78,34.,4.95,Vector3(1.16,0,1.46),"soil")
 	await angle(0.,14.,1.,Vector3.ZERO,"low")

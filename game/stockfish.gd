@@ -31,6 +31,21 @@ var _buffer := ""
 var _deadline := 0
 
 
+# Reveal an intact copy of the official distribution without starting the engine.
+static func source_archive() -> String:
+	var path := ProjectSettings.globalize_path(CACHE+ARCHIVE.get_file())
+	if FileAccess.file_exists(path):
+		return path if FileAccess.get_sha256(path)==ARCHIVE_SHA256 else ""
+	if DirAccess.make_dir_recursive_absolute(path.get_base_dir())!=OK:
+		return ""
+	var temp := path+".%d.tmp" % OS.get_process_id()
+	if DirAccess.copy_absolute(ARCHIVE,temp)==OK and FileAccess.get_sha256(temp)==ARCHIVE_SHA256:
+		if DirAccess.rename_absolute(temp,path)==OK:
+			return path
+	DirAccess.remove_absolute(temp)
+	return ""
+
+
 static func executable() -> String:
 	var override := OS.get_environment("STOCKFISH_PATH")
 	if not override.is_empty():
