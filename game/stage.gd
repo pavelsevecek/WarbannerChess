@@ -8,6 +8,7 @@ const Torches = preload("res://game/torches.gd")
 const ENVIRONMENTS := {
 	"forest":"Forest", "desert":"Desert", "tundra":"Snowy tundra",
 	"coast":"Coastal ruins", "castle":"Castle courtyard", "volcanic":"Volcanic mountains",
+	"garden":"Persian palace garden",
 }
 const ARMIES = {
 	"knights": [null, preload("res://assets/pawn.glb"), preload("res://assets/knight.glb"),
@@ -49,6 +50,8 @@ const IMPACT_FRAME := 17.
 const STAFF_IMPACT := 18.
 const STAFF_REACH := 1.16
 const STAFF_GUARD := .55
+const LONGBOW_RELEASE := 25.
+const LONGBOW_IMPACT := 34.
 const GREATSWORD_IMPACT := 38.
 const GREATSWORD_REACH := 1.11
 const BATTLE_AXE_REACH := 1.25
@@ -72,6 +75,7 @@ const DIST := 27.
 var panel_width := 0.
 var pieces := {}
 var _piece_sets: Dictionary[int,String] = {1:"knights", -1:"knights"}
+var _mated_side := 0
 var camera := Camera3D.new()
 var elevation := REST_ELEVATION
 var yaw := 0.
@@ -228,18 +232,28 @@ func _battlefield() -> void:
 				_scenery[mesh] = ["castle"]
 			"Basalt","Peaks":
 				_scenery[mesh] = ["volcanic"]
+			"Palace","PoolEdges","GardenWater","Fountains","GardenBeds","GardenTrees":
+				_scenery[mesh] = ["garden"]
 			"Markers","Scree":
 				_scenery[mesh] = ["forest","desert","tundra","volcanic"]
 			_ when mesh.name in ["Outworks","Brushwood","Camp_N","Camp_S"] or mesh.name.begins_with("Standard"):
 				_scenery[mesh] = ["forest","desert","tundra"]
 		if mesh.name == "Field":
 			mesh.material_override = earth
-		elif mesh.name in ["Ruins","Debris","Fortress","Court","Basalt","Peaks"]:
+		elif mesh.name=="GardenWater":
+			var water := ShaderMaterial.new()
+			water.shader = preload("res://game/fountain.gdshader")
+			water.set_shader_parameter("grain",grain)
+			mesh.material_override = water
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif mesh.name in ["Ruins","Debris","Fortress","Court","Basalt","Peaks",
+				"Palace","PoolEdges","Fountains","GardenBeds"]:
 			var masonry := ShaderMaterial.new()
 			masonry.shader = preload("res://game/masonry.gdshader")
 			masonry.set_shader_parameter("grain",grain)
 			masonry.set_shader_parameter("basalt",mesh.name in ["Basalt","Peaks"])
-			if mesh.name in ["Fortress","Ruins","Peaks"]:
+			masonry.set_shader_parameter("fountain",mesh.name=="Fountains")
+			if mesh.name in ["Fortress","Ruins","Peaks","Palace"]:
 				masonry.set_shader_parameter("cutaway",7. if mesh.name=="Peaks" else 3.6)
 			mesh.material_override = masonry
 		elif mesh.name in ["Scree","Sandstone","Slate"]:
@@ -259,14 +273,14 @@ func _battlefield() -> void:
 			mat.set_shader_parameter("banner",mesh.name.begins_with("Standard"))
 			mesh.material_override = mat
 			mesh.custom_aabb = mesh.get_aabb().grow(.12)
-		elif mesh.name in ["Canopy","Grove","Camp_N","Camp_S","Palms"]:
+		elif mesh.name in ["Canopy","Grove","Camp_N","Camp_S","Palms","GardenTrees"]:
 			var backdrop := ShaderMaterial.new()
 			backdrop.shader = preload("res://game/backdrop.gdshader")
 			var atlas: Texture2D = materials[-1 if mesh.name=="Camp_N" else 1].albedo_texture
 			if mesh.name=="Canopy":
 				atlas = preload("res://assets/canopy.png")
 				backdrop.set_shader_parameter("foliage",true)
-			elif mesh.name=="Palms":
+			elif mesh.name in ["Palms","GardenTrees"]:
 				backdrop.set_shader_parameter("palms",true)
 			backdrop.set_shader_parameter("atlas",atlas)
 			mesh.material_override = backdrop
@@ -292,6 +306,7 @@ func _sea(grain: Texture2D) -> void:
 func _apply_environment() -> void:
 	# Keep the water visible to the horizon even at the lowest camera angle.
 	camera.far = 400. if environment=="coast" else 85.
+	env.ssr_enabled = environment=="garden"
 	# Keep the same Field and its move, hover and hint uniforms across changes.
 	for mesh in _scenery:
 		mesh.visible = environment in _scenery[mesh]
@@ -393,11 +408,22 @@ func _apply_lighting() -> void:
 			key.light_color = Color("ffd4a9")
 			key.rotation_degrees.x = -33.
 			rim.light_energy = 1.05
+	elif environment=="garden":
+		env.fog_light_color = Color("243859") if night else Color("efceac")
+		sky.sky_horizon_color = Color("587abc") if night else Color("c3e5f8")
+		sky.ground_horizon_color = sky.sky_horizon_color
+		sky.ground_bottom_color = Color("253256") if night else Color("b0c9d9")
+		if not night:
+			sky.sky_top_color = Color("377fc3")
+			key.light_color = Color("ffe8be")
+			key.rotation_degrees = Vector3(-55,-34,0)
+			key.shadow_blur = 1.25
 	if night and not torches:
 		torches = Torches.new()
 		add_child(torches)
 		torches.setup(siege_materials[1])
 	if torches:
+		torches.set_lanterns(environment=="garden")
 		torches.visible = night
 		torches.set_process(night)
 
@@ -495,13 +521,16 @@ func spawn(sq: int, piece: int) -> Node3D:
 		if army=="japanese":
 			model.set_meta("banner",model.find_child("Sashimono",true,false))
 	elif absi(piece)==Chess.BISHOP:
-		model.set_meta("bishop",model.find_child("BattleStaff",true,false))
+		var bow := model.find_child("Longbow",true,false)
+		if bow:
+			model.set_meta("bishop",bow)
+			model.set_meta("archer",model.find_child("FlightArrow",true,false))
+		else:
+			model.set_meta("bishop",model.find_child("BattleStaff",true,false))
 		if army=="romans":
 			model.set_meta("aquila",true)
 		elif army=="egyptians":
 			model.set_meta("ankh",true)
-		elif army=="celts":
-			model.set_meta("oak_staff",true)
 	elif absi(piece)==Chess.QUEEN:
 		model.set_meta("queen",true)
 		if army=="vikings":
@@ -526,9 +555,29 @@ func spawn(sq: int, piece: int) -> Node3D:
 	var player: AnimationPlayer = model.get_node("AnimationPlayer")
 	for clip in ["walk","idle"]:
 		player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-	animate(model,"idle",randf_range(.76,1.18))
-	player.seek(randf()*player.current_animation_length,true)
+	_rest_pose(model)
 	return model
+
+
+func _rest_pose(model: Node3D, play_kneel := false) -> void:
+	var player: AnimationPlayer = model.get_node("AnimationPlayer")
+	if signi(model.get_meta("piece"))==_mated_side and not model.has_meta("siege"):
+		if play_kneel:
+			animate(model,"kneel")
+		else:
+			# History and army changes show the final pose without replaying the bow.
+			player.play("kneel",0.)
+			player.seek(player.current_animation_length,true)
+			player.pause()
+	elif player.current_animation!="idle":
+		player.play("idle",0.,randf_range(.76,1.18))
+		player.seek(randf()*player.current_animation_length,true)
+
+
+func kneel(team: int) -> void:
+	_mated_side = team
+	for model: Node3D in pieces.values():
+		_rest_pose(model,true)
 
 
 func animate(model: Node3D, clip: String, speed := 1.) -> void:
@@ -541,11 +590,15 @@ func animate(model: Node3D, clip: String, speed := 1.) -> void:
 	player.advance(0)
 
 
-func populate(board: PackedInt32Array) -> void:
+func populate(board: PackedInt32Array, mated_side := 0) -> void:
 	# Keep unchanged models and their idle poses when stepping through history.
+	var pose_changed := _mated_side!=mated_side
+	_mated_side = mated_side
 	for sq in 64:
 		if pieces.has(sq):
 			if pieces[sq].get_meta("piece")==board[sq]:
+				if pose_changed:
+					_rest_pose(pieces[sq])
 				continue
 			pieces[sq].queue_free()
 			pieces.erase(sq)
@@ -637,10 +690,16 @@ func pick(mouse: Vector2, targets: Array) -> int:
 				return sq
 		elif model.has_meta("bishop"):
 			weapon = model.get_meta("bishop")
+			if model.has_meta("archer"):
+				# Use the actual nock-to-tip lengths for the asymmetrical yumi.
+				for part in ["UpperString","LowerString"]:
+					var cord: MeshInstance3D = weapon.get_node(part)
+					var end := cord.to_global(2.*cord.get_aabb().get_center())
+					var span := (end-weapon.global_position)*.5
+					if _near_detail(mouse,end-span,.08,span):
+						return sq
+				continue
 			offset = Vector3.UP*.705
-			if model.has_meta("oak_staff"):
-				if _near_detail(mouse,weapon.to_global(Vector3.UP*.745),.086,weapon.global_basis.x*.13):
-					return sq
 			if model.has_meta("aquila") or model.has_meta("ankh"):
 				# Spread wings extend either side of the shaft on both standards.
 				if _near_detail(mouse,weapon.to_global(offset),.096,weapon.global_basis.x*.176):
@@ -859,7 +918,7 @@ func _march(model: Node3D, dst: Vector3, seconds: float, path: Curve3D = null) -
 	var travel := create_tween()
 	travel.tween_property(model,"position",dst,seconds)
 	var step := &"boot"
-	if model.has_meta("bishop"):
+	if model.has_meta("bishop") and not model.has_meta("archer"):
 		step = &"robe"
 	elif model.has_meta("queen"):
 		step = &"queen_step"
@@ -890,6 +949,16 @@ func _castle(move: Dictionary, king: Node3D, heading: float) -> void:
 	await _face(tower,facing(dst,color),.15)
 
 
+func _extend_shot(player: AnimationPlayer, arrow: Node3D, extra: float) -> void:
+	# The imported shot spans one diagonal. Apply the remaining distance only
+	# in flight, after the mixer has sampled the nocked arrow for this frame.
+	var frame := player.current_animation_position*30.
+	if frame>LONGBOW_RELEASE and frame<LONGBOW_IMPACT+1.:
+		var u := clampf((frame-LONGBOW_RELEASE)/(LONGBOW_IMPACT-LONGBOW_RELEASE),0.,1.)
+		arrow.position.z -= extra*u
+		arrow.position.y += .065*extra*u*(1.-u)
+
+
 func perform(move: Dictionary) -> void:
 	var model: Node3D = pieces[move.src]
 	var dx := center(move.to)-model.position
@@ -908,6 +977,7 @@ func perform(move: Dictionary) -> void:
 		var victim: Node3D = pieces[move.capture]
 		var dest := center(move.capture)
 		var swordsman := model.has_meta("foot_soldier")
+		var archer := model.has_meta("archer")
 		var reach := SWORD_REACH if swordsman else SCEPTER_REACH*model.scale.x
 		var contact := IMPACT_FRAME/30. if swordsman else SCEPTER_IMPACT/30.
 		var attack := &"slash" if swordsman else &"scepter"
@@ -915,6 +985,10 @@ func perform(move: Dictionary) -> void:
 			attack = &"bow_shot" if model.has_meta("camel") else &"mounted_cut"
 			reach = (BOW_REACH if model.has_meta("camel") else MOUNTED_REACH)*model.scale.x
 			contact = MOUNTED_IMPACT/30.
+		elif archer:
+			attack = &"longbow"
+			reach = distance
+			contact = LONGBOW_IMPACT/30.
 		elif model.has_meta("bishop"):
 			attack = &"staff"
 			reach = STAFF_REACH*model.scale.x
@@ -951,14 +1025,19 @@ func perform(move: Dictionary) -> void:
 			guard = STAFF_GUARD
 		if victim.has_meta("mounted") or victim.has_meta("siege"):
 			guard = PI*.5
-		_face(victim,atan2(dest.x-stop.x,dest.z-stop.z)+guard,.29)
 		if model.position.distance_to(stop) > (.02 if model.has_meta("siege") else .2):
 			await _march(model,stop,duration,path)
+		_face(victim,atan2(dest.x-stop.x,dest.z-stop.z)+guard,.29)
 		var strike := dest-model.position
 		var aim := atan2(-strike.x,-strike.z)
 		if mounted:
 			aim += BOW_TURN if model.has_meta("camel") else MOUNTED_TURN
 		await _face(model,aim,.08)
+		var player: AnimationPlayer = model.get_node("AnimationPlayer")
+		var flight: Callable
+		if archer:
+			flight = _extend_shot.bind(player,model.get_meta("archer"),distance-sqrt(2.))
+			player.mixer_applied.connect(flight)
 		animate(model,"attack")
 		# The clip includes the wind-up. Its strike is at the contact time above.
 		piece_sound.emit(attack)
@@ -974,11 +1053,12 @@ func perform(move: Dictionary) -> void:
 				mesh.transparency = fade
 		,0.,1.,.23)
 		await fall.finished
+		if archer:
+			player.mixer_applied.disconnect(flight)
 		victim.queue_free()
 		pieces.erase(move.capture)
 		if model.has_meta("queen"):
 			# Finish returning the blade to its scabbard before moving on.
-			var player: AnimationPlayer = model.get_node("AnimationPlayer")
 			if player.is_playing() and player.current_animation == "attack":
 				await player.animation_finished
 		if model.position.distance_to(center(move.to)) > .02:

@@ -327,8 +327,18 @@ def pose(j,action,t):
                     slope=toe.y+(.28+.63*fraction)*(knee.y-toe.y)
                     lag.y+=(.13 if k==2 else .42)*(slope-point.y)
                     lag.z=max(.072,lag.z)
-                point=point.lerp(lag,stand)
                 hang=pelvis.slerp(thigh,.34*flex).slerp(shin,.18*flex)
+                if action=='kneel':
+                    settle=smooth(12,34,t)
+                    if s<0:
+                        # Drape over the raised thigh and down the front shin.
+                        lag.z+=(point.z-lag.z+(.016 if k<=2 else 0))*settle
+                        hang=hang.slerp(pelvis.slerp(thigh,(0,.48,.37,.12,0)[k]),settle)
+                    elif k>=2:
+                        # The other half gathers over the grounded knee.
+                        lag.z+=.039*settle
+                        lag.x+=.021*settle
+                point=point.lerp(lag,stand)
                 rot=rot.slerp(hang,stand)
             if k>1:
                 # The loose ends trail behind a step. Leave a small clearance
@@ -340,8 +350,10 @@ def pose(j,action,t):
                     wave=sin(phase-.64*k+s*.9)
                     point.y+=(-.004+.009*wave)*along**2
                     point.z+=.014*abs(wave)*along**2
-                elif action=='idle':
+                elif action in ('idle','kneel'):
                     wave=sin(TAU*t/120-.46*k+s*.67)*.32
+                    if action=='kneel':
+                        wave*=1-smooth(0,14,t)
                     point.y+=.018*wave*along
                 elif action=='attack':
                     wave=sin(pi*t/42)*sin(TAU*t/21-.35*k)

@@ -1,9 +1,9 @@
-"""Bake the mounted fighter's four clips. +Y is forward, distances are squares."""
+"""Bake the mounted fighter's clips. +Y is forward, distances are squares."""
 from math import acos, cos, degrees, pi, sin, sqrt
 from mathutils import Vector
 from soldier_motion import curve, rotation
 
-FRAMES = {"idle":120, "walk":24, "attack":48, "die":48}  # 30 fps
+FRAMES = {"idle":120, "walk":24, "attack":48, "die":48, "kneel":48}  # 30 fps
 STRIDE = 1.28
 IMPACT = 24
 FORE = ("shoulder","elbow","knee","fore_fetlock","fore_hoof")
@@ -18,7 +18,7 @@ def guard(t):
                           (77,2,-3),(98,-1,-3),(120,0,0)])
     glance, = curve(t,[(0,0),(22,0),(36,-14),(53,-12),(63,3),(91,6),(120,0)])
     flick, = curve(t,[(0,0),(42,-1),(53,16),(63,-24),(78,5),(94,-4),(120,0)])
-    return {
+    pose = {
         "shift": (.012*sway,-.006*sway,-.006+.002*breath),
         "body": (.42*breath,.52*sway,.8*sway),
         "neck": (bow*.61+.85*breath,1.3*sway,turn*.64),
@@ -36,6 +36,12 @@ def guard(t):
         ("fore",-1): (16+sway,-3,-18),
         ("hand",-1): (-14+breath,0,8),
     }
+    for side in (-1,1):
+        f=(t+(28 if side>0 else 0))%120
+        angle,=curve(f,[(0,0),(18,0),(21,27),(28,20),(33,-5),(39,0),
+                        (76,0),(79,12),(85,0),(120,0)])
+        pose["ear",side]=(angle,side*angle*.35,-side*angle*.8)
+    return pose
 
 
 def trot(t):
@@ -89,6 +95,30 @@ ATTACK = {
     ("upper",-1): [(10,6,16,0),(16,19,15,-3),(24,4,19,5),(32,8,12,0)],
     ("fore",-1): [(8,11,0,-14),(15,1,0,-17),(24,24,0,-9),(34,16,0,-15)],
     ("hand",-1): [(10,-9,2,6),(17,-3,0,9),(27,-21,2,7),(35,-11,0,7)],
+}
+
+
+# Shift back to free the forefeet, then settle on both knees. The rider
+# braces in the saddle and lowers the sword before bowing over the reins.
+KNEEL = {
+    "shift": [(8,.009,-.055,-.027),(13,.013,-.075,-.045),(31,0,-.06,-.215)],
+    "body": [(8,2,1,0),(13,0,2,0),(31,-20,0,0)],
+    "neck": [(9,-6,0,2),(21,1,0,1),(36,-19,0,0),(44,-17,0,0)],
+    "poll": [(12,-8,0,1),(25,2,0,0),(39,-10,0,0),(47,-8,0,0)],
+    ("ear",-1): [(10,17,-5,4),(32,26,-10,7)],
+    ("ear",1): [(12,12,4,-4),(35,24,10,-7)],
+    "tail": [(13,-11,4,0),(30,4,-3,0),(43,1,0,0)],
+    "switch": [(19,-10,7,0),(34,6,-5,0),(48,1,0,0)],
+    "seat": [(13,-3,0,0),(30,8,0,0),(39,6,0,0)],
+    "chest": [(10,-8,0,-5),(24,-3,0,-3),(38,-17,0,0),(45,-15,0,0)],
+    "head": [(11,-9,0,5),(24,3,0,3),(41,-26,0,0),(48,-24,0,0)],
+    "cape": [(13,-9,0,0),(31,5,2,0),(40,-5,0,0),(48,-2,0,0)],
+    ("upper",1): [(13,9,-16,-4),(31,22,-19,0),(41,18,-17,0)],
+    ("fore",1): [(18,-19,3,0),(35,-23,4,0)],
+    ("hand",1): [(19,-42,13,0),(34,-69,9,0),(44,-65,9,0)],
+    ("upper",-1): [(15,9,11,0),(34,22,12,0)],
+    ("fore",-1): [(12,12,-3,-16),(32,10,-3,-13)],
+    ("hand",-1): [(15,-10,0,7),(37,-8,0,6)],
 }
 
 
@@ -189,22 +219,17 @@ def pose_at(t,action):
     else:
         rest=guard(0)
         pose={}
-        for key,keys in (ATTACK if action=="attack" else DIE).items():
+        for key,keys in {"attack":ATTACK,"die":DIE,"kneel":KNEEL}[action].items():
             accents=[(0,*rest[key]),*keys]
             if action=="attack":
                 accents.append((FRAMES[action],*rest[key]))
             pose[key]=curve(t,accents)
     for side in (-1,1):
-        if action=="idle":
-            f=(t+(28 if side>0 else 0))%120
-            turn,=curve(f,[(0,0),(18,0),(21,27),(28,20),(33,-5),(39,0),
-                           (76,0),(79,12),(85,0),(120,0)])
-            pose["ear",side]=(turn,side*turn*.35,-side*turn*.8)
-        elif action=="walk":
+        if action=="walk":
             pose["ear",side]=(7+4*sin(t*pi/6),side*3,0)
         elif action=="die":
             pose["ear",side]=curve(t,[(0,0,0,0),(7,37,side*7,0),(21,10,0,0),(35,33,side*16,0)])
-        else:
+        elif action=="attack":
             pose["ear",side]=curve(t,[(0,0,0,0),(9,23,side*6,0),(24,36,side*8,0),(45,0,0,0)])
     return pose
 
@@ -229,13 +254,21 @@ def sample(j,t,action,pose=None,footwork=foot):
         weight=0
     for chain in [FORE,HIND]:
         for side in [-1,1]:
-            goal=footwork(t,side,chain==FORE,action)
-            rotations,offset=solve(j,root,base,chain,side,goal)
-            offsets[chain[0],side]=offset*(1-weight)
+            goal=footwork(0,side,chain==FORE,"idle") if action=="kneel" else footwork(t,side,chain==FORE,action)
+            blend=weight
             folded=[-15,73,-119,23,-17] if chain==FORE else [31,-52,74,-38,8]
+            if action=="kneel" and chain==FORE:
+                # Lift one toe at a time and tuck the cannon bones under
+                # the chest. The hind hooves stay planted through the bow.
+                blend,lift=curve(t-5*side,[(10,0,0),(14,.33,.043),(20,.89,0),(26,1,0)])
+                goal=(goal[0],lift,0)
+                folded=[17,27,-111,-46,-5]
+            rotations,offset=solve(j,root,base,chain,side,goal)
+            offsets[chain[0],side]=offset*(1-blend)
             for i,(key,q) in enumerate(zip(chain,rotations)):
-                if weight:
-                    q=q.slerp(rotation((folded[i]+side*4,0,0)),weight)
+                if blend:
+                    splay=side*4 if action=="die" else 0
+                    q=q.slerp(rotation((folded[i]+splay,0,0)),blend)
                 angles[key,side]=q
     return angles,offsets
 

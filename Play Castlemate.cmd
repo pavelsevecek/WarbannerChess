@@ -10,6 +10,7 @@ if not exist "%engine%" (
 )
 set "needs_import="
 if not exist "%~dp0.godot\imported\field.png-*.ctex" set "needs_import=1"
+if not exist "%~dp0.godot\imported\castlemate.svg-*.ctex" set "needs_import=1"
 for %%S in ("%~dp0assets\*.glb") do if not exist "%~dp0.godot\imported\%%~nxS-*.scn" set "needs_import=1"
 for %%S in ("%~dp0assets\*.ogg") do if not exist "%~dp0.godot\imported\%%~nxS-*.oggvorbisstr" set "needs_import=1"
 if defined needs_import (

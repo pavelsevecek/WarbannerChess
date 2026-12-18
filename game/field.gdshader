@@ -11,6 +11,7 @@ uniform bool tundra = false;
 uniform bool coast = false;
 uniform bool castle = false;
 uniform bool volcanic = false;
+uniform bool garden = false;
 uniform int cells[64];
 uniform int hover = -1;
 uniform float hint_glow[64];
@@ -20,11 +21,14 @@ varying vec2 field_pos;
 void vertex() {
 	vec3 pos = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
 	field_pos = vec2(pos.x,-pos.z) + vec2(4.);
-	if (coast || castle) {
+	if (coast || castle || garden) {
 		// Level the original hillside for paving. At the coast, drop the
 		// outer edge below the waterline to expose the sea and offshore ruins.
 		float bank = coast ? smoothstep(-.27,.3,coastline(pos.xz)) : 0.;
 		VERTEX.y = -.77*bank;
+		// Keep the terrace below the roofline in the distance, with enough
+		// paving to fill the near corners when the front gallery is hidden.
+		if (garden) VERTEX.xz = clamp(VERTEX.xz,vec2(-18.),vec2(18.));
 		vec2 shore = sign(pos.xz)*max(abs(pos.xz)-vec2(4.85),vec2(0.));
 		NORMAL = normalize(vec3(shore.x,0.,shore.y)*bank*6.+vec3(0.,1.,0.));
 		TANGENT = vec3(1.,0.,0.);
@@ -45,11 +49,11 @@ void fragment() {
 	vec3 micro = texture(grain,xy*vec2(.93,-.93)).rgb;
 	vec3 base = texture(soil,uv).rgb;
 	vec3 large = texture(relief,uv).rgb;
-	if (coast || castle) {
+	if (coast || castle || garden) {
 		vec2 slope;
 		ALBEDO = paving(xy,micro,slope);
 		NORMAL_MAP = vec3(.5+slope,1.);
-		ROUGHNESS = (coast ? .51 : .69)+.17*micro.b;
+		ROUGHNESS = (garden ? .28 : (coast ? .51 : .69))+.17*micro.b;
 		SPECULAR = .32;
 	} else if (desert || tundra || volcanic) {
 		// Use the same worn square edges, cart tracks and footprints. The
@@ -133,8 +137,8 @@ void fragment() {
 			float border = 1.-smoothstep(thick-aa,thick+aa,abs(edge-.462));
 			float corners = smoothstep(.25,.35,min(p.x,p.y));
 			float solid = (code==1 || code==6 ? .42 : .76) + (hot ? .24 : 0.);
-			if (desert || tundra || coast || castle) {
-				// Outline the light against snow and sunlit sand.
+			if (desert || tundra || coast || castle || garden) {
+				// Outline highlights against pale terrain and sunlit stone.
 				float ink = 1.-smoothstep(thick+.005,thick+.016+aa,abs(edge-.462));
 				ALBEDO *= 1.-.78*ink;
 			}

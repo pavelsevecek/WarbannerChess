@@ -1,12 +1,12 @@
-; Crownfall • local chess
+; Castlemate • local chess
 config_version=5
 
 [application]
 
-config/name="Crownfall"
+config/name="Castlemate"
 run/main_scene="res://game/table.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
-config/icon="res://assets/crownfall.svg"
+config/icon="res://assets/castlemate.svg"
 boot_splash/bg_color=Color(0.0196, 0.043, 0.055, 1)
 boot_splash/show_image=false
 

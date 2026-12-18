@@ -41,10 +41,14 @@ def flow(action,t,row,col):
     side=col-1
     lag=t-4.3*down-.63*side
     swing=bow=lift=0.
-    if action=='idle':
-        w=2*pi*lag/120
+    if action in ('idle','kneel'):
+        w=2*pi*(lag-t if action=='kneel' else lag)/120
         swing=.006*sin(2*w-.8*row)+.003*cos(3*w+side)
         bow=.004+.003*sin(3*w+side)
+        if action=='kneel':
+            # The tips lag behind the step, then settle against the armor.
+            swing,bow,lift=curve(min(t,lag),[(0,swing,bow,0),(12,-.009,.012,.005),
+              (27,.004,.002,.018),(33,-.006,.019,.005),(41,0,0,0)])
     elif action=='walk':
         w=2*pi*lag/30
         swing=.016*sin(w+.32*side)-.005*cos(2*w)

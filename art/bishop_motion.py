@@ -1,11 +1,11 @@
 """Bake the warrior bishop in square units, +Y forward, at 30 frames per second."""
 from math import cos, degrees, pi, sin, sqrt
 from mathutils import Matrix, Vector as V
-from soldier_motion import rotation, curve, plant_legs
+from soldier_motion import KNEEL, rotation, curve, plant_legs
 from king_face import blink
 
 
-FRAMES={"idle":120, "walk":30, "attack":42, "die":44}
+FRAMES={"idle":120, "walk":30, "attack":42, "die":44, "kneel":48}
 IMPACT=18
 REST=V((.01,.226,.664))
 READY=V((.42,.01,.907))
@@ -14,6 +14,7 @@ EYELIDS={
     "idle":[(14,0),(16,-31),(20,0),(65,0),(67,-31),(71,0)],
     "attack":[(10,0),(17,-5),(22,-6),(28,0)],
     "die":[(0,0),(3,-32),(10,-17),(16,-32)],
+    "kneel":[(0,0),(14,-4),(27,-7),(36,-32),(48,-32)],
 }
 
 
@@ -96,6 +97,12 @@ SWEEP=[
 def staff(t,action):
     if action=='attack':
         values=curve(t,SWEEP)
+    elif action=='kneel':
+        # Plant the iron shoe, then pivot about it as the bishop bows.
+        axis=V(curve(t,[(0,*READY),(12,.18,-.108,.978),
+                        (33,.413,-.012,.911),(43,.39,-.02,.92)])).normalized()
+        shoe=V(curve(t,[(0,*(REST-.645*READY.normalized())),(12,-.12,.332,.008)]))
+        return shoe+.645*axis,V((0,0,1)).rotation_difference(axis)
     elif action=='die':
         # Fingers release on the recoil. The steel shoe taps down first,
         # followed by the heavier head and a small, damped rebound.
@@ -124,9 +131,14 @@ def staff(t,action):
     return V(values[:3]),V((0,0,1)).rotation_difference(axis)
 
 
-def grip(j,s,shoulder,torso,center,shaft,angles,offsets,attack):
+def grip(j,s,shoulder,torso,center,shaft,angles,offsets,action,t):
     axis=shaft@V((0,0,1))
-    goal=center+axis*(s*.113)
+    attack=t if action=="attack" else 0
+    slide=0
+    if action=="kneel":
+        # The palms slip down the leather grip as the right knee touches down.
+        slide,=curve(t,[(15,0),(33,.102 if s>0 else .047)])
+    goal=center+axis*(s*.113-slide)
     # Each gauntlet can roll around the haft. Keep the thumb along the
     # wood and let the wrist lead back towards its own elbow.
     a,b=(j[key,s].origin for key in ("fore","hand"))
@@ -167,8 +179,9 @@ def frame(j,action,t,released):
         pose=walk(t)
     else:
         pose=guard(0)
+        accents={"attack":ATTACK,"die":DIE,"kneel":KNEEL}[action]
         for key,initial in pose.items():
-            keys=[(0,*initial),*(ATTACK if action=="attack" else DIE)[key]]
+            keys=[(0,*initial),*accents[key]]
             if action=="attack":
                 keys.append((FRAMES[action],*initial))
             pose[key]=curve(t,keys)
@@ -185,7 +198,7 @@ def frame(j,action,t,released):
         angles["lid",s]=rotation(blink(s,eyelid))
         if action!="die" or t<=7:
             shoulder=chest+torso@j["upper",s].origin
-            grip(j,s,shoulder,torso,center,shaft,angles,offsets,t if action=="attack" else 0)
+            grip(j,s,shoulder,torso,center,shaft,angles,offsets,action,t)
             if action=="die" and t==7:
                 released.update(angles)
         else:

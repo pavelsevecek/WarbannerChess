@@ -90,7 +90,7 @@ def cuirass(p,robe=False):
               (z+.016,.088-.009*i,.074-.007*i)],n=32)
 
 
-def belt(p,robe=False):
+def archer_belt(p,robe=False):
     belt=shell(p,PLUME,[(.534,.127,.103),(.56,.126,.1),(.608,.116,.095)])
     for i in (0,2):
         edge(p,belt[i],.0028,TRIM)
@@ -104,6 +104,12 @@ def belt(p,robe=False):
         def at(u,t,d):
             return V((s*(.155-.027*t-.014*u*u+d),-s*u*.054,.382+.153*t))
         lames(p,at,4,8,4)
+
+
+def belt(p,robe=False):
+    archer_belt(p,robe)
+    if robe:
+        return
     def scabbard(t):
         return V((-.146-.034*t,.085-.334*t,.551-.122*t+.028*t*t))
     tube(p,VOID,[scabbard(i/10) for i in range(11)],.014,10)

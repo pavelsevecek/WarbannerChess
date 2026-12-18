@@ -49,7 +49,7 @@ func open_table() -> void:
 func test_migration() -> void:
 	if OS.has_feature("windows"):
 		var roaming := OS.get_environment("APPDATA").replace("\\","/")
-		verify(SaveFile.directory()==roaming.path_join("Crownfall"),"Windows save directory")
+		verify(SaveFile.directory()==roaming.path_join("Castlemate"),"Windows save directory")
 	var legacy := "user://legacy-test-%d" % OS.get_process_id()
 	var folder := ProjectSettings.globalize_path("user://profile-test-%d" % OS.get_process_id())
 	DirAccess.make_dir_recursive_absolute(legacy)
@@ -107,6 +107,7 @@ func test_settings() -> void:
 		"first launch defaults")
 	verify(table.music_volume==45 and table.effects_volume==80,"default levels without a settings file")
 	verify(not table.stage.night and not table.hud.hits.has("night"),"first launch starts in day")
+	verify(table.show_coordinates,"board coordinates start visible")
 	verify(table.stage.environment=="forest","first launch defaults to the forest")
 	var visuals: Rect2 = table.hud.hits.visuals
 	var credits: Rect2 = table.hud.hits.credits
@@ -144,7 +145,9 @@ func test_settings() -> void:
 	verify(table.stage.pieces[56].has_meta("shot") and table.stage.pieces[0]==tower,
 		"Black gets a catapult while White keeps its tower")
 	click_at(table.hud.hits.environment_desert.get_center())
+	click_at(table.hud.hits.coordinates.get_center())
 	await open_table()
+	verify(not table.show_coordinates,"restore hidden coordinates before the first move")
 	verify(table.stage.environment=="desert","restore desert before the first move")
 	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="eastern","restore mixed armies before the first move")
 	verify(table.stage.night and table.stage.torches.visible,"restore night before the first move")
@@ -183,6 +186,8 @@ func test_settings() -> void:
 	verify(table.hud.hits.day==day and table.hud.hits.white_eastern==white and table.hud.hits.black_eastern==black
 		and not table.hud.hits.has("resume"),"same Visuals window blocks saved-game actions")
 	click_at(table.hud.hits.environment_tundra.get_center())
+	click_at(table.hud.hits.coordinates.get_center())
+	verify(table.show_coordinates,"restore coordinates from the saved-game screen")
 	verify(table.stage.environment=="tundra" and table.stage.night,"switch to snowy tundra on the saved-game screen")
 	table._action("cancel")
 	verify(not table.hud.visuals_open and table.hud.modal=="resume" and not table.started,
@@ -202,12 +207,13 @@ func test_settings() -> void:
 	verify(not table.stage.night and table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="knights",
 		"both appearance choices survive cancel and reopening")
 	verify(table.stage.environment=="tundra","environment survives changing lighting and cancelling setup")
+	verify(table.show_coordinates,"coordinates stay visible after cancelling setup and reopening")
 	verify(table.menu_computer and table.menu_time=="5+3" and table.menu_show_opening and table.sound,
 		"cancel restores setup but keeps the sound change")
 	verify(table.music_volume==62 and table.effects_volume==47,"volume survives cancel and reopening")
 	DirAccess.remove_absolute(save_path)
 
-	for landscape in ["coast","castle","volcanic"]:
+	for landscape in ["coast","castle","volcanic","garden"]:
 		await open_visuals()
 		click_at(table.hud.hits["environment_"+landscape].get_center())
 		await open_table()
@@ -239,13 +245,13 @@ func test_settings() -> void:
 	click_at(table.hud.hits.white_vikings.get_center())
 	await open_table()
 	verify(table.stage.piece_set(1)=="vikings" and table.stage.piece_set(-1)=="eastern"
-		and table.stage.pieces[0].scene_file_path=="res://assets/vikings_rook.glb","restore White's longship")
+		and table.stage.pieces[0].scene_file_path=="res://assets/vikings_rook.glb","restore White's wolf-headed ram")
 	await open_visuals()
 	click_at(table.hud.hits.white_japanese.get_center())
 	click_at(table.hud.hits.black_vikings.get_center())
 	await open_table()
 	verify(table.stage.piece_set(1)=="japanese" and table.stage.piece_set(-1)=="vikings"
-		and table.stage.pieces[56].scene_file_path=="res://assets/vikings_rook.glb","restore Black's longship")
+		and table.stage.pieces[56].scene_file_path=="res://assets/vikings_rook.glb","restore Black's wolf-headed ram")
 	await open_visuals()
 	click_at(table.hud.hits.white_romans.get_center())
 	await open_table()
@@ -272,13 +278,13 @@ func test_settings() -> void:
 	click_at(table.hud.hits.white_celts.get_center())
 	await open_table()
 	verify(table.stage.piece_set(1)=="celts" and table.stage.piece_set(-1)=="egyptians"
-		and table.stage.pieces[2].has_meta("oak_staff"),"restore White's druid against the Egyptians")
+		and table.stage.pieces[2].has_meta("archer"),"restore White's Celtic archer against the Egyptians")
 	await open_visuals()
 	click_at(table.hud.hits.white_romans.get_center())
 	click_at(table.hud.hits.black_celts.get_center())
 	await open_table()
 	verify(table.stage.piece_set(1)=="romans" and table.stage.piece_set(-1)=="celts"
-		and table.stage.pieces[58].has_meta("oak_staff"),"restore Black's druid against the Romans")
+		and table.stage.pieces[58].has_meta("archer"),"restore Black's Celtic archer against the Romans")
 
 	SaveFile.write(settings_path,{"computer":"false","color":0,"difficulty":1.5,"night":"yes","environment":"obsolete",
 		"white_piece_set":"obsolete","black_piece_set":"eastern","show_opening":"false",

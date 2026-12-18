@@ -18,7 +18,7 @@ def clear(p):
 def tint(j,king=False):
     # Match the warmth of the other guards. Keep the whites of the eyes clear.
     for k in ["head",("lid",1),("lid",-1)]+[(limb,s) for s in (-1,1)
-            for limb in ("upper","fore","hand","shin","foot")]:
+            for limb in ("upper","fore","hand","thigh","shin","foot")]:
         p=j[k]
         for i,(u,v) in enumerate(p.uvs):
             tile=int(4*u)+4*int(4*v)

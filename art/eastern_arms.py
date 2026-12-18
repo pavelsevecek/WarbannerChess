@@ -2,7 +2,7 @@
 from math import cos, sin, pi, radians, degrees
 from forge import V, TAU, WOOD, GOLD, TRIM, PLUME, HIDE, IRON, SILVER, PLATE
 from soldier import tube, stud
-from soldier_motion import curve, rotation
+from soldier_motion import bend_joint, curve, rotation
 import bishop_arms
 
 
@@ -92,11 +92,32 @@ def spear(p):
                      [(.008,0),(.016,.005),(.025,0),(.028,-.009)]],.002)
 
 
-def thrust(pose,t,action):
+def brace(j,pose,t):
+    # Plant the spear before lowering the body. The elbow folds out while
+    # the hand stays on the grip, keeping the metal shoe on the ground.
+    hips=rotation(pose["hips"])
+    torso=hips@rotation(pose["chest"])
+    chest=j["hips"].pivot+pose["shift"]+hips@j["chest"].origin
+    shoulder=chest+torso@j["upper",1].origin
+    a,b=j["fore",1].origin,j["hand",1].origin
+    span=V((.219,.15,.517))-shoulder
+    elbow=bend_joint(a,b,span,V((.6,-.5,-1)))
+    upper=a.rotation_difference(elbow)
+    fore=b.rotation_difference(span-elbow)
+    weight,=curve(t,[(0,0),(10,1)])
+    for key,q in [("upper",torso.inverted()@upper),("fore",upper.inverted()@fore)]:
+        joint=rotation(pose[key,1]).slerp(q,weight)
+        pose[key,1]=tuple(map(degrees,joint.to_euler()))
+
+
+def thrust(j,pose,t,action):
     """Keep the spear upright while walking. Lower it outside the elbow,
     extend the leading arm into the target at frame 17, then recover."""
     phase=TAU*t/(30 if action=="walk" else 90)
     pitch,lean=-4+2*sin(phase),3
+    if action=="kneel":
+        brace(j,pose,t)
+        pitch,lean=curve(t,[(0,-4,3),(10,0,0)])
     if action=="walk":
         pose["upper",1]=(5+7*cos(phase),-8,0)
         pose["fore",1]=(3-3*sin(phase),2,4)

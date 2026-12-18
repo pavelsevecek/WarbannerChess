@@ -20,7 +20,7 @@ const GRADE_COLORS = [Color("83dba5"),Color("ffbb60"),RED]
 const GRADE_MARKS = ["✓","?","??"]
 const GLYPHS = ["","♟","♞","♝","♜","♛","♚"]
 const WIDTH := 334.
-const ARMY_LABELS := {"knights":"Medieval Knights","eastern":"Middle Eastern","japanese":"Japanese",
+const ARMY_LABELS := {"knights":"English","eastern":"Middle Eastern","japanese":"Japanese",
 	"vikings":"Vikings","romans":"Romans","egyptians":"Egyptians","celts":"Celts"}
 const ARMY_GAP := 10.
 const PREVIEWS := {
@@ -30,6 +30,7 @@ const PREVIEWS := {
 	"coast":preload("res://assets/coast_preview.png"),
 	"castle":preload("res://assets/castle_preview.png"),
 	"volcanic":preload("res://assets/volcanic_preview.png"),
+	"garden":preload("res://assets/garden_preview.png"),
 }
 const FOOTER_HEIGHT := 64.
 const HISTORY_ROW_HEIGHT := 26
@@ -67,7 +68,7 @@ var modal := "":
 var board_blocked: bool:
 	get: return modal!="" or visuals_open
 var _show_evaluation_toggle: bool:
-	get: return table.campaign_index<0 and table.computer_side!=0 and game.result.is_empty()
+	get: return not table.in_campaign and table.computer_side!=0 and game.result.is_empty()
 var _progress_time := 0.
 var panel_open := false
 var _panel_progress := 0.
@@ -671,15 +672,18 @@ func _army_choices(at: Vector2, team: int) -> void:
 
 
 func _environment_choices(cx: float, y: float) -> void:
-	const COLUMNS := 3
-	const STEP := Vector2(330,164)
-	var origin := Vector2(cx-(STEP.x*COLUMNS-16)*.5,y)
+	const COLUMNS := 4
+	const CARD := Vector2(270,136)
+	const GAP := 12
 	var i := 0
 	for landscape: String in Stage.ENVIRONMENTS:
-		var rect := Rect2(origin+STEP*Vector2(i%COLUMNS,i/COLUMNS),Vector2(314,152))
+		var col := i%COLUMNS
+		var count := mini(COLUMNS,Stage.ENVIRONMENTS.size()-i+col)
+		var x := cx+(col-(count-1)*.5)*(CARD.x+GAP)-CARD.x*.5
+		var rect := Rect2(Vector2(x,y+(i/COLUMNS)*(CARD.y+GAP)),CARD)
 		var chosen := stage.environment==landscape
 		_choice(rect,"environment_"+landscape,chosen)
-		var preview := Rect2(rect.position+Vector2(5,5),Vector2(304,112))
+		var preview := Rect2(rect.position+Vector2(5,5),Vector2(260,96))
 		draw_texture_rect(PREVIEWS[landscape],preview,false)
 		var at := Vector2(rect.get_center().x,rect.end.y-11)
 		_text(Stage.ENVIRONMENTS[landscape],at,18,GOLD if chosen else PALE,sans,true)
@@ -789,13 +793,14 @@ func _sidebar(x: float) -> void:
 	draw_rect(Rect2(x,0,2,bottom),Color("aa8954"))
 	draw_rect(Rect2(x+6,0,1,bottom),Color("514934"))
 	_crown(Vector2(cx,36))
-	_text("CROWNFALL",Vector2(cx,87),32,PALE,title,true)
+	_text("CASTLEMATE",Vector2(cx,87),32,PALE,title,true)
 	if modal in ["new","resume"]:
 		if not table.busy:
 			_footer_link(x+20,78,"visuals","Visuals")
 			_footer_link(x+98,78,"credits","Credits")
-	elif table.campaign_index>=0:
-		_footer_link(x+30,107,"main_menu","Main menu",false,not table.busy)
+	elif table.in_campaign:
+		if not table.in_archive:
+			_footer_link(x+30,107,"main_menu","Main menu",false,not table.busy)
 	else:
 		_footer_link(x+59,78,"visuals","Visuals",false,not table.busy)
 	if not volume_open:
@@ -804,8 +809,11 @@ func _sidebar(x: float) -> void:
 		_setup(x,cx)
 		return
 	var mode := "LOCAL  •  TWO PLAYERS"
-	if table.campaign_index>=0:
-		mode = "GAME %d / %d  •  ≈ %d ELO" % [table.campaign_index+1,Campaign.TOTAL,table.campaign_level.elo]
+	if table.in_campaign:
+		var prefix := "CHALLENGE" if table.campaign.challenge>=0 else "GAME"
+		if table.in_archive:
+			prefix = "REVIEW"
+		mode = "%s %d  •  ≈ %d ELO" % [prefix,table.campaign_index+1,table.campaign_level.elo]
 	elif table.computer_side!=0:
 		mode = "STOCKFISH  •  "+Stockfish.LEVELS[table.difficulty].name.to_upper()
 	_text(mode,Vector2(cx,115),13,GOLD,caption,true)
@@ -827,10 +835,15 @@ func _sidebar(x: float) -> void:
 			_button(Rect2(x+28,actions_end-100,278,48),"resume","Continue game",true)
 		_button(Rect2(x+28,actions_end-40,278,40),"new","New game")
 		return
-	_button(Rect2(x+28,actions_end-150,134,47),"undo","↶  Undo",false,table.can_undo())
-	_button(Rect2(x+172,actions_end-150,134,47),"flip","⇄  Flip board")
-	var action := "campaign" if table.campaign_index>=0 else "new"
-	var label := "Campaign" if table.campaign_index>=0 else "New game"
+	if table.in_campaign:
+		_button(Rect2(x+28,actions_end-150,278,47),"flip","⇄  Flip board")
+	else:
+		_button(Rect2(x+28,actions_end-150,134,47),"undo","↶  Undo",false,table.can_undo())
+		_button(Rect2(x+172,actions_end-150,134,47),"flip","⇄  Flip board")
+	var action := "campaign" if table.in_campaign else "new"
+	var label := "Campaign" if table.in_campaign else "New game"
+	if table.in_archive:
+		label = "Back to campaign"
 	if game.result.is_empty():
 		_button(Rect2(x+28,actions_end-91,134,50),"resign","Resign",false,table.live_turn())
 		_button(Rect2(x+172,actions_end-91,134,50),action,label,true)
@@ -867,8 +880,196 @@ func _army_row_width() -> float:
 	return row_width
 
 
+func _campaign_dialog() -> void:
+	var setup := modal=="campaign_setup"
+	var run: Campaign = table.campaign
+	var finished: bool = table.in_campaign and not game.result.is_empty()
+	var won: bool = finished and game.winner==-table.computer_side
+	var heading := "Campaign"
+	if setup:
+		heading = "New campaign"
+	elif run.wins==Campaign.TOTAL:
+		heading = "Campaign complete"
+	elif finished:
+		var outcome := "Victory" if won else ("Draw" if game.winner==0 else "Defeat")
+		heading = "%s   ·   Game %d" % [outcome,table.campaign_index+1]
+	elif run.challenge>=0:
+		heading = "Challenge   ·   Game %d" % (run.current+1)
+	const COLUMN_WIDTH := 188
+	var columns := Campaign.CHAPTERS.size()
+	var rect := _menu_dialog(heading,Vector2(68+columns*COLUMN_WIDTH,794))
+	var cx := rect.get_center().x
+	var top := rect.position.y
+	var subtitle := "%d games   •   %d against each army   •   Stockfish from ≈ %d to %d Elo" % [
+		Campaign.TOTAL,Campaign.PER_CHAPTER,Stockfish.CAMPAIGN_MIN_ELO,Stockfish.CAMPAIGN_MAX_ELO]
+	if not setup:
+		subtitle = "%d / %d completed      •      %s      •      %s" % [run.wins,Campaign.TOTAL,ARMY_LABELS[run.army],run.preset]
+	_text(subtitle,Vector2(cx,top+174),20,PALE,sans,true)
+
+	var hovered := -1
+	for i in columns:
+		var chapter: Dictionary = Campaign.CHAPTERS[i]
+		var at := Vector2(cx+(i-(columns-1)*.5)*COLUMN_WIDTH,top+201)
+		var image := Rect2(at-Vector2(88,0),Vector2(176,65))
+		var start := i*Campaign.PER_CHAPTER
+		var active: bool = not setup and run.current>=start and run.current<start+Campaign.PER_CHAPTER
+		var locked: bool = not setup and not active and run.wins<start
+		draw_texture_rect(PREVIEWS[chapter.environment],image,false,Color(1,1,1,.44 if locked else 1.))
+		draw_rect(image,GOLD if active else EDGE,false,2. if active else 1.)
+		_text(ARMY_LABELS[chapter.army],at+Vector2(0,101),21,GOLD if active else (MUTED if locked else PALE),serif,true)
+		_text(Stage.ENVIRONMENTS[chapter.environment],at+Vector2(0,124),16,MUTED,sans,true)
+		var rating := "≈ %d Elo" % Campaign.step(start).elo
+		var box := Rect2(at+Vector2(-88,140),Vector2(176,36))
+		if (start>0 if setup else run.can_challenge(start)):
+			_button(box,"challenge_"+str(start),"")
+			_text("Challenge  ·  "+rating,box.get_center()+Vector2(0,5),15,GOLD,sans,true)
+		else:
+			var label := "Start  ·  "+rating if setup else ("Current" if active else "")
+			if not setup and start+Campaign.PER_CHAPTER<=run.wins:
+				label = "Completed"
+			_text(label,box.get_center()+Vector2(0,5),16,GOLD if active or setup else MUTED,sans,true)
+		if not setup:
+			var hit := _campaign_chapter(at+Vector2(-88,194),start,run,won)
+			if hit>=0:
+				hovered = hit
+	top += 52
+	if setup:
+		_text("YOUR ARMY",Vector2(cx,top+369),13,GOLD,caption,true)
+		_army_choices(Vector2(cx-_army_row_width()*.5,top+385),0)
+		_text("TIME CONTROL",Vector2(cx,top+472),13,GOLD,caption,true)
+		_time_choices(Vector2(cx-441,top+488),table.campaign_time,6,Vector2(148,44))
+		_text("Start as White or challenge a later army to skip ahead. Your army and clock stay fixed.",
+			Vector2(cx,top+608),18,PALE,sans,true)
+		var note := "No undo. Hints and grades are available in postgame review. Lighting changes every two games."
+		if run:
+			note = "Starting over will replace your saved campaign."
+		_text(note,Vector2(cx,top+636),16,RED if run else MUTED,sans,true)
+	else:
+		_campaign_details(Vector2(cx,top+567),hovered,run.current)
+	_campaign_actions(Vector2(cx,top+665),setup,finished,won)
+
+
+func _campaign_chapter(at: Vector2, start: int, run: Campaign, won: bool) -> int:
+	# On victory the gold tile settles into the completed row as the next tile lights up.
+	var transition := smoothstep(.12,.86,_progress_time) if won else 1.
+	var hovered := -1
+	for i in Campaign.PER_CHAPTER:
+		var index := start+i
+		var box := Rect2(at+Vector2(i%5,i/5)*Vector2(36,40),Vector2(32,36))
+		var fill := Color("22453b") if index<run.wins else Color("202a2e")
+		var ink := GRADE_COLORS[0] if index<run.wins else Color("899295")
+		var highlight := 0.
+		if index==run.current:
+			highlight = transition
+		elif index==run.wins-1:
+			highlight = 1.-transition
+		var recorded := run.can_review(index)
+		if recorded:
+			hits["review_"+str(index)] = box
+			if box.has_point(mouse):
+				fill = Color("30604f")
+		draw_rect(box,fill.lerp(GOLD,highlight))
+		if box.has_point(mouse):
+			draw_rect(box,GOLD if recorded else PALE,false,1.)
+			hovered = index
+		ink = ink.lerp(INK,highlight)
+		_text(str(index+1),box.get_center()+Vector2(0,5),16,ink,sans,true)
+		if recorded:
+			draw_line(box.position+Vector2(7,31),box.position+Vector2(25,31),ink,2.)
+	return hovered
+
+
+func _campaign_details(at: Vector2, hovered: int, current: int) -> void:
+	for i in 3:
+		var point := at+Vector2(i*138-332,0)
+		var color: Color = [GRADE_COLORS[0],GOLD,Color("899295")][i]
+		draw_rect(Rect2(point-Vector2(7,12),Vector2(14,14)),color)
+		_text(["Completed","Current","Locked"][i],point+Vector2(16,0),16,PALE,sans)
+	_text("Click an underlined game to review",at+Vector2(65,0),16,PALE,sans)
+	if hovered<0 and current==Campaign.TOTAL:
+		_text("You defeated all seven armies.",at+Vector2(0,52),24,GOLD,serif,true)
+		return
+	var index := hovered if hovered>=0 else current
+	var step := Campaign.step(index)
+	var detail := "Game %d     •     You play %s     •     %s     •     %s     •     ≈ %d Elo" % [
+		index+1,Chess.side(step.side),ARMY_LABELS[step.army],"Night" if step.night else "Day",step.elo]
+	if index<table.campaign.wins:
+		detail += "     •     Click to review" if table.campaign.can_review(index) else "     •     No moves saved"
+	_text(detail,at+Vector2(0,52),21,GOLD if index==current else PALE,serif,true)
+
+
+func _campaign_actions(at: Vector2, setup: bool, finished: bool, won: bool) -> void:
+	if table.busy:
+		hits.clear()
+		_text("Preparing Stockfish…",at+Vector2(0,29),22,PALE,serif,true)
+		return
+	var left := Rect2(at+Vector2(-224,0),Vector2(214,48))
+	var right := Rect2(at+Vector2(10,0),Vector2(214,48))
+	var run: Campaign = table.campaign
+	if table.engine_missing:
+		_text("Stockfish unavailable",at+Vector2(0,-9),16,RED,sans,true)
+	elif table.save_failed:
+		_text("Could not save game",at+Vector2(0,-9),16,RED,sans,true)
+	if setup:
+		_button(left,"cancel","Back")
+		_button(right,"campaign_play","Replace campaign" if run else "Start campaign",true)
+		return
+	var playing: bool = table.in_campaign
+	var complete := run.wins==Campaign.TOTAL
+	if not complete and (finished or not playing):
+		left.position.x -= 117
+		right.position.x += 117
+		var label := "Continue game" if not run.match_data.is_empty() else "Play game %d" % (run.current+1)
+		if run.challenge>=0:
+			label = "Continue challenge"
+		elif finished and table.campaign_index>run.wins:
+			label = "Return to game %d" % (run.wins+1)
+		elif finished:
+			label = "Next game" if won else "Retry game"
+		_button(right,"campaign_play",label,true)
+		right.position.x -= 234
+	if playing:
+		_button(left,"main_menu","Main menu",complete)
+		_button(right,"cancel","Review game" if finished else "Return to game",not finished)
+	else:
+		_button(left,"cancel","Back")
+		_button(right,"new_campaign","New campaign",complete)
+
+
+func _challenge_dialog() -> void:
+	var index: int = table.challenge_target
+	var step := Campaign.step(index)
+	var setup: bool = table.challenge_from_setup
+	var army: String = table.campaign_army if setup else table.campaign.army
+	var preset: String = table.campaign_time if setup else table.campaign.preset
+	var first: int = 1 if setup else table.campaign.wins+1
+	var rect := _menu_dialog("Challenge   ·   Game %d" % (index+1),Vector2(792,582))
+	var center := Vector2(rect.get_center().x,rect.position.y)
+	var image := Rect2(center+Vector2(-210,157),Vector2(420,155))
+	draw_texture_rect(PREVIEWS[step.environment],image,false)
+	draw_rect(image,EDGE,false,1.)
+	var title_line := "%s   •   %s   •   %s   •   ≈ %d Elo" % [ARMY_LABELS[step.army],
+		Stage.ENVIRONMENTS[step.environment],"Night" if step.night else "Day",step.elo]
+	_text(title_line,center+Vector2(0,347),22,GOLD,serif,true)
+	var player := "You play %s   •   %s   •   %s" % [Chess.side(step.side),ARMY_LABELS[army],preset]
+	_text(player,center+Vector2(0,380),18,PALE,sans,true)
+	_text("Win to complete games %d–%d. A loss or draw returns you to game %d." % [first,index+1,first],
+		center+Vector2(0,427),18,PALE,sans,true)
+	var replace: bool = setup and table.campaign!=null
+	if table.busy:
+		_text("Preparing Stockfish…",center+Vector2(0,531),22,PALE,serif,true)
+		return
+	if table.engine_missing:
+		_text("Stockfish unavailable",center+Vector2(0,465),17,RED,sans,true)
+	elif replace:
+		_text("This will replace your saved campaign.",center+Vector2(0,465),17,RED,sans,true)
+	_button(Rect2(center+Vector2(-240,500),Vector2(230,48)),"cancel","Back")
+	_button(Rect2(center+Vector2(10,500),Vector2(230,48)),"campaign_play",
+		"Replace campaign" if replace else "Start challenge",true)
+
+
 func _visuals_dialog() -> void:
-	var rect := _menu_dialog("Visuals",Vector2(40+110+_army_row_width()+40,832))
+	var rect := _menu_dialog("Visuals",Vector2(40+110+_army_row_width()+40,800))
 	var x := rect.position.x+40
 	var top := rect.position.y
 	var cx := rect.get_center().x
@@ -881,8 +1082,12 @@ func _visuals_dialog() -> void:
 		_army_choices(Vector2(x+110,y),team)
 	_text("ENVIRONMENT",Vector2(cx,top+313),13,GOLD,caption,true)
 	_environment_choices(cx,top+329)
-	_text("LIGHTING",Vector2(cx,top+676),13,GOLD,caption,true)
-	_lighting_buttons(cx-240,top+692)
+	var lighting_center := cx-180
+	var board_center := cx+280
+	_text("LIGHTING",Vector2(lighting_center,top+644),13,GOLD,caption,true)
+	_lighting_buttons(lighting_center-240,top+660)
+	_text("BOARD",Vector2(board_center,top+644),13,GOLD,caption,true)
+	_toggle(board_center-WIDTH*.5,top+665,"coordinates","Show coordinates",table.show_coordinates)
 	_button(Rect2(cx-101,rect.end.y-76,202,48),"cancel","Back",true)
 
 
@@ -895,7 +1100,7 @@ func _credits_dialog() -> void:
 		if key in ["credits","stockfish"]:
 			if key=="stockfish":
 				y += 36
-			_text("CROWNFALL" if key=="credits" else "THIRD PARTY",Vector2(x,y),13,GOLD,caption)
+			_text("CASTLEMATE" if key=="credits" else "THIRD PARTY",Vector2(x,y),13,GOLD,caption)
 			y += 15
 		var selected: bool = key==credits.page
 		_choice(Rect2(x,y,202,44),key,selected)
@@ -914,7 +1119,13 @@ func _dialog() -> void:
 	hits.clear()
 	draw_rect(Rect2(Vector2.ZERO,size),Color("03080aaf"))
 	var c := size*.5
-	var h := 556 if modal=="help" else 270
+	var h := 270
+	if modal=="help":
+		h = 490
+		if table.allows_analysis():
+			h += 33
+		if not table.in_campaign:
+			h += 33
 	var rect := Rect2(c-Vector2(254,h*.5),Vector2(508,h))
 	draw_rect(rect,BG)
 	draw_rect(rect,GOLD,false,1.5)
@@ -928,10 +1139,11 @@ func _dialog() -> void:
 		["Look around","Right drag"],
 		["Zoom at pointer","Scroll wheel"],["Pan while zoomed","Middle drag"],
 		["Flip board / reset view","F  /  R"],["Review moves","Click a move or use ← →"],
-		["Undo a move","Ctrl + Z"],["Cancel, clear or exit review","Esc"],
-		["Debug mode (FPS counter)","F2"]]
-		if table.campaign_index<0:
+		["Cancel, clear or exit review","Esc"],["Debug mode (FPS counter)","F2"]]
+		if table.allows_analysis():
 			keys.insert(7,["Show or hide hint","H"])
+		if not table.in_campaign:
+			keys.insert(8,["Undo a move","Ctrl + Z"])
 		for i in keys.size():
 			_text(keys[i][0],Vector2(c.x-203,y+53+i*33),17,MUTED,sans)
 			_text(keys[i][1],Vector2(c.x+32,y+53+i*33),17,PALE,sans)
@@ -942,7 +1154,7 @@ func _dialog() -> void:
 		_button(Rect2(c.x+8,c.y+37,199,49),"confirm_resign","Resign",true)
 	elif modal=="engine_error":
 		_text(table.engine.error,c+Vector2(0,-17),18,MUTED,sans,true)
-		if table.campaign_index>=0:
+		if table.in_campaign:
 			_button(Rect2(c.x-207,c.y+37,199,49),"main_menu","Main menu")
 		else:
 			_button(Rect2(c.x-207,c.y+37,199,49),"continue_local","Play locally")
@@ -957,7 +1169,7 @@ func _dialog() -> void:
 
 
 func _field() -> void:
-	if not banner.visible and stage.zoom<1.45 and stage.elevation>37:
+	if table.show_coordinates and not banner.visible and stage.zoom<1.45 and stage.elevation>37:
 		var s := 1 if cos(stage.yaw)>=0 else -1
 		for i in 8:
 			var file := stage.project(Vector3(i-3.5,0,4.19*s))
@@ -1012,6 +1224,9 @@ func _draw() -> void:
 			_text("Could not save game",Vector2(board_width*.5,size.y-32),18,RED,sans,true,5)
 		else:
 			_move_grade(board_width)
+	elif modal=="challenge":
+		_challenge_dialog()
+		return
 	elif modal in ["campaign_setup","campaign"]:
 		_campaign_dialog()
 		return

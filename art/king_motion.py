@@ -1,11 +1,11 @@
-"""Poised guard, deliberate step, command of the scepter, and fall."""
+"""Poised guard, deliberate step, command of the scepter, fall and surrender."""
 from math import sin,cos,pi,sqrt,degrees
 from mathutils import Vector as V
-from soldier_motion import rotation,plant_legs,curve,DIE
+from soldier_motion import rotation,plant_legs,curve,DIE,KNEEL
 from king_face import blink
 from king_robes import bind
 
-FRAMES={'idle':120,'walk':30,'attack':48,'die':50}
+FRAMES={'idle':120,'walk':30,'attack':48,'die':50,'kneel':48}
 HOLD=V((0,.041,.002))
 ZERO=(0,0,0)
 COMMAND={
@@ -40,10 +40,12 @@ def body(j,action,t):
               'hips':(0,-2*sway,-5*cos(w)),
               'chest':(-3+.96*step,2.7*sway,9*cos(w)-2),
               'head':(2-.71*step,-1.36*sway,2-3.7*cos(w))}
-    elif action in ('attack','die'):
-        stride=t*.83
+    elif action in ('attack','die','kneel'):
+        if action!='kneel':
+            stride=t*.83
+        accents={'attack':COMMAND,'die':DIE,'kneel':KNEEL}[action]
         for key,init in pose.items():
-            keys=[(0,*init),*(COMMAND if action=='attack' else DIE)[key]]
+            keys=[(0,*init),*accents[key]]
             if action=='attack':
                 keys.append((FRAMES[action],*init))
             pose[key]=curve(t if action=='attack' else stride,keys)
@@ -80,6 +82,16 @@ def wrist(action,t,s):
                   (23,-.202,.014,.502,-71,-4,-2),(29,-.19,.024,.517,-71,-8,-7),
                   (38,-.156,.12,.562,-41,-10,-39)]
         rest=curve(t,[(0,*rest),*keys,(48,*rest)])
+    elif action=='kneel':
+        # Lower the scepter alongside the grounded knee, bracing the free
+        # hand on the folds of the gown over the other knee.
+        if s>0:
+            keys=[(13,.181,.173,.619,-18,7,-10),(31,.208,.097,.529,-58,0,-15),
+                  (42,.207,.084,.524,-72,0,-16)]
+        else:
+            keys=[(13,-.187,.14,.581,-26,-5,-27),(28,-.127,.174,.66,-6,-5,-19),
+                  (40,-.129,.149,.683,1,-5,-16)]
+        rest=curve(t,[(0,*rest),*keys])
     elif action=='die':
         rest=curve(t,[(0,*rest),(7,s*.191,.212,.735,4,s*15,-s*7),
                     (13,s*.278,.149,.659,-31,s*17,-s*15),
@@ -133,6 +145,9 @@ def frame(j,action,t,released):
     elif action=='attack':
         eye,=curve(t,[(0,0),(28,0),(30,-31),(33,0)])
         flow,=curve(t,[(0,0),(10,1),(17,-1),(24,2),(31,-1),(41,0)])
+    elif action=='kneel':
+        eye,=curve(t,[(0,0),(19,0),(26,-31)])
+        flow=0.
     else:
         eye,=curve(t,[(0,0),(4,-30),(11,-16),(19,-31)])
         flow=0.

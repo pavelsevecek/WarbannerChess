@@ -66,19 +66,45 @@ func wait_for_opponent(plies: int) -> void:
 		"Stockfish played at campaign strength on game %d" % (table.campaign_index+1))
 
 
+func press_hint_key() -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_H
+	key.pressed = true
+	table._input(key)
+
+
 func check_no_assistance() -> void:
 	await process_frame
 	await process_frame
 	verify(not table.hud.hits.has("hint") and not table.hud.hits.has("evaluate"),
 		"campaign hides both assistance controls")
-	var key := InputEventKey.new()
-	key.keycode = KEY_H
-	key.pressed = true
-	table._input(key)
+	press_hint_key()
 	table._action("evaluate")
 	verify(not table.can_hint() and not table.hint_pending and table.hint_move.is_empty()
 		and table._hint_position==null and not table.history_hint.shown and not table.evaluate_moves,
-		"no hint searches or evaluation in campaign play or history")
+		"no hints during play or at the final position")
+	if table.game.result.is_empty():
+		for i in table.game.history.size():
+			verify(table.move_grade(i)=="" and not table.game.history[i].has("grade"),
+				"live campaign history has no grades")
+
+
+func check_no_undo() -> void:
+	await click("panel")
+	await process_frame
+	await process_frame
+	var moves: PackedStringArray = table.game.uci_history()
+	var position: String = table.game.position_key()
+	verify(moves.size()==2 and table.live_turn() and not table.can_undo()
+		and table.hud.hits.has("flip") and not table.hud.hits.has("undo"),"no undo on the live campaign sidebar")
+	var key := InputEventKey.new()
+	key.keycode = KEY_Z
+	key.pressed = true
+	key.command_or_control_autoremap = true
+	table._input(key)
+	table._action("undo")
+	verify(table.game.uci_history()==moves and table.game.position_key()==position,
+		"Ctrl+Z and the undo action preserve campaign moves and position")
 
 
 func test_setup_and_resume() -> void:
@@ -93,6 +119,7 @@ func test_setup_and_resume() -> void:
 	await process_frame
 	await process_frame
 	verify(table.hud.modal=="campaign_setup","saved game offers campaign setup")
+	verify(table.hud.ARMY_LABELS.knights=="English","castle army uses the English label")
 	for army: String in Stage.ARMIES:
 		verify(table.hud.hits.has("army_"+army),"player can choose "+army)
 	for preset: String in MatchClock.PRESETS:
@@ -106,16 +133,17 @@ func test_setup_and_resume() -> void:
 	verify(saved and saved.army=="eastern","army saved before the first move")
 	await table.execute(table.game.find_uci("e2e4"))
 	await wait_for_opponent(2)
-	await click("panel")
+	await check_no_undo()
 	await check_no_assistance()
 	table._view_history(1)
 	verify(table.in_history(),"campaign allows history")
 	await check_no_assistance()
 	table._action("latest")
 	verify(not table.hud.hits.has("visuals"),"no campaign visuals menu")
-	for key in ["visuals","black_japanese","white_knights","environment_desert","night"]:
+	for key in ["visuals","black_japanese","white_knights","environment_desert","night","continue_local","time_1+1"]:
 		table._action(key)
 	verify(not table.hud.visuals_open and table.stage.environment=="forest" and not table.stage.night
+		and table.computer_side==-1 and table.clock.preset=="3+2" and table.menu_time=="5+3"
 		and table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="celts",
 		"campaign locks the battlefield and both armies")
 	await click("opening")
@@ -140,24 +168,64 @@ func test_setup_and_resume() -> void:
 	await click("new_campaign")
 	await click("army_romans")
 	await click("time_1+1")
+	var original_path := OS.get_environment("STOCKFISH_PATH")
+	OS.set_environment("STOCKFISH_PATH","res://.preview/no-such-engine")
+	await click("campaign_play")
+	OS.set_environment("STOCKFISH_PATH",original_path)
+	verify(table.engine_missing and table.hud.modal=="campaign_setup" and Campaign.read(campaign_path).army=="eastern",
+		"missing Stockfish leaves the existing run intact")
 	await click("cancel")
 	await click("campaign_play")
 	verify(table.game.board==board and table.clock.preset=="3+2" and table.clock.spent[-1]>=spent
 		and table.campaign.army=="eastern","cancel replacement and resume the same position, clock and army")
 
 
-func check_result(wins: int) -> void:
+func check_result(wins: int, resumed := false) -> void:
 	verify(not table.clock.is_running() and not table.can_undo(),"finished game stays finished")
-	verify(table._ungraded.is_empty() and table.move_grade(0)=="","no campaign postgame analysis")
 	var deadline := Time.get_ticks_msec()+5000
 	while table.hud.modal=="" and Time.get_ticks_msec()<deadline:
 		await process_frame
 	await process_frame
 	verify(table.hud.modal=="campaign" and table.hud.hits.has("campaign_play")==(wins<Campaign.TOTAL),
 		"result opens progress with the appropriate next action")
+	verify(table._ungraded.is_empty() and table._review_position==null
+		and table.game.history.all(func(entry): return not entry.has("grade")),
+		"campaign analysis waits for Review game")
 	var saved := Campaign.read(campaign_path)
-	verify(saved and saved.wins==wins and table.campaign.wins==wins and saved.match_data.is_empty(),
+	verify(saved and saved.wins==wins and table.campaign.wins==wins and saved.challenge==-1
+		and saved.match_data.is_empty()!=resumed,
 		"save exactly %d wins between games" % wins)
+
+
+func wait_for_review() -> void:
+	var deadline := Time.get_ticks_msec()+15000
+	while (table.hint_pending or not table._ungraded.is_empty()) and Time.get_ticks_msec()<deadline:
+		await process_frame
+
+
+func check_archive(index: int, reason := "Checkmate", analyze := false) -> void:
+	var board: PackedInt32Array = table.game.board
+	var remaining: Dictionary = table.clock.remaining.duplicate()
+	var original: int = table.campaign_index
+	var wins: int = table.campaign.wins
+	var challenge: int = table.campaign.challenge
+	await click("review_"+str(index))
+	await create_timer(table.hud.SLIDE_SECONDS).timeout
+	verify(table.in_archive and table.campaign_index==index and table.hud.modal=="" and table.hud.panel_open
+		and not table.clock.is_running() and not table.can_undo(),"read-only review of game %d" % (index+1))
+	table._action("undo")
+	verify(table.game.reason==reason and table.game.winner==-table.computer_side
+		and table.stage.environment==Campaign.step(index).environment,"restore archived result and battlefield")
+	if analyze:
+		await click("history_4")
+		await click("hint")
+		await wait_for_review()
+		verify(table.view_ply==4 and table.move_grade(3) in Stockfish.GRADES and not table.hint_move.is_empty()
+			and Chess.uci(table.hint_move)=="d1h5","archived history supports grades and Qh5 mate hint")
+	await click("campaign")
+	verify(not table.in_archive and table.hud.modal=="campaign" and table.campaign_index==original
+		and table.game.board==board and table.clock.remaining==remaining and not table.clock.is_running()
+		and table.campaign.wins==wins and table.campaign.challenge==challenge,"restore progress after review")
 
 
 func test_results() -> void:
@@ -180,35 +248,179 @@ func test_results() -> void:
 	while table.busy:
 		await process_frame
 	await check_result(1)
+	await click("cancel")
+	verify(table.move_grade(0)=="Analyzing…" and not table.can_undo(),"Review game starts analysis")
+	table._action("undo")
+	await check_no_assistance()
+	table._view_history(1)
+	press_hint_key()
+	verify(table.hint_pending and table.view_turn==table.computer_side,"H reviews the opponent's turn")
+	table._view_history(4)
+	verify(not table.hint_pending and table.hint_move.is_empty(),"navigation cancels the previous hint")
+	await click("hint")
+	await wait_for_review()
+	verify(table.hint_move==table.game.history[4].move and table.view_ply==4 and not table.can_undo(),
+		"Stockfish finds Qh5 mate without changing the reviewed position")
+	for i in table.game.history.size():
+		verify(table.move_grade(i) in Stockfish.GRADES,"Stockfish grades campaign ply %d" % (i+1))
+	verify(table.hud._grade_index()==3,"analysis keeps the selected Black move")
+	table._view_history(1)
+	verify(table.hud._grade_index()==0 and table.hint_move.is_empty(),"selecting White's move clears Qh5")
+	verify(table.game.result=="White wins" and table.campaign.wins==1,"review cannot undo or replay a win")
+	table._action("campaign")
 	await click("campaign_play")
 	await wait_for_opponent(1)
+	await check_no_assistance()
 	verify(table.campaign_index==1 and table.computer_side==1 and table.stage.flipped
 		and table.stage.piece_set(-1)=="eastern" and table.stage.piece_set(1)=="celts"
 		and table.clock.preset=="3+2","swap colors and keep the chosen army and clock")
 
 
-func test_final_game() -> void:
+func test_challenge() -> void:
+	await click("panel")
+	await click("campaign")
+	var original: PackedInt32Array = table.game.board
+	var remaining: Dictionary = table.clock.remaining.duplicate()
+	await click("challenge_50")
+	verify(table.hud.modal=="challenge" and table.campaign.challenge==-1,"confirm before skipping ahead")
+	await click("cancel")
+	verify(table.hud.modal=="campaign" and table.game.board==original,"cancel keeps the current match")
+	await click("challenge_50")
+	await click("campaign_play")
+	verify(table.campaign_index==50 and table.campaign.challenge==50 and table.campaign.wins==1
+		and table.clock.preset=="3+2" and table.stage.environment=="tundra"
+		and table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="vikings",
+		"challenge game 51 without awarding progress")
+	await table.execute(table.game.find_uci("e2e4"))
+	await wait_for_opponent(2)
+	await check_no_undo()
+	table._view_history(1)
+	await check_no_assistance()
+	table._action("latest")
+	var challenge: PackedInt32Array = table.game.board
+	await click("campaign")
+	await check_archive(0)
+	await click("cancel")
+	verify(table.clock.is_running() and table.stage.environment=="tundra","return to the live challenge")
+	await open_table()
+	await click("campaign")
+	await process_frame
+	await process_frame
+	verify(not table.hud.hits.has("challenge_150"),"no nested challenge")
+	await check_archive(0,"Checkmate",true)
+	await click("campaign_play")
+	verify(table.campaign_index==50 and table.game.board==challenge,"resume the challenge after restarting")
+	table._action("resign")
+	table._action("confirm_resign")
+	await check_result(1,true)
+	verify(table.campaign.match_data.clock.remaining==remaining,"restore the exact paused clocks after defeat")
+	await click("cancel")
+	table._view_history(1)
+	await click("hint")
+	verify(table.hint_pending and not table._ungraded.is_empty(),"challenge review supports hints during grading")
+	table._action("campaign")
+	await click("campaign_play")
+	verify(table._ungraded.is_empty() and table._review_position==null and table.move_grade(0)==""
+		and table.history_hint._position==null and table.hint_move.is_empty() and not table.can_hint(),
+		"resuming the interrupted game clears challenge review grades and hints")
+	verify(table.campaign_index==1 and table.game.board==original and table.clock.is_running()
+		and table.computer_side==1 and table.stage.environment=="forest","return to the interrupted game")
+	table._action("campaign")
+	await click("challenge_50")
+	await click("campaign_play")
+	for move in "e2e4 f7f6 d2d4 g7g5 d1h5".split(" "):
+		await table.execute(table.game.find_uci(move))
+	await check_result(51)
+	verify(not table.hud.hits.has("challenge_25") and table.hud.hits.has("challenge_75"),
+		"only later chapters can be challenged")
+	verify(table.hud.hits.has("review_50") and not table.hud.hits.has("review_1")
+		and not table.hud.hits.has("review_49"),"archive the challenge win without inventing skipped games")
+	await check_archive(0)
+	await click("cancel")
+	verify(table.campaign_index==50 and table.stage.environment=="tundra" and table.move_grade(0)=="Analyzing…",
+		"Review game still analyzes the latest victory after opening an earlier win")
+	table._action("campaign")
+	await click("campaign_play")
+	verify(table.campaign_index==51 and table.campaign.challenge==-1 and table.computer_side==1
+		and table.stage.piece_set(1)=="vikings","continue with game 52 as Black")
+
+
+func test_chapter_change() -> void:
 	table.free()
 	table = null
-	var campaign := Campaign.new("romans",MatchClock.UNLIMITED)
-	campaign.wins = Campaign.TOTAL-1
-	var position := Chess.new()
-	for move in ["f2f3","e7e5","g2g4"]:
-		position.play(position.find_uci(move))
-	verify(campaign.save(campaign_path,position,MatchClock.new()),"save the final game one move from mate")
+	var campaign := Campaign.new("knights","5+3")
+	campaign.wins = Campaign.PER_CHAPTER-1
+	verify(campaign.save(campaign_path),"save before the last game in the forest")
 	await open_table()
 	await click("campaign")
 	await click("campaign_play")
-	verify(table.stage.environment=="volcanic" and table.stage.night and table.stage.piece_set(1)=="japanese"
-		and table.stage.piece_set(-1)=="romans" and table.computer_side==1,"last battle at night as Black")
+	await table.execute(table.game.find_uci("e2e4"))
+	table.clock.remaining[-1] = 0
+	verify(table._tick_clock() and table.game.winner==1,"Stockfish flags in game 25")
+	await check_result(25)
+	await open_table()
+	await click("campaign")
+	await check_archive(24,"Time expired")
+	await click("campaign_play")
+	verify(table.campaign_index==25 and table.computer_side==1 and table.clock.preset=="5+3"
+		and table.stage.environment=="desert" and not table.stage.night
+		and table.stage.piece_set(-1)=="knights" and table.stage.piece_set(1)=="egyptians",
+		"game 26 changes opponent, environment and color while keeping daylight")
+
+
+func open_endgame(wins: int, moves: Array) -> void:
+	table.free()
+	table = null
+	var campaign := Campaign.new("romans",MatchClock.UNLIMITED)
+	campaign.wins = wins
+	var position := Chess.new()
+	for move in moves:
+		position.play(position.find_uci(move))
+	verify(campaign.save(campaign_path,position,MatchClock.new()),"save one move from mate")
+	await open_table()
+	await click("campaign")
+	await click("campaign_play")
+
+
+func test_final_games() -> void:
+	await open_endgame(149,["f2f3","e7e5","g2g4"])
+	verify(table.stage.environment=="garden" and not table.stage.night and table.stage.piece_set(1)=="eastern"
+		and table.stage.piece_set(-1)=="romans" and table.computer_side==1,"game 150 in the garden by day")
 	await table.execute(table.game.find_uci("d8h4"))
+	await check_result(150)
+	await click("campaign_play")
+	verify(table.campaign_index==150 and table.stage.environment=="volcanic" and table.stage.night
+		and table.stage.piece_set(-1)=="japanese" and table.computer_side==-1,"start the last chapter as White at night")
+	await open_endgame(Campaign.TOTAL-1,["e2e4","f7f6","d2d4","g7g5"])
+	verify(table.stage.environment=="volcanic" and table.stage.night and table.stage.piece_set(-1)=="japanese"
+		and table.stage.piece_set(1)=="romans" and table.campaign_level.elo==2500,"final game targets 2500 Elo")
+	await table.execute(table.game.find_uci("d1h5"))
 	await check_result(Campaign.TOTAL)
 	await open_table()
 	await click("campaign")
 	await process_frame
 	await process_frame
 	verify(table.campaign.wins==Campaign.TOTAL and not table.hud.hits.has("campaign_play"),
-		"completed campaign has no game 151 after reopening")
+		"completed campaign has no game 176 after reopening")
+	await check_archive(Campaign.TOTAL-1)
+
+
+func test_challenge_from_setup() -> void:
+	await click("new_campaign")
+	await click("army_japanese")
+	await click("time_1+1")
+	await click("challenge_50")
+	await click("campaign_play")
+	verify(table.campaign_index==50 and table.campaign.wins==0 and table.campaign.challenge==50
+		and table.stage.piece_set(1)=="japanese" and table.clock.preset=="1+1",
+		"start a fresh campaign directly at a later challenge")
+	table._action("resign")
+	table._action("confirm_resign")
+	await check_result(0)
+	await click("campaign_play")
+	verify(table.campaign_index==0 and table.game.history.is_empty() and table.clock.preset=="1+1"
+		and table.stage.piece_set(1)=="japanese" and table.stage.piece_set(-1)=="celts",
+		"losing the opening challenge leads to game 1 with the chosen settings")
 
 
 func run() -> void:
@@ -220,7 +432,10 @@ func run() -> void:
 	Engine.max_fps = 90
 	await test_setup_and_resume()
 	await test_results()
-	await test_final_game()
+	await test_challenge()
+	await test_chapter_change()
+	await test_final_games()
+	await test_challenge_from_setup()
 	table.free()
 	for path in [save_path,settings_path,campaign_path]:
 		DirAccess.remove_absolute(path)

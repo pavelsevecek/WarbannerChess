@@ -28,15 +28,15 @@ if ($zip -ne $archive) {
     Move-Item -LiteralPath $zip -Destination $archive
 }
 
-$output = Join-Path $dist 'Crownfall.exe'
-$temp = Join-Path $dist "Crownfall-$PID.exe"
+$output = Join-Path $dist 'Castlemate.exe'
+$temp = Join-Path $dist "Castlemate-$PID.exe"
 
 Write-Host 'Importing assets...'
 & $Godot --headless --quiet --path $PSScriptRoot --import | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'Godot asset import failed.' }
 
 # Keep the previous build until Godot has produced a new executable.
-Write-Host 'Exporting Crownfall for Windows x64...'
+Write-Host 'Exporting Castlemate for Windows x64...'
 & $Godot --headless --quiet --path $PSScriptRoot --export-release 'Windows Desktop' $temp | Out-Host
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $temp -PathType Leaf)) {
     throw 'Godot export failed. Check the errors above and the Godot 4.8 Windows export templates.'
@@ -50,6 +50,6 @@ if ((Test-Path -LiteralPath $output) -and (Get-FileHash -LiteralPath $output).Ha
 try {
     Move-Item -LiteralPath $temp -Destination $output -Force
 } catch {
-    throw "Built '$temp' but could not replace '$output'. Close Crownfall and retry. $($_.Exception.Message)"
+    throw "Built '$temp' but could not replace '$output'. Close Castlemate and retry. $($_.Exception.Message)"
 }
 Write-Host "Built $output"

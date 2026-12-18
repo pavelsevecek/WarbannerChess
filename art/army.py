@@ -2,6 +2,7 @@
 from importlib import import_module
 
 ARMIES = ("eastern","japanese","vikings","romans","egyptians","celts")
+ARCHERS = ("vikings","celts","japanese")
 
 
 def build(role):
@@ -14,6 +15,8 @@ def build(role):
             return import_module(army+"_royals").build(role)
         if army=="egyptians" and role=="knight":
             return import_module("egyptians_knight").build()
+        if role=="bishop" and army in ARCHERS:
+            return import_module("archer").build(import_module(army))
         module="soldier" if role=="pawn" else role
         return import_module(module).build(import_module(army))
     module={"pawn":"soldier","knight":"knight","bishop":"bishop",

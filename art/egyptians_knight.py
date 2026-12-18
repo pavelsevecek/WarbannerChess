@@ -72,6 +72,10 @@ def _pose(t,action,phase):
     elif action=="die":
         drop,=curve(t,[(17,0),(31,.079),(34,.067),(40,.078)])
         mount["shift"]=V(pose["shift"])-V((0,0,drop))
+    elif action=="kneel":
+        # Lower the taller mount farther to bring both knee pads to ground.
+        drop,=curve(t,[(13,0),(31,.032)])
+        mount["shift"]=V(pose["shift"])-V((0,0,drop))
     return mount
 
 

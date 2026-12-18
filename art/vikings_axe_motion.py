@@ -50,6 +50,10 @@ def carry(action,t):
         z+=.006*sin(2*breath)
         roll+=3*sin(breath)
         tilt+=1.4*sin(breath)
+    elif action=='kneel':
+        # Ease the weight onto the right hand as the left lets go.
+        x,y,z,pitch,tilt,roll=curve(t,[(0,*READY),(6,*READY),
+            (18,.178,.213,.639,-3,21,33),(34,.219,.201,.603,-5,10,49)])
     axis=rotation((-pitch,0,0))@rotation((0,tilt,0))@rotation((0,0,roll))
     return V((x,y,z)),axis
 
@@ -84,6 +88,8 @@ def pose(j,action,t,angles,offsets):
         # Rotate the wrists around the shaft, independently of the axe edge.
         side=V((-s*.83,1,.32)).cross(shaft).normalized()
         palm=Matrix((side,shaft.cross(side),shaft)).transposed().to_quaternion()
+        if action=='kneel':
+            release=mix(t,1,11) if s<0 else 0.
         if release:
             loose,wrist=free_hand(action,t,s)
             hold,palm=hold.lerp(loose,release),palm.slerp(wrist,release)

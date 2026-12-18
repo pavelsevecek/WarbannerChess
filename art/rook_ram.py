@@ -196,11 +196,15 @@ def _casting(p):
     p.face(list(range(start,start+8)),PLATE)
 
 
-def build(joint):
+def suspended_log(joint):
     for d,label in [(-1,'Rear'),(1,'Front')]:
         sling = joint(('sling',d),'Sling_'+label,(0,d*SPAN,PIVOT),'chassis')
         _suspension(sling,d*SPAN)
     ram = joint('ram','Battering_ram',(0,SPAN,HEIGHT),('sling',1))
     _log(ram)
     _ironwork(ram)
-    _casting(ram)
+    return ram
+
+
+def build(joint):
+    _casting(suspended_log(joint))

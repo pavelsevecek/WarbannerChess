@@ -66,8 +66,8 @@ func action(key: String) -> void:
 	show()
 	match page:
 		"credits":
-			_heading("Crownfall")
-			add_text("Created by pavel  •  © 2026 Crownfall contributors\n")
+			_heading("Castlemate")
+			add_text("Created by pavel  •  © 2026 Castlemate contributors\n")
 			add_text("Game code and tools • GPL-3.0-or-later\n")
 			add_text("Original art, animation, music and sound • CC BY-SA 4.0\n\n")
 			_heading("Chess engine")
@@ -90,16 +90,16 @@ func action(key: String) -> void:
 			_link("CC0 1.0 Universal",CC0_URL)
 			add_text("\nThe ")
 			_link("asset license","assets")
-			add_text(" covers Crownfall’s original contributions to the mixes.")
+			add_text(" covers Castlemate’s original contributions to the mixes.")
 		"gpl":
 			_heading("Game code and tools")
-			add_text("© 2026 Crownfall contributors. You may redistribute and modify this software " +
+			add_text("© 2026 Castlemate contributors. You may redistribute and modify this software " +
 				"under the GNU GPL, version 3 or any later version. It comes without warranty. " +
-				"See the source download alongside your copy of Crownfall.\n\n")
+				"See the source download alongside your copy of Castlemate.\n\n")
 			add_text(FileAccess.get_file_as_string("res://LICENSE"))
 		"assets":
 			_heading("Original artwork and audio")
-			add_text("© 2026 Crownfall contributors. Credit the contributors, identify changes and " +
+			add_text("© 2026 Castlemate contributors. Credit the contributors, identify changes and " +
 				"share adaptations under the same or a compatible license. Kenney’s original samples remain under ")
 			_link("CC0 1.0 Universal",CC0_URL)
 			add_text(".\n")

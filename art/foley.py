@@ -1,4 +1,4 @@
-"""Mix Crownfall's moves and attacks. See README for the two Kenney CC0 packs."""
+"""Mix Castlemate's moves and attacks. See README for the two Kenney CC0 packs."""
 
 from functools import lru_cache
 from pathlib import Path
@@ -220,6 +220,41 @@ def attacks():
         cue.render(name, level, contact)
 
 
+def longbow():
+    # Foot archers draw on frames 7–20 and hold for five frames at the cheek.
+    release, contact = 25/30, 34/30
+    cue = Cue(contact+.49)
+    cue.sound("cloth2", .035, .084, .93, 350, 3900)
+    cue.sound("handleSmallLeather", 7/30, .085, .77, 310, 3600)
+    cue.sound("creak1", 7/30, .059, .302, 165, 1660, trim=.136, length=.116)
+    cue.sound("creak3", .436, .066, .41, 275, 2050, trim=.044, length=.113)
+    cue.sound("clothBelt2", .377, .068, 1.12, 620, 4500, trim=.05, length=.337)
+    # Short dry ticks as the limbs flex under increasing load.
+    for i, at in enumerate([.318, .338, .353, .469, .483, .515, .58, .59, .603]):
+        cue.sound("impactWood_light_003", at, .068, 1.5+i*.115, 500, 3600, length=.04)
+
+    # A short snap followed by the falling, rapidly damped string harmonics.
+    cue.sound("impactWood_light_002", release, .5, 1.84, 580, 7200, pan=-.14)
+    cue.sound("chop", release-.011, .62, 1.96, 1150, 8600, trim=.026)
+    cue.brush(release+.008, .007, 1800, 8900, .082, -.14)
+    t = cue.t[:round(RATE*.26)]
+    phase = 2*np.pi*(123*t+.65*(1-np.exp(-t/.008)))
+    for harmonic, gain in [(1,.2), (2,.18), (3,.16), (5,.13), (8,.11), (13,.084)]:
+        cue.layer(np.sin(harmonic*phase)*np.exp(-t*(12+harmonic)), release, gain, -.14)
+
+    # Air over the fletching, with a descending whistle under the rush.
+    cue.swing(contact-.053, .20, 1.49, 1, .59)
+    t = cue.t[:round(RATE*(contact-release))]
+    envelope = np.sin(np.pi*t/(contact-release))**2
+    cue.layer(np.sin(2*np.pi*(2090*t-1520*t*t))*envelope, release, .037, .12)
+
+    cue.sound("impactWood_medium_003", contact-.002, .67, .87, 130, 6600)
+    cue.sound("impactPunch_heavy_003", contact-.014, .79, .91, 85, 3200)
+    cue.sound("chop", contact-.023, .49, 1.17, 490, 8200, trim=.026)
+    cue.sound("metalClick", contact+.009, .097, .74, 1350, 6900, trim=.075, length=.081)
+    cue.render("longbow", .264, contact)
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1]) if len(sys.argv)>1 else Path(".preview")
     ffmpeg = sys.argv[2] if len(sys.argv)>2 else "ffmpeg"
@@ -233,3 +268,4 @@ if __name__ == "__main__":
     for variant in range(3):
         steps(variant)
     attacks()
+    longbow()

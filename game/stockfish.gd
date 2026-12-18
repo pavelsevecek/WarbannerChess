@@ -8,8 +8,10 @@ const ARCHIVE_SHA256 = "3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408f
 const ENGINE_SHA256 = "45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd9854394901bcbd0"
 const CACHE = "user://stockfish-19/"
 const MIN_ELO = 1320
-const CAMPAIGN_MIN_ELO = 200
+const CAMPAIGN_MIN_ELO = 400
 const CAMPAIGN_MAX_ELO = 2500
+# Keep the move probabilities at a given Elo independent of the campaign range.
+const RANDOM_PLAY_ELO = 200
 const HINT = {"ms":1000}
 const REVIEW = {"ms":300}
 const MATE_SCORE = 100000
@@ -28,6 +30,7 @@ var path := ""
 var score: Variant = null
 var _state := State.OFF
 var _level := {}
+var _alternatives := PackedStringArray()
 var _process_info := {}
 var _pipe: FileAccess
 var _buffer := ""
@@ -38,24 +41,30 @@ var _best_score: Variant = null
 
 static func campaign_level(elo: int) -> Dictionary:
 	elo = clampi(elo,CAMPAIGN_MIN_ELO,CAMPAIGN_MAX_ELO)
+	var level := {"elo":elo, "take_mate":true}
 	# Anchor the curve to the four regular opponents. Below Stockfish's
 	# minimum, shrink the depth-one pool towards its four-move skill floor.
 	var easy := LEVELS[0]
 	var normal := LEVELS[1]
+	if elo<MIN_ELO:
+		# Prefer taking back before the random roll, which becomes rarer with Elo.
+		level.recapture_chance = remap(elo,RANDOM_PLAY_ELO,MIN_ELO,.35,.90)
 	if elo<easy.elo:
 		# A wider pool alone cannot help when Easy already considers every move.
-		return {"elo":elo, "candidates":easy.candidates,
-			"random_chance":remap(elo,CAMPAIGN_MIN_ELO,easy.elo,1.,0.)}
-	if elo<normal.elo:
+		level.candidates = easy.candidates
+		level.random_chance = remap(elo,RANDOM_PLAY_ELO,easy.elo,1.,0.)
+	elif elo<normal.elo:
 		# Reduce the pool proportionally so it falls below common legal move counts early.
 		var fraction := inverse_lerp(easy.elo,normal.elo,elo)
 		var candidates: float = easy.candidates*pow(float(normal.candidates)/easy.candidates,fraction)
-		return {"elo":elo, "candidates":roundi(candidates)}
-	if elo<MIN_ELO:
-		return {"elo":elo, "candidates":roundi(remap(elo,normal.elo,MIN_ELO,normal.candidates,4))}
-	var hard := LEVELS[2]
-	var expert := LEVELS[3]
-	return {"elo":elo, "ms":roundi(remap(elo,hard.elo,expert.elo,hard.ms,expert.ms))}
+		level.candidates = roundi(candidates)
+	elif elo<MIN_ELO:
+		level.candidates = roundi(remap(elo,normal.elo,MIN_ELO,normal.candidates,4))
+	else:
+		var hard := LEVELS[2]
+		var expert := LEVELS[3]
+		level.ms = roundi(remap(elo,hard.elo,expert.elo,hard.ms,expert.ms))
+	return level
 
 
 # Reveal an intact copy of the official distribution without starting the engine.
@@ -191,17 +200,56 @@ static func parse_score(line: String) -> Variant:
 	return null
 
 
+static func mate_in_one(game: Chess) -> Dictionary:
+	# A move ending the game (including repetition) leaves no reply.
+	if not game.result.is_empty():
+		return {}
+	var king := game.board.find(-game.turn*Chess.KING)
+	for move in game.moves:
+		var position := Chess.new(game)
+		position.advance(move)
+		# Only generate escapes for moves that actually give check.
+		if position.threatened(king,game.turn) and position.legal_moves().is_empty():
+			return move
+	return {}
+
+
+static func allows_mate_in_one(game: Chess, move: Dictionary) -> bool:
+	var after := Chess.new(game)
+	after.play(move)
+	return not mate_in_one(after).is_empty()
+
+
+static func recaptures(game: Chess) -> PackedStringArray:
+	var replies := PackedStringArray()
+	if game.history.is_empty():
+		return replies
+	var last: Dictionary = game.history.back().move
+	if last.captured:
+		# After en passant the capturing pawn is on last.to, not last.capture.
+		for move in game.moves:
+			if move.capture==last.to:
+				replies.append(Chess.uci(move))
+	return replies
+
+
 func _search(game: Chess, clock: MatchClock, only_move: String) -> void:
 	score = null
+	_alternatives.clear()
 	# Replaying the full line also restores repetitions and special moves after undo.
 	var moves := game.uci_history()
 	_send("position startpos" if moves.is_empty() else "position startpos moves "+" ".join(moves))
-	# At its minimum Elo Stockfish 19 picks its move at depth one.
-	if not _level.has("ms"):
-		if _level.has("random_chance") and randf()<_level.random_chance:
-			_send("go depth 1 searchmoves "+Chess.uci(game.moves.pick_random()))
-		else:
-			_send("go depth 1")
+	var mate := mate_in_one(game) if _level.get("take_mate",false) else {}
+	if not mate.is_empty():
+		_send("go depth 1 searchmoves "+Chess.uci(mate))
+	elif not _level.has("ms"):
+		var choices := PackedStringArray()
+		if _level.has("recapture_chance") and randf()<_level.recapture_chance:
+			choices = recaptures(game)
+		if choices.is_empty() and _level.has("random_chance") and randf()<_level.random_chance:
+			choices.append(Chess.uci(game.moves.pick_random()))
+		# Let Stockfish choose among all legal ways to take back.
+		_send("go depth 1" if choices.is_empty() else "go depth 1 searchmoves "+" ".join(choices))
 	else:
 		var budget: int = _level.ms
 		if clock and clock.preset!=MatchClock.UNLIMITED:
@@ -247,10 +295,22 @@ func poll_move(game: Chess, level: Dictionary, clock: MatchClock, only_move := "
 				if value!=null:
 					score = value
 			elif _state==State.SEARCHING and line.begins_with("bestmove "):
-				_state = State.IDLE
-				var move := game.find_uci(line.get_slice(" ",1))
-				if move.is_empty():
+				var uci := line.get_slice(" ",1)
+				var move := game.find_uci(uci)
+				if move.is_empty() or (not _alternatives.is_empty() and uci not in _alternatives):
 					error = "Stockfish returned an illegal move."
+				elif _level.has("recapture_chance") and allows_mate_in_one(game,move):
+					# Let Stockfish try the remaining moves without forcing another random pick.
+					# Check just its proposed defense per poll, not the whole tree in one frame.
+					if _alternatives.is_empty():
+						for candidate in game.moves:
+							_alternatives.append(Chess.uci(candidate))
+					_alternatives.erase(uci)
+					if not _alternatives.is_empty():
+						_send("go depth 1 searchmoves "+" ".join(_alternatives))
+						return {}
+					# Every legal move loses. Play the last one.
+				_state = State.IDLE
 				return move
 	if not OS.is_process_running(_process_info.pid):
 		error = "Stockfish stopped unexpectedly."

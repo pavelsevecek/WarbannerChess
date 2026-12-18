@@ -11,6 +11,7 @@ import oasis
 import coast
 import courtyard
 import volcanic
+import garden
 
 
 def drift_map():
@@ -122,3 +123,4 @@ def build():
     coast.build()
     courtyard.build()
     volcanic.build()
+    garden.build()

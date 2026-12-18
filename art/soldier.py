@@ -372,10 +372,9 @@ def gauntlet(hand,s):
     hand.ball(PLATE,(x-s*.018,y+.008,z+.016),(.008,.014,.012),n=9,m=6)
 
 
-def build(kit=None):
+def infantry(kit=None,archer=False):
     from soldier_helm import helmet
     from soldier_arms import sword, shield
-    from soldier_motion import animate
     armor_material()
     root=SoldierPart("Root")
     root.obj.location.z=-.004
@@ -386,9 +385,10 @@ def build(kit=None):
     hips=joint("hips","Pelvis",(0,0,.52))
     chest=joint("chest","Cuirass",(0,0,.606),"hips")
     if kit:
-        kit.belt(hips)
+        make_belt=getattr(kit,"archer_belt",kit.belt) if archer else kit.belt
+        make_belt(hips)
         kit.cuirass(chest)
-        kit.head(joint,"pawn")
+        kit.head(joint,"bishop" if archer else "pawn")
         sword,shield=kit.pawn_weapon,kit.shield
     else:
         belt_and_skirts(hips)
@@ -399,7 +399,8 @@ def build(kit=None):
             v.x*=1.07
             v.y=.018+(v.y-.013)*1.045
             v.z-=.019
-    (kit.mantle if kit else drape)(joint("cape","Mantle",(0,-.066,.805),"chest"))
+    if not archer:
+        (kit.mantle if kit else drape)(joint("cape","Mantle",(0,-.066,.805),"chest"))
     make_arm=getattr(kit,"pawn_arm",kit.arm) if kit else arm
     for s,label in [(-1,"Left"),(1,"Right")]:
         thigh=joint(("thigh",s),label+"Cuisses",(s*.055,0,.52),"hips")
@@ -410,14 +411,25 @@ def build(kit=None):
         fore=joint(("fore",s),label+"Vambrace",(s*.155,.012,.617),("upper",s))
         hand=joint(("hand",s),label+"Gauntlet",(s*.162,.15,.582),("fore",s))
         make_arm(upper,fore,hand,s)
+        if archer:
+            continue
         if s==1:
             sword(hand)
         elif shield:
             shield(hand)
+    if archer:
+        import longbow
+        longbow.build(joint,kit)
     for part in j.values():
         part.finish()
     if kit:
         kit.dress(j)
+    return j
+
+
+def build(kit=None):
+    from soldier_motion import animate
+    j=infantry(kit)
     animate(j,kit.weapon_pose if kit else None,getattr(kit,"bind_pawn",None))
 
 

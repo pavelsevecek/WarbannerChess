@@ -1,4 +1,4 @@
-"""Render Crownfall's three stereo result cues with NumPy and FFmpeg."""
+"""Render Castlemate's check and result cues with NumPy and FFmpeg."""
 
 from pathlib import Path
 import subprocess
@@ -147,6 +147,21 @@ def draw():
     shimmer(.085, .045, 420, 2400, .105, .007)
 
 
+def check():
+    # A heavy beater hits the skin. The initial tension quickly settles.
+    t = time(1.3)
+    phase = TAU*hz(36)*(t - .012*np.exp(-34*t))
+    skin = np.zeros_like(t)
+    for ratio, weight, decay in [(1, 1, 4.9), (1.59, .61, 6.3), (2.14, .49, 8),
+                                 (2.32, .33, 10), (2.91, .35, 13), (4.17, .24, 20),
+                                 (5.36, .16, 28), (7.81, .1, 39)]:
+        skin += weight*np.sin(ratio*phase)*np.exp(-decay*t)
+    strike = .62*noise(t, 180, 2300)*np.exp(-85*t)
+    add(0, rise(t/.003)*(skin+strike))
+    # The lower head answers through the shell, just behind the impact.
+    drum(.012, 29, .66)
+
+
 def hall(t, amount, decay):
     # Stereo early reflections and a progressively darker diffuse tail.
     length = 2**(2*len(t)-1).bit_length()
@@ -168,7 +183,10 @@ if __name__ == "__main__":
         (victory, 4.93, .49, 2.46, .32),
         (defeat, 4.96, .55, 3.45, .32),
         (draw, 1.85, .23, 1.1, .166),
+        (check, 1.38, .25, 1.48, .31),
     ]:
+        if len(sys.argv) > 2 and score.__name__ not in sys.argv[2:]:
+            continue
         rng = np.random.default_rng(193)
         t = time(duration)
         mix = np.zeros((len(t), 2))

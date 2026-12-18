@@ -35,6 +35,16 @@ def walk_foot(t, side):
 
 def stance(t, side, action):
     """Ankle goal, clearance, pitch and turnout for the non-cyclic footwork."""
+    if action == "kneel":
+        if side < 0:
+            return curve(t, [
+                (16,-.078,.07,0,0,10), (20,-.091,.132,.025,4,8),
+                (24,-.092,.19,0,0,6)])
+        # Step back onto the ball of the foot. Keep the toe planted as
+        # the knee comes down and the heel lifts clear of the ground.
+        return curve(t, [
+            (4,.078,-.07,0,0,-14), (10,.094,-.187,.027,-25,-9),
+            (17,.104,-.325,0,-42,-4), (32,.104,-.325,0,-68,-4)])
     if action == "attack":
         if side < 0:
             return curve(t, [
@@ -58,14 +68,25 @@ def stance(t, side, action):
     return .078*side, -.07*side, 0, 0, -14 if side>0 else 10
 
 
-def plant_legs(j, pose, t, action):
+def bend_joint(a, b, span, pole):
+    """Locate a knee or elbow between its root and the planted extremity."""
+    axis = span.normalized()
+    forward = (pole-axis*axis.dot(pole)).normalized()
+    along = (a.length_squared-b.length_squared+span.length_squared)/(2*span.length)
+    return axis*along + forward*sqrt(max(0,a.length_squared-along**2))
+
+
+def plant_legs(j, pose, t, action, footwork=stance):
     """Solve the two leg chains in world space, then bake their local joint angles."""
     pivot = j["hips"].pivot
     offset = Vector(pose.pop("shift"))
+    if action=="kneel" and hasattr(j["thigh",1],"skin"):
+        # Bare knees need to travel farther than armored poleyns.
+        offset.z -= curve(t,[(22,0),(32,.027)])[0]
     pelvis = rotation(pose["hips"])
     chains = []
     for side in (-1,1):
-        x, y, lift, pitch, yaw = (walk_foot(t,side) if action=="walk" else stance(t,side,action))
+        x, y, lift, pitch, yaw = (walk_foot(t,side) if action=="walk" else footwork(t,side,action))
         boot = rotation((pitch,0,yaw))
         sole = Vector((0, -.04 if pitch>=0 else .114, -.047))
         target = Vector((x,y,.047+lift)) + rotation((0,0,yaw)) @ sole - boot @ sole
@@ -82,11 +103,12 @@ def plant_legs(j, pose, t, action):
     pose["shift"] = offset
     for side,hip,a,b,target,boot in chains:
         span = target-hip-offset
-        axis = span.normalized()
         pole = Vector((side*(.35 if action=="die" else .13),1,.87))
-        forward = (pole-axis*axis.dot(pole)).normalized()
-        along = (a.length_squared-b.length_squared+span.length_squared)/(2*span.length)
-        knee = axis*along + forward*sqrt(max(0,a.length_squared-along**2))
+        if action=="kneel" and side>0:
+            # Follow the back knee down so the bend stays forward even
+            # when the ankle passes above it.
+            pole.z, = curve(t, [(4,.87),(26,-.6)])
+        knee = bend_joint(a,b,span,pole)
         thigh = a.rotation_difference(knee)
         shin = b.rotation_difference(span-knee)
         for key, q in [("thigh",pelvis.inverted()@thigh), ("shin",thigh.inverted()@shin),
@@ -159,6 +181,28 @@ ATTACK = {
 }
 
 
+# Shared footwork and bow for the standing pieces. Shift weight over each
+# supporting foot in turn, settle onto the right knee, then lower the head.
+KNEEL = {
+    "shift": [(7,-.029,.012,-.028),(17,.018,-.062,-.081),
+              (22,.021,-.078,-.138),(32,0,-.045,-.25)],
+    "hips": [(9,0,-3,-6),(20,-6,3,-4),(32,-3,0,0)],
+    "chest": [(10,-8,2,-6),(24,-11,-2,-3),(34,-16,0,0),(44,-20,0,0)],
+    "head": [(8,-7,0,4),(24,-3,1,2),(39,-30,0,0),(46,-28,0,0)],
+}
+
+SURRENDER = {
+    **KNEEL,
+    "cape": [(13,-11,-4,2),(28,-5,4,0),(36,9,1,0),(47,5,0,0)],
+    ("upper",1): [(12,0,-10,-4),(25,6,-13,-5),(37,4,-10,-4)],
+    ("fore",1): [(17,-12,2,7),(34,-28,2,-4)],
+    ("hand",1): [(10,-18,8,0),(29,-49,4,-11),(42,-47,2,-10)],
+    ("upper",-1): [(11,12,9,2),(26,41,13,2),(42,49,12,0)],
+    ("fore",-1): [(14,8,-3,-6),(31,-36,-6,0),(42,-39,-6,0)],
+    ("hand",-1): [(17,-2,-3,8),(33,13,-6,6)],
+}
+
+
 # Recoil, loss of support, hip impact, shoulder impact, then the helmet settles.
 DIE = {
     "shift": [(4,.01,-.04,-.023),(10,.026,-.084,-.115),(15,.043,-.111,-.235),
@@ -181,7 +225,7 @@ DIE = {
 def animate(j,weapon_pose=None,bind=None):
     rest = guard(0)
     clips = {}
-    for action, end in [("idle",90), ("walk",30), ("attack",38), ("die",38)]:
+    for action, end in [("idle",90), ("walk",30), ("attack",38), ("die",38), ("kneel",48)]:
         tracks = {}
         clips[action] = []
         for t in range(end+1):
@@ -190,7 +234,7 @@ def animate(j,weapon_pose=None,bind=None):
             elif action == "walk":
                 pose = walk(t)
             else:
-                accents = ATTACK if action=="attack" else DIE
+                accents = {"attack":ATTACK, "die":DIE, "kneel":SURRENDER}[action]
                 pose = {}
                 for key, keys in accents.items():
                     values = [(0,*rest[key]),*keys]
@@ -199,7 +243,7 @@ def animate(j,weapon_pose=None,bind=None):
                     pose[key] = curve(t, values)
             plant_legs(j,pose,t,action)
             if weapon_pose:
-                weapon_pose(pose,t,action)
+                weapon_pose(j,pose,t,action)
             shift = pose.pop("shift")
             if bind:
                 clips[action].append(({k:rotation(v) for k,v in pose.items()},{"hips":shift}))

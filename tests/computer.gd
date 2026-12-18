@@ -143,10 +143,117 @@ func open_table() -> void:
 	root.add_child(table)
 
 
+func campaign_reply(engine: Stockfish, game: Chess, level: Dictionary) -> Dictionary:
+	var reply := {}
+	var deadline := Time.get_ticks_msec()+15000
+	while reply.is_empty() and engine.error.is_empty() and Time.get_ticks_msec()<deadline:
+		reply = engine.poll_move(game,level,null)
+		await process_frame
+	verify(game.moves.has(reply),"legal campaign reply at %d Elo: %s" % [level.elo,engine.error])
+	return reply
+
+
+func test_winning_mate(engine: Stockfish, level: Dictionary) -> void:
+	# Scholar's Mate as White and Fool's Mate as Black, on both paths of the random roll.
+	for line in ["e2e4 e7e5 f1c4 b8c6 d1h5 g8f6","f2f3 e7e5 g2g4"]:
+		var game := Chess.new()
+		for move in line.split(" "):
+			verify(game.play(game.find_uci(move)),move)
+		var position := game.position_key()
+		for choice in [level.merged({"random_chance":1.},true),level.merged({"random_chance":0.},true),
+				Stockfish.campaign_level(800),Stockfish.campaign_level(2500)]:
+			var reply := await campaign_reply(engine,game,choice)
+			var after := Chess.new(game)
+			verify(after.play(reply) and after.winner==game.turn,
+				"%d Elo takes mate in one after %s" % [choice.elo,line])
+			verify(game.position_key()==position and game.uci_history()==line.split(" "),
+				"finding mate leaves the live game intact")
+
+
+func test_mate_defense(engine: Stockfish, level: Dictionary) -> void:
+	for line in ["e2e4 e7e5 f1c4 b8c6 d1h5","e2e4 e7e5 b1c3 f8c5 a2a3 d8h4"]:
+		var game := Chess.new()
+		for move in line.split(" "):
+			verify(game.play(game.find_uci(move)),move)
+		var position := game.position_key()
+		var black := game.turn==-1
+		verify(Stockfish.allows_mate_in_one(game,game.find_uci("g8f6" if black else "g1f3")),
+			"attacking the queen with the knight allows Scholar's Mate")
+		verify(not Stockfish.allows_mate_in_one(game,game.find_uci("g7g6" if black else "g2g3")),
+			"blocking the queen prevents mate")
+		for i in 3:
+			var reply := await campaign_reply(engine,game,level)
+			var after := Chess.new(game)
+			if not after.play(reply):
+				break
+			for move in after.moves:
+				var next := Chess.new(after)
+				next.play(move)
+				verify(next.winner==0,"%d Elo avoids %s %s#" % [level.elo,Chess.uci(reply),Chess.uci(move)])
+		verify(game.position_key()==position and game.uci_history()==line.split(" "),
+			"checking for mate leaves the live game intact")
+
+	# In Légal's trap Black must play Ke7 even though Nd5 mates.
+	var forced := Chess.new()
+	for move in "e2e4 e7e5 g1f3 d7d6 f1c4 c8g4 b1c3 h7h6 f3e5 g4d1 c4f7".split(" "):
+		verify(forced.play(forced.find_uci(move)),move)
+	var only := await campaign_reply(engine,forced,level)
+	verify(forced.play(only) and forced.play(forced.find_uci("c3d5")) and forced.winner==1,
+		"return a legal move even when mate is unavoidable")
+
+
+func test_recaptures(engine: Stockfish) -> void:
+	var chance := 0.
+	for elo in [400,500,800,1200,Stockfish.MIN_ELO-1]:
+		var level := Stockfish.campaign_level(elo)
+		verify(level.recapture_chance>chance and level.recapture_chance<1.,
+			"recapture preference rises at %d Elo" % elo)
+		chance = level.recapture_chance
+	verify(not Stockfish.campaign_level(Stockfish.MIN_ELO).has("recapture_chance"),
+		"native strength evaluates exchanges normally")
+
+	var first := Stockfish.campaign_level(Stockfish.CAMPAIGN_MIN_ELO)
+	first.recapture_chance = 1.
+	var cases := {
+		"e2e4 d7d5": [], # A pawn push offers a capture, not a recapture.
+		"e2e4 f7f5 e4f5": [],
+		"e2e4 d7d5 e4d5": ["d8d5"],
+		"e2e4 d7d5 b1c3 g8f6 d2d3 d5e4": ["c3e4","d3e4"],
+		"e2e4 a7a6 e4e5 d7d5 e5d6": ["c7d6","e7d6","d8d6"],
+	}
+	for line in cases:
+		var game := Chess.new()
+		for uci in line.split(" "):
+			verify(game.play(game.find_uci(uci)),uci)
+		var replies := Stockfish.recaptures(game)
+		verify(replies.size()==cases[line].size(),"recapture count after "+line)
+		for uci in cases[line]:
+			verify(uci in replies,"legal recapture "+uci)
+		var reply := await campaign_reply(engine,game,first)
+		if not cases[line].is_empty():
+			verify(not reply.is_empty() and Chess.uci(reply) in cases[line],"take back after "+line)
+		verify(game.uci_history()==line.split(" "),"recapture search preserves the game")
+
+	# Both positions offer Rxh5. In one Black can mate, in the other White threatens mate.
+	for line in ["f2f3 e7e5 g2g4 h7h5 g4h5","e2e4 e7e5 f1c4 b8c6 g2g4 h7h5 d1f3 a7a6 g4h5"]:
+		var game := Chess.new()
+		for uci in line.split(" "):
+			verify(game.play(game.find_uci(uci)),uci)
+		verify("h8h5" in Stockfish.recaptures(game),"rook can take back")
+		var reply := await campaign_reply(engine,game,first)
+		if line.begins_with("f2f3"):
+			verify(game.play(reply) and game.winner==-1,"mate takes priority over a recapture")
+		else:
+			verify(game.play(reply) and Stockfish.mate_in_one(game).is_empty(),
+				"reject a recapture that allows mate")
+
+
 func test_campaign_strength() -> void:
-	var first := Stockfish.campaign_level(200)
+	var first := Stockfish.campaign_level(Stockfish.CAMPAIGN_MIN_ELO)
 	var last := Stockfish.campaign_level(2500)
-	verify(first.elo==200 and first.random_chance>Stockfish.campaign_level(500).random_chance
+	verify(first.elo==400 and is_equal_approx(first.random_chance,2./3.)
+		and roundi(first.recapture_chance*100)==45,"opening opponent uses 400 Elo move probabilities")
+	verify(first.random_chance>Stockfish.campaign_level(500).random_chance
 		and not Stockfish.campaign_level(800).has("random_chance"),"fewer random moves up to Easy")
 	var middle := Stockfish.campaign_level(1000)
 	verify(Stockfish.campaign_level(800).candidates>middle.candidates
@@ -160,14 +267,12 @@ func test_campaign_strength() -> void:
 
 	var engine := Stockfish.new()
 	engine.path = Stockfish.executable()
+	await test_winning_mate(engine,first)
+	await test_mate_defense(engine,first)
+	await test_recaptures(engine)
 	var game := Chess.new()
 	for level in [first,middle,last]:
-		var reply := {}
-		var deadline := Time.get_ticks_msec()+15000
-		while reply.is_empty() and engine.error.is_empty() and Time.get_ticks_msec()<deadline:
-			reply = engine.poll_move(game,level,null)
-			await process_frame
-		verify(game.play(reply),"legal campaign reply at %d Elo: %s" % [level.elo,engine.error])
+		game.play(await campaign_reply(engine,game,level))
 	engine.close()
 
 

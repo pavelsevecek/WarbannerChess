@@ -176,14 +176,20 @@ def decorate(j):
         armband(upper,(x,0,.671),(x,0,.708),.04)
         armband(fore,(x,0,.47),(x,0,.513),.026)
         livery(j["hand",s],{PLATE:GOLD,IRON:TRIM})
+        thigh=j["thigh",s]
         shin=clear(j["shin",s])
         shoe=clear(j["foot",s])
         a,b=shin.pivot,shoe.pivot
-        def section(t,r):
-            pt=b.lerp(a,t)
+        # The open pleats reveal the knee when she kneels. Keep the upper
+        # leg with the skirt instead of extending the shin above the joint.
+        def section(pt,r):
             return (pt.z,r,1.12*r,pt.x,pt.y)
-        shell(shin,SKIN,[section(t,r) for t,r in [(0,.024),(.24,.022),(.61,.035),
-                        (.74,.037),(.94,.035),(1,.036),(1.4,.041)]])
+        shell(thigh,SKIN,[section(a.lerp(thigh.pivot,t),r) for t,r in
+              [(0,.036),(.18,.04),(.52,.048),(.84,.052),(1,.046)]])
+        complexion(thigh)
+        shell(shin,SKIN,[section(b.lerp(a,t),r) for t,r in [(0,.024),(.24,.022),(.61,.035),
+                        (.74,.037),(.94,.035),(1,.036)]])
+        shin.ball(SKIN,a,(.038,.044,.041),n=24,m=12)
         complexion(shin)
         armband(shin,b.lerp(a,.12),b.lerp(a,.25),.027)
         x,y=b.xy

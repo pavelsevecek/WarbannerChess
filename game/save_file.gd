@@ -8,7 +8,7 @@ const SETTINGS = "settings.json"
 
 static func directory() -> String:
 	# On Windows the OS data directory is %APPDATA%. Keep engine caches in user://.
-	return OS.get_data_dir().path_join("Crownfall") if OS.has_feature("windows") else "user://"
+	return OS.get_data_dir().path_join("Castlemate") if OS.has_feature("windows") else "user://"
 
 
 static func prepare_directory(folder: String, legacy: String) -> void:
@@ -32,11 +32,11 @@ static func prepare_directory(folder: String, legacy: String) -> void:
 			push_warning("Could not move %s to %s" % [source,target])
 
 
-static func read(path: String) -> Dictionary:
+static func read(path: String, max_bytes := 256*1024) -> Dictionary:
 	if path.is_empty() or not FileAccess.file_exists(path):
 		return {}
 	var file := FileAccess.open(path,FileAccess.READ)
-	if not file or file.get_length()>256*1024:
+	if not file or file.get_length()>max_bytes:
 		return {}
 	var json := JSON.new()
 	if json.parse(file.get_as_text())!=OK or not json.data is Dictionary:

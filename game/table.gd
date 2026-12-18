@@ -37,6 +37,7 @@ const ATTACK_SOUNDS = {
 	&"slash": preload("res://assets/steel.ogg"),
 	&"mounted_cut": preload("res://assets/mounted_cut.ogg"),
 	&"bow_shot": preload("res://assets/bow_shot.ogg"),
+	&"longbow": preload("res://assets/longbow.ogg"),
 	&"staff": preload("res://assets/staff.ogg"),
 	&"ram": preload("res://assets/ram.ogg"),
 	&"greatsword": preload("res://assets/greatsword.ogg"),
@@ -48,12 +49,20 @@ var campaign_path := SaveFile.directory().path_join(SaveFile.CAMPAIGN)
 var campaign: Campaign
 # Keep the board's game number while reviewing a win. The save already points to the next game.
 var campaign_index := -1
+var in_campaign: bool:
+	get: return campaign_index>=0
 var campaign_level := {}
 var campaign_army := ""
 var campaign_time := MatchClock.UNLIMITED
+var challenge_target := -1
+var challenge_from_setup := false
 var _campaign_origin := ""
 var _regular_visuals := {}
 var _show_progress := false
+var _campaign_review_pending := false
+var _before_archive := {}
+var in_archive: bool:
+	get: return not _before_archive.is_empty()
 var save_failed := false
 var game := Chess.new()
 # Number of moves shown on the board. The live game always owns the full line.
@@ -81,6 +90,7 @@ var evaluate_moves := false
 var menu_evaluate := false
 var show_opening := false
 var menu_show_opening := false
+var show_coordinates := true
 var _openings: JSON
 var reviewing := false
 var _grade := ""
@@ -115,7 +125,6 @@ var pressed := ""
 var orbiting := false
 var panning := false
 var audio := AudioStreamPlayer.new()
-var effects := {}
 var piece_audio: Dictionary[StringName,AudioStreamPlayer] = {}
 var menu_music := MusicTrack.new(preload("res://assets/silent_court.ogg"))
 var match_music := MusicTrack.new()
@@ -184,6 +193,8 @@ func _ready() -> void:
 		stage.environment = settings.environment
 	if settings.get("night") is bool:
 		stage.night = settings.night
+	if settings.get("show_coordinates") is bool:
+		show_coordinates = settings.show_coordinates
 	if settings.get("sound") is bool:
 		sound = settings.sound
 	for key in VOLUME_SLIDERS:
@@ -206,8 +217,8 @@ func _ready() -> void:
 	match_music.stream = _next_track()
 	_mix_music(MUSIC_FADE_SECONDS)
 	hud.banner.hidden.connect(audio.stop)
-	for cue in ["pick","check"]:
-		effects[cue] = _effect(cue)
+	# Selecting a reply should let the check drum ring out.
+	_add_piece_sound(&"pick",_pick_sound(),1)
 	# Vary only the strides. Pitch changes would move the strike off its frame.
 	for cue in STEP_SOUNDS:
 		var variations := AudioStreamRandomizer.new()
@@ -242,7 +253,7 @@ func _exit_tree() -> void:
 	match_music.stop()
 	incoming_music.stop()
 	# During an animation the save already contains the accepted move.
-	if started and clock.preset!=MatchClock.UNLIMITED and (campaign_index>=0 or not game.history.is_empty()) \
+	if started and clock.preset!=MatchClock.UNLIMITED and (in_campaign or not game.history.is_empty()) \
 			and game.result.is_empty() and (not busy or _starting_game):
 		if clock.tick(game.turn):
 			game.timeout()
@@ -261,8 +272,12 @@ func in_history() -> bool:
 	return view_ply<game.history.size()
 
 
+func allows_analysis() -> bool:
+	return not in_campaign or (not game.result.is_empty() and not _campaign_review_pending)
+
+
 func move_grade(index: int) -> String:
-	if campaign_index>=0:
+	if not allows_analysis():
 		return ""
 	var entry := game.history[index]
 	if game.result.is_empty():
@@ -319,7 +334,7 @@ func _can_select() -> bool:
 
 
 func can_hint() -> bool:
-	if campaign_index>=0:
+	if not allows_analysis():
 		return false
 	if in_history():
 		return started and not busy and not hud.board_blocked
@@ -327,7 +342,7 @@ func can_hint() -> bool:
 
 
 func _prepare_hint(state: Chess) -> void:
-	if campaign_index<0 and computer_side!=0 and state.turn!=computer_side and state.result.is_empty():
+	if not in_campaign and computer_side!=0 and state.turn!=computer_side and state.result.is_empty():
 		_hint_position = state
 
 
@@ -341,7 +356,7 @@ func _clear_hint() -> void:
 
 
 func can_undo() -> bool:
-	if campaign_index>=0 and not game.result.is_empty():
+	if in_campaign:
 		return false
 	# When playing Black, the engine's opening alone can't be taken back.
 	return not in_history() and game.history.size() > (1 if computer_side==1 else 0)
@@ -375,7 +390,7 @@ func _process(delta: float) -> void:
 	if not _hint_position and (busy or (hud.board_blocked and hud.modal!="promote") or not computer_turn()):
 		return
 	var state := _hint_position if _hint_position else game
-	var level: Dictionary = campaign_level if campaign_index>=0 else Stockfish.LEVELS[difficulty]
+	var level: Dictionary = campaign_level if in_campaign else Stockfish.LEVELS[difficulty]
 	if _hint_position:
 		level = Stockfish.HINT
 	var move := engine.poll_move(state,level,clock)
@@ -405,7 +420,7 @@ func _start_game(path: String) -> void:
 		_update_input_position()
 	else:
 		_previous_setup.clear()
-		if hud.modal in ["campaign_setup","campaign"]:
+		if hud.modal in ["campaign_setup","campaign","challenge"]:
 			_start_campaign_game()
 		else:
 			computer_side = -menu_color if menu_computer else 0
@@ -427,6 +442,9 @@ func _start_game(path: String) -> void:
 
 
 func _open_campaign() -> void:
+	if in_archive:
+		_close_archive()
+		return
 	_campaign_origin = hud.modal
 	_show_progress = false
 	engine_missing = false
@@ -444,7 +462,24 @@ func _campaign_setup() -> void:
 
 func _campaign_action(key: String) -> void:
 	var setup := hud.modal=="campaign_setup"
-	if key=="cancel":
+	if hud.modal=="challenge":
+		if key=="cancel":
+			engine_missing = false
+			hud.modal = "campaign_setup" if challenge_from_setup else "campaign"
+		elif key=="campaign_play":
+			_request_engine()
+	elif not setup and key.begins_with("review_"):
+		var number := key.trim_prefix("review_")
+		if number.is_valid_int():
+			_open_archive(number.to_int())
+	elif key.begins_with("challenge_"):
+		var index := key.trim_prefix("challenge_").to_int()
+		var run := Campaign.new(campaign_army,campaign_time) if setup else campaign
+		if run.can_challenge(index):
+			challenge_target = index
+			challenge_from_setup = setup
+			hud.modal = "challenge"
+	elif key=="cancel":
 		engine_missing = false
 		if setup and campaign:
 			hud.modal = "campaign"
@@ -452,12 +487,14 @@ func _campaign_action(key: String) -> void:
 			hud.modal = _campaign_origin
 			if hud.modal=="" and game.result.is_empty():
 				clock.start()
+			elif _campaign_review_pending:
+				_start_analysis()
 	elif key=="campaign_play":
-		if setup or (campaign.wins<Campaign.TOTAL and (campaign_index<0 or not game.result.is_empty())):
+		if setup or (campaign.wins<Campaign.TOTAL and (not in_campaign or not game.result.is_empty())):
 			_request_engine()
-	elif key=="main_menu" and campaign_index>=0:
+	elif key=="main_menu" and in_campaign:
 		_leave_campaign()
-	elif key=="new_campaign" and not setup and campaign_index<0:
+	elif key=="new_campaign" and not setup and not in_campaign:
 		_campaign_setup()
 	elif setup:
 		var army := key.trim_prefix("army_")
@@ -476,28 +513,96 @@ func _request_engine() -> void:
 
 
 func _start_campaign_game() -> void:
-	if campaign_index<0:
+	if not in_campaign:
 		_regular_visuals = _visuals()
 		# Keep the time spent before opening New game in the separate ordinary save.
 		if started and game.result.is_empty():
 			_save()
-	if hud.modal=="campaign_setup":
+	var challenge := hud.modal=="challenge"
+	if hud.modal=="campaign_setup" or (challenge and challenge_from_setup):
 		campaign = Campaign.new(campaign_army,campaign_time)
-	campaign_index = campaign.wins
-	var step := Campaign.step(campaign_index)
-	campaign_level = Stockfish.campaign_level(step.elo)
+	if challenge:
+		if in_campaign and game.result.is_empty():
+			_save()
+		campaign.start_challenge(challenge_target)
 	if campaign.match_data.is_empty():
 		game = Chess.new()
 		clock = MatchClock.new(campaign.preset)
 		show_opening = menu_show_opening
 	else:
 		_load_match(campaign.match_data)
+	_set_campaign_step(campaign.current)
+
+
+func _set_campaign_step(index: int) -> void:
+	campaign_index = index
+	var step := Campaign.step(index)
+	campaign_level = Stockfish.campaign_level(step.elo)
 	evaluate_moves = false
 	computer_side = -step.side
 	stage.set_piece_set(step.side,campaign.army)
 	stage.set_piece_set(computer_side,step.army)
 	stage.environment = step.environment
 	stage.night = step.night
+
+
+func _open_archive(index: int) -> void:
+	var saved := campaign.review(index)
+	if saved.is_empty():
+		return
+	# Keep the paused board, including an unfinished challenge or a different
+	# game's postgame review. The campaign save always belongs to that board.
+	if started and game.result.is_empty():
+		_save()
+	_before_archive = {"game":game, "clock":clock, "computer_side":computer_side,
+		"difficulty":difficulty, "evaluate_moves":evaluate_moves, "show_opening":show_opening,
+		"index":campaign_index, "level":campaign_level, "pending":_campaign_review_pending,
+		"analyzing":not _ungraded.is_empty(), "started":started, "ply":view_ply,
+		"panel":hud.panel_open, "scroll":hud.scroll, "visuals":_visuals(),
+		"flipped":stage.flipped, "yaw":stage.yaw, "elevation":stage.elevation,
+		"zoom":stage.zoom, "focus":stage.focus}
+	if not in_campaign:
+		_regular_visuals = _before_archive.visuals
+	_clear_hint()
+	_stop_analysis()
+	_load_match(saved)
+	_set_campaign_step(index)
+	started = true
+	hud.game = game
+	hud.panel_open = true
+	hud.modal = ""
+	_refresh(game.history.size())
+	stage.reset_view()
+	_start_analysis()
+
+
+func _close_archive() -> void:
+	_stop_analysis()
+	var previous := _before_archive
+	_before_archive = {}
+	_load_match(previous)
+	campaign_index = previous.index
+	campaign_level = previous.level
+	_campaign_review_pending = previous.pending
+	started = previous.started
+	hud.game = game
+	hud.panel_open = previous.panel
+	hud.modal = "campaign"
+	_restore_visuals(previous.visuals)
+	if not in_campaign:
+		_regular_visuals = {}
+	_refresh(previous.ply)
+	hud.scroll = previous.scroll
+	if stage.rotating:
+		stage.rotating.kill()
+	stage.flipped = previous.flipped
+	stage.yaw = previous.yaw
+	stage.elevation = previous.elevation
+	stage.zoom = previous.zoom
+	stage.focus = previous.focus
+	stage.frame()
+	if previous.analyzing:
+		_start_analysis()
 
 
 func _leave_campaign() -> void:
@@ -513,10 +618,7 @@ func _leave_campaign() -> void:
 	_load_match(saved)
 	hud.game = game
 	hud.modal = "new" if saved.is_empty() else "resume"
-	stage.set_piece_set(1,_regular_visuals.white_piece_set)
-	stage.set_piece_set(-1,_regular_visuals.black_piece_set)
-	stage.environment = _regular_visuals.environment
-	stage.night = _regular_visuals.night
+	_restore_visuals(_regular_visuals)
 	_regular_visuals.clear()
 	_refresh()
 	stage.reset_view()
@@ -537,12 +639,23 @@ func _finish_game() -> void:
 	_save()
 	_clear_premoves()
 	engine.close()
-	_view_history(game.history.size())
+	# A computer move can finish while an earlier position is on screen.
+	if in_history():
+		_refresh()
+	if game.reason=="Checkmate":
+		stage.kneel(game.turn)
 	hud.banner.play(game,computer_side)
 	_play(RESULT_SOUNDS[hud.banner.outcome])
-	if campaign_index>=0:
+	if in_campaign:
 		_show_progress = true
-		return
+		# Wait for Review game so advancing or retrying skips the searches.
+		_campaign_review_pending = true
+	else:
+		_start_analysis()
+
+
+func _start_analysis() -> void:
+	_campaign_review_pending = false
 	for i in game.history.size():
 		if game.history[i].get("grade") not in Stockfish.GRADES:
 			_ungraded.append(i)
@@ -551,6 +664,7 @@ func _finish_game() -> void:
 
 
 func _stop_analysis() -> void:
+	_campaign_review_pending = false
 	_ungraded.clear()
 	_review_position = null
 	_analysis_failures = 0
@@ -582,13 +696,14 @@ func _poll_analysis() -> void:
 
 
 func _save(accepted: Chess = null) -> void:
+	if in_archive:
+		return
 	var position := accepted if accepted else game
-	if campaign_index>=0:
+	if in_campaign:
 		if position.result.is_empty():
 			save_failed = not campaign.save(campaign_path,position,clock,show_opening)
 		else:
-			# Idempotent even if we close mid-animation, review the result, or leave for the menu.
-			campaign.wins = campaign_index+int(position.winner==-computer_side)
+			campaign.finish(campaign_index,position.winner==-computer_side,position,clock,show_opening)
 			save_failed = not campaign.save(campaign_path)
 		return
 	if save_path.is_empty():
@@ -623,14 +738,21 @@ func _apply_setup(options: Dictionary) -> void:
 
 func _visuals() -> Dictionary:
 	return {"white_piece_set":stage.piece_set(1), "black_piece_set":stage.piece_set(-1),
-		"environment":stage.environment, "night":stage.night}
+		"environment":stage.environment, "night":stage.night, "show_coordinates":show_coordinates}
+
+
+func _restore_visuals(visuals: Dictionary) -> void:
+	stage.set_piece_set(1,visuals.white_piece_set)
+	stage.set_piece_set(-1,visuals.black_piece_set)
+	stage.environment = visuals.environment
+	stage.night = visuals.night
 
 
 func _save_settings() -> void:
 	if settings_path.is_empty():
 		return
 	var settings := _setup_values()
-	settings.merge(_regular_visuals if campaign_index>=0 else _visuals())
+	settings.merge(_regular_visuals if in_campaign else _visuals())
 	settings.sound = sound
 	settings.music_volume = music_volume
 	settings.effects_volume = effects_volume
@@ -658,31 +780,26 @@ func _set_volume(key: String, level: int) -> void:
 	AudioServer.set_bus_mute(index,level==0)
 
 
-func _effect(cue: String) -> AudioStreamWAV:
-	const CHECK_TONES := [440,660,880]
+func _pick_sound() -> AudioStreamWAV:
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = 24000
-	var picking := cue=="pick"
-	var frames := roundi(stream.mix_rate*(.12 if picking else .5))
+	var frames := roundi(stream.mix_rate*.12)
 	var samples := PackedByteArray()
 	samples.resize(frames*2)
-	var noise := RandomNumberGenerator.new()
-	noise.seed = 51
+	# A muted tap with a soft onset and a quickly damped upper tone.
 	for i in frames:
 		var t := float(i)/stream.mix_rate
-		var v := 0.
-		if picking:
-			# A muted tap with a soft onset and a quickly damped upper tone.
-			var onset := smoothstep(0.,.003,t)
-			v = onset*(.24*sin(TAU*t*155)*exp(-t*58)+.09*sin(TAU*t*270)*exp(-t*105))
-		else:
-			for f in CHECK_TONES:
-				v += sin(TAU*t*f)*exp(-t*11)/CHECK_TONES.size()
-			v += noise.randf_range(-.55,.55)*exp(-t*152)
+		var onset := smoothstep(0.,.003,t)
+		var v := onset*(.24*sin(TAU*t*155)*exp(-t*58)+.09*sin(TAU*t*270)*exp(-t*105))
 		samples.encode_s16(i*2,clampi(int(v*11500),-32767,32767))
 	stream.data = samples
 	return stream
+
+
+func _play_pick() -> void:
+	if sound:
+		piece_audio.pick.play()
 
 
 func _play(stream: AudioStream) -> void:
@@ -702,7 +819,7 @@ func _next_track() -> AudioStream:
 
 
 func _mix_music(delta: float) -> void:
-	var menu := hud.modal in ["new","resume"] or (campaign_index<0 and hud.modal in ["campaign","campaign_setup"])
+	var menu := hud.modal in ["new","resume"] or (not in_campaign and hud.modal in ["campaign","campaign_setup","challenge"])
 	var step := delta/MUSIC_FADE_SECONDS if sound else 1.
 	var menu_target := MENU_GAIN if sound and menu else 0.
 	menu_music.set_level(move_toward(menu_music.volume_linear,menu_target,step*MENU_GAIN))
@@ -807,7 +924,7 @@ func _set_targets(sq: int) -> void:
 func select(sq: int) -> void:
 	_set_targets(sq if _can_select() else -1)
 	if selected>=0:
-		_play(effects.pick)
+		_play_pick()
 
 
 func destination(sq: int) -> void:
@@ -882,7 +999,7 @@ func execute(move: Dictionary) -> void:
 		_update_input_position()
 		clock.start()
 		if live and game.check:
-			_play(effects.check)
+			_play(preload("res://assets/check.ogg"))
 		if not premoves.is_empty() and not computer_turn():
 			execute(premoves.pop_front())
 
@@ -894,13 +1011,11 @@ func _action(key: String) -> void:
 	if busy and key not in ["reset","flip","sound","volume","panel","day","night"] \
 			and not (hud.modal=="promote" and key.is_valid_int()):
 		return
-	if hud.modal in ["campaign_setup","campaign"]:
+	if hud.modal in ["campaign_setup","campaign","challenge"]:
 		if not busy:
 			_campaign_action(key)
 		return
-	if campaign_index>=0 and (key in ["visuals","day","night","new","confirm","resume","continue_local",
-			"computer","local","white","black","evaluate"] or key.get_slice("_",0) in ["white","black","environment","time"]
-			or key.begins_with("level")):
+	if in_campaign and key in ["visuals","new"]:
 		return
 	if hud.credits.visible or key=="credits":
 		hud.hits.clear()
@@ -930,7 +1045,9 @@ func _action(key: String) -> void:
 		"campaign":
 			_open_campaign()
 		"main_menu":
-			if campaign_index>=0:
+			if in_archive:
+				_close_archive()
+			elif in_campaign:
 				_leave_campaign()
 		_ when key.begins_with("history_"):
 			_view_history(key.trim_prefix("history_").to_int())
@@ -942,16 +1059,9 @@ func _action(key: String) -> void:
 				_save_settings()
 			elif started and hud.modal=="":
 				show_opening = not show_opening
+				if in_archive:
+					return
 				menu_show_opening = show_opening
-				_save_settings()
-				_save()
-		"evaluate":
-			if hud.modal=="new" and menu_computer:
-				menu_evaluate = not menu_evaluate
-				_save_settings()
-			elif started and hud.modal=="" and computer_side!=0 and game.result.is_empty():
-				evaluate_moves = not evaluate_moves
-				menu_evaluate = evaluate_moves
 				_save_settings()
 				_save()
 		"hint":
@@ -988,6 +1098,9 @@ func _action(key: String) -> void:
 			if hud.modal=="" and in_history():
 				_view_history(game.history.size())
 				return
+			if hud.modal=="" and in_archive:
+				_close_archive()
+				return
 			hud.banner.hide()
 			if hud.modal=="new" and not _previous_setup.is_empty():
 				_apply_setup(_previous_setup)
@@ -1006,15 +1119,6 @@ func _action(key: String) -> void:
 			_clear_premoves()
 		"reset","flip":
 			stage.reset_view(key=="flip")
-		_ when key.get_slice("_",0) in ["white","black"] and key.get_slice("_",1) in Stage.ARMIES:
-			stage.set_piece_set(1 if key.begins_with("white_") else -1,key.get_slice("_",1))
-			_save_settings()
-		_ when key.begins_with("environment_"):
-			stage.environment = key.trim_prefix("environment_")
-			_save_settings()
-		"day","night":
-			stage.night = key=="night"
-			_save_settings()
 		"visuals","volume":
 			hud.hits.clear()
 			hud.visuals_open = key=="visuals"
@@ -1026,7 +1130,7 @@ func _action(key: String) -> void:
 			sound = not sound
 			_save_settings()
 			if sound:
-				_play(effects.pick)
+				_play_pick()
 			else:
 				_mix_music(0.)
 				_stop_sounds()
@@ -1051,6 +1155,40 @@ func _action(key: String) -> void:
 				_refresh()
 				clock.start()
 				_prepare_hint(game)
+		"retry":
+			engine.close()
+			engine.path = Stockfish.executable()
+			_prepare_hint(game)
+			hud.modal = ""
+			clock.start()
+		_ when not in_campaign:
+			_single_match_action(key)
+
+
+# Only standalone games expose custom rules, appearance and engine assistance.
+func _single_match_action(key: String) -> void:
+	match key:
+		"evaluate":
+			if hud.modal=="new" and menu_computer:
+				menu_evaluate = not menu_evaluate
+				_save_settings()
+			elif started and hud.modal=="" and computer_side!=0 and game.result.is_empty():
+				evaluate_moves = not evaluate_moves
+				menu_evaluate = evaluate_moves
+				_save_settings()
+				_save()
+		_ when key.get_slice("_",0) in ["white","black"] and key.get_slice("_",1) in Stage.ARMIES:
+			stage.set_piece_set(1 if key.begins_with("white_") else -1,key.get_slice("_",1))
+			_save_settings()
+		_ when key.begins_with("environment_"):
+			stage.environment = key.trim_prefix("environment_")
+			_save_settings()
+		"day","night":
+			stage.night = key=="night"
+			_save_settings()
+		"coordinates":
+			show_coordinates = not show_coordinates
+			_save_settings()
 		"new":
 			_previous_setup = _setup_values()
 			engine_missing = false
@@ -1074,18 +1212,14 @@ func _action(key: String) -> void:
 				_request_engine()
 			else:
 				_start_game("")
-		"retry","continue_local":
+		"continue_local":
 			engine.close()
-			if key=="continue_local":
-				_clear_hint()
-				computer_side = 0
-				_clear_premoves()
-				evaluate_moves = false
-				_save()
-				started = true
-			else:
-				engine.path = Stockfish.executable()
-				_prepare_hint(game)
+			_clear_hint()
+			computer_side = 0
+			_clear_premoves()
+			evaluate_moves = false
+			_save()
+			started = true
 			hud.modal = ""
 			clock.start()
 
@@ -1098,7 +1232,8 @@ func _refresh(ply := -1) -> void:
 	_clear_premoves()
 	view_ply = game.history.size() if ply<0 else ply
 	hud.reveal_move(view_ply)
-	stage.populate(view_board)
+	var reviewing_mate := ply==game.history.size() and game.reason=="Checkmate"
+	stage.populate(view_board,game.turn if reviewing_mate else 0)
 
 
 func _drag_volume(x: float) -> void:
@@ -1110,7 +1245,7 @@ func _finish_volume_drag() -> void:
 	# Apply changes live and save once when the user releases the slider.
 	_save_settings()
 	if pressed=="effects_volume" and effects_volume>0 and not audio.playing:
-		_play(effects.pick)
+		_play_pick()
 	pressed = ""
 
 

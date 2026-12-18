@@ -1,13 +1,14 @@
-"""Wheeled dragon ship. The ram swings in the open bay under the deck."""
-from math import sin, cos, tau, pi, sqrt
-
-from forge import V, WOOD, HORSE, SKIN, IRON, GOLD, VOID, SILVER, TRIM, CLOTH, PLUME, JADE
+"""Wolf-headed siege ram with shielded oak trestles and a raven pennon."""
+from math import cos, sin, tau, pi, sqrt, radians
+from forge import V, WOOD, HORSE, SKIN, IRON, GOLD, VOID, HIDE, TRIM, CLOTH, PLUME, JADE, FELT
 from rook import SiegePart, bolt
 from soldier import tube
+from soldier_motion import curve
 from soldier_surfaces import armor_material
 import rook_carriage
 import rook_ram
 import rook_motion
+import vikings_wolf
 
 SIDES=(-1,1)
 UP=V((0,0,1))
@@ -48,149 +49,80 @@ def shield(p,at,n,r,offset):
     bolt(p,c+r*.27*n,n,.007,GOLD)
 
 
-def hull(s,t,h):
-    # The strakes draw up to a pair of narrow stems. An arch at each end
-    # leaves a clear channel for the iron ram at full extension and recoil.
-    y=t*(.406+.081*h)
-    x=(.183+.094*h)*sqrt(1-.999*t*t)
-    sheer=t*t*(.04+.078*t**4)
-    arch=max(0,min(1,(abs(t)-.603)*4.4))
-    z=.249+.485*h+sheer+(.347-.22*sheer)*arch*(1-h)
-    return V((s*x,y,z))
-
-
-def planking(p,s):
-    # Lapstrake planks have a step at the overlap. UVs follow the sweep
-    # of the grain right up to the sharp bend at the stem and sternpost.
-    for i in range(9):
-        rows=[]
-        for k in range(41):
-            t=sin(pi*(k-20)/40)
-            n=V((s*cos(t*pi*.5),.6*t,0)).normalized()
-            a=hull(s,t,i/9)
-            b=hull(s,t,(i+1)/9)
-            rows.append([a-.023*n,a+.003*n,a.lerp(b,.11)+.007*n,b,b-.023*n][::-s])
-        def grain(pt):
-            return .1+i*.09+(pt.z-.24-.485*i/9)*1.36,.5+pt.y*.95
-        p.rings(rows,[WOOD,SKIN,WOOD,HORSE][i%4],False,True,grain)
-        path=[hull(s,sin(pi*(k-20)/40),i/9) for k in range(41)]
-        tube(p,TRIM if i in [1,7] else VOID,path,.0035,5)
-        if i<5:
-            for t in [-.58,-.26,0,.26,.58]:
-                q=hull(s,t,(i+.4)/9)
-                bolt(p,q+X*s*.006,(s,0,0),.005,IRON)
-    for h,mat,r in [(1,VOID,.016),(1.023,GOLD,.004),(.96,CLOTH,.009)]:
-        tube(p,mat,[hull(s,sin(pi*(k-22)/44),h) for k in range(45)],r,8)
-    for k in range(-2,3):
-        t=.389*k
-        pt=hull(s,t,.806)
-        n=V((s*sqrt(1-t*t),.64*t,0)).normalized()
-        p.rod(IRON,pt-.014*n,pt+.045*n,.027,n=10)
-        shield(p,pt+n*.049,n,.092,k*pi/4)
+def trestle(p,s):
+    # Raked posts straddle the swinging beam. Iron shoes pin their feet
+    # to the sills and a pair of braces runs down to a common heel.
+    n=s*X
+    p.box(HORSE,(s*.21,0,.257),(.083,.704,.054),.005)
     for d in SIDES:
-        # Diagonal timber knees and wrought straps transfer the load to
-        # the axle beds. The longest knees frame the openings at the ends.
-        p.beam(WOOD,(s*.159,d*.211,.24),(s*.171,d*.204,.715),.053,.053,.003)
-        p.beam(WOOD,(s*.167,d*.206,.269),(s*.163,-d*.198,.677),.045,.051)
-        start,end=V((s*.179,d*.266,.228)),V((s*.143,d*.353,.626))
-        p.beam(IRON,start,end,.032,.039)
-        for t in (.15,.58,.91):
-            bolt(p,start.lerp(end,t)+X*s*.015,(s,0,0),.009,GOLD)
-
-
-def deck(p):
+        foot=V((s*.21,d*.289,.235))
+        top=V((s*.21,d*rook_ram.SPAN,.736))
+        p.beam(WOOD,foot,top,.076,.079,.005)
+        p.beam(SKIN,(s*.21,d*.016,.278),(s*.21,d*.211,.638),.057,.055,.005)
+        for t in (.103,.848):
+            center=foot.lerp(top,t)
+            p.box(IRON,center,(.086,.087,.055),.003,(d*10.85,0,0))
+            bolt(p,center+.043*n,n,.011,TRIM)
+            bolt(p,center+d*.044*Y,d*Y,.009,GOLD)
+        for i in range(4):
+            pt=foot.lerp(top,.242+i*.018)
+            tube(p,JADE,[pt+V((x*.041,y*.042,d*y*.008)) for x,y in
+                 [(1,.8),(.8,1),(-.8,1),(-1,.8),(-1,-.8),(-.8,-1),(.8,-1),(1,-.8)]],.0046,6,True)
+    p.box(WOOD,(s*.211,0,.685),(.079,.557,.069),.005)
+    # Painted caps on the side rails identify the army from overhead.
+    rail=V((s*.211,0,.721))
+    p.box(CLOTH,rail,(.068,.307,.006),.002)
+    braid(p,rail-.15*Y+.005*UP,rail+.15*Y+.005*UP,UP,.021)
     for d in SIDES:
-        p.box(WOOD,(0,d*rook_ram.SPAN,.715),(.471,.049,.05),.003)
-        p.box(IRON,(0,d*.301,.657),(.317,.037,.041),.004)
-        # A dark timber arch over the opening of the ram bay.
+        p.box(IRON,rail+d*.26*Y-.036*UP,(.084,.021,.074),.003)
+        bolt(p,rail+d*.26*Y+.001*UP,UP,.008,GOLD)
+    p.box(WOOD,(s*.26,0,.537),(.035,.657,.073),.004)
+    for i in (-1,1,0):
+        at=V((s*(.284 if i else .309),i*.223,.52 if i else .544))
+        p.rod(IRON,at-n*.047,at,.027,n=12)
+        shield(p,at,n,.114 if i else .137,i*pi/3)
+
+
+def braid(p,start,end,n,width):
+    # Interlaced gilt bands on the exposed beams.
+    axis=(end-start).normalized()
+    across=axis.cross(n)
+    for side in SIDES:
+        line=[]
+        for k in range(49):
+            a=k*tau/12
+            line.append(start.lerp(end,k/48)+side*(width*sin(a)*across+.003*cos(a)*n))
+        tube(p,GOLD,line,.003,6)
+
+
+def yoke(p):
+    # Two open crossbeams carry the suspension. The iron straps reach
+    # down to the chain pins, leaving room between them for the ears.
+    for d in SIDES:
+        c=V((0,d*rook_ram.SPAN,.741))
+        p.box(HORSE,c,(.567,.076,.066),.004)
         for s in SIDES:
-            p.beam(SKIN,(s*.199,d*.235,.424),(s*.135,d*.321,.638),.049,.045)
-            p.beam(WOOD,(s*.122,d*.316,.638),(s*.064,d*.441,.772),.05,.034)
-        for z in [.675,.724,.767]:
-            p.box(TRIM,(0,d*(.339+(z-.676)*1.04),z),(.245-.91*(z-.675),.035,.03),.003)
-    for i in range(-8,9):
-        y=.051*i
-        w=.26*sqrt(1-(y/.463)**2)
-        z=.749+.05*(y/.443)**4
-        p.box(HORSE if i%3 else WOOD,(0,y,z),(w*2,.05,.02),.002)
-        for s in SIDES:
-            bolt(p,(s*(w-.034),y,z+.01),UP,.004)
-    p.box(WOOD,(0,-.047,.788),(.107,.18,.058),.006)
-    for s in SIDES:
-        p.box(IRON,(s*.04,-.047,.8),(.023,.185,.038),.004)
-        for d in SIDES:
-            bolt(p,(s*.04,-.046+d*.062,.82),UP,.008,TRIM)
-
-
-def serpent(p,profile,mat):
-    # The x-axis runs through the carving. The other axis follows its
-    # spine so the section stays continuous through the tightest curves.
-    path=[V((0,y,z)) for y,z,w,h in profile]
-    rows=[]
-    for i,(_,_,w,h) in enumerate(profile):
-        dz=path[min(i+1,len(path)-1)]-path[max(i-1,0)]
-        side=dz.cross(X).normalized()
-        rows.append([path[i]+X*w*cos(tau*j/16)+side*h*sin(tau*j/16) for j in range(16)])
-    p.rings(rows,mat)
-    return rows
-
-
-def prow(p):
-    spine=serpent(p,[(.364,.66,.036,.029),(.423,.717,.045,.048),
-                    (.473,.792,.047,.052),(.461,.856,.043,.047),
-                    (.409,.916,.04,.04),(.376,.974,.033,.037),
-                    (.386,1.032,.037,.045),(.419,1.065,.041,.045),
-                    (.458,1.059,.04,.041),(.493,1.042,.033,.029),
-                    (.543,1.045,.029,.025),(.558,1.065,.036,.028),
-                    (.566,1.077,.032,.015)],HORSE)
-    for k in [0,8,4,12]:
-        tube(p,GOLD,[row[k] for row in spine],.0055)
-    for k in [2,3,4,5]:
-        tube(p,TRIM,spine[k],.005,7,True)
-    # Open jaws, bronze-capped snout, curled lower lip and inlaid teeth.
-    serpent(p,[(.414,1.027,.027,.023),(.449,1.001,.032,.019),
-          (.489,.979,.028,.013),(.534,.966,.024,.012),(.547,.975,.017,.008)],TRIM)
-    p.ball(GOLD,(0,.552,1.057),(.038,.029,.022))
-    for s in SIDES:
-        p.ball(VOID,(s*.031,.559,1.055),(.008,.012,.007),n=10,m=5)
-        p.ball(VOID,(s*.038,.443,1.064),(.01,.024,.019),n=12,m=6)
-        p.ball(GOLD,(s*.045,.449,1.063),(.007,.013,.011),n=10,m=6)
-        p.ball(IRON,(s*.051,.452,1.063),(.003,.004,.008),n=8,m=4)
-        tube(p,TRIM,[(s*.045,.484,1.064),(s*.042,.441,1.089),
-             (s*.041,.387,1.102),(s*.034,.363,1.13)],.008)
-        p.rod(GOLD,(s*.035,.394,1.071),(s*.061,.319,1.147),.019,.0008,9)
-        for y,z,h in [(.488,1.025,.023),(.518,1.025,.02),(.54,1.026,.034)]:
-            p.rod(SILVER,(s*.016,y,z),(s*.016,y-.007,z-h),.008,.0008,7)
-        # Chased double braid on the cheeks of the curling neck.
-        for d in SIDES:
-            path=[]
-            for i in range(26):
-                k=1+int(i/5)
-                row=spine[k][0 if s>0 else 8].lerp(spine[k+1][0 if s>0 else 8],i%5/5)
-                path.append(row+V((s*.004,d*.015*sin(i*pi/5),.006*cos(i*pi/5))))
-            tube(p,GOLD,path,.0034,6)
-    for y,z in [(.361,.929),(.341,.972),(.346,1.025),(.371,1.06)]:
-        p.rod(TRIM,(0,y+.021,z),(0,y-.039,z+.032),.022,.001,7)
-
-
-def stern(p):
-    # Taper the tail into a spiral rising above the rear rail.
-    path=[(-.362,.656,.034,.036),(-.429,.74,.044,.043),(-.479,.815,.041,.042)]
-    for i in range(32):
-        u=i/31
-        a=pi-.38-u*tau*1.19
-        r=.113*(1-u)+.019
-        path.append((-.365+cos(a)*r,.858+sin(a)*r,.035-.024*u,.036-.024*u))
-    rows=serpent(p,path,HORSE)
-    for i in [0,4,8,12]:
-        tube(p,GOLD,[row[i] for row in rows],.0044)
-    for row in rows[2::4]:
-        tube(p,TRIM,row,.004,6,True)
-    p.ball(GOLD,(0,*path[-1][:2]),(.022,.022,.022))
+            shoe=c+s*.211*X
+            p.box(IRON,shoe,(.09,.084,.076),.004)
+            bolt(p,shoe+.038*UP,UP,.017,TRIM)
+            bolt(p,shoe+.042*d*Y,d*Y,.014,GOLD)
+            p.box(TRIM,c+s*.272*X,(.017,.08,.07),.002)
+            bearing=c+s*rook_ram.PIN*X
+            p.box(IRON,bearing-.006*UP,(.04,.08,.086),.003)
+            bolt(p,bearing+.037*UP,UP,.01,GOLD)
+            bolt(p,bearing+.04*d*Y,d*Y,.009,TRIM)
+        # Carry the shield colors up onto the front of each crossbeam.
+        face=c+.039*d*Y
+        p.box(CLOTH,face,(.328,.004,.047),.001)
+        braid(p,face-.16*X+.005*d*Y,face+.16*X+.005*d*Y,d*Y,.015)
+    # Foot of the standard, socketed in the rear beam.
+    c=V((0,-rook_ram.SPAN,.774))
+    p.rod(IRON,c-.005*UP,c+.02*UP,.039,.026,12)
+    p.rod(TRIM,c+.012*UP,c+.021*UP,.028,n=12)
 
 
 def raven(p,point,side):
-    # Appliqué raven. Each flight feather follows the belly of the sail.
+    # Appliqué raven. Follow the folds of the wool on both sides.
     def polygon(mat,points):
         base=len(p.verts)
         verts=[point(x,z) for x,z in points]
@@ -205,89 +137,83 @@ def raven(p,point,side):
                 x=s*(.06*(1-t)+u*t)
                 h=(.035-.063*i)*(1-t)+z*t+.037*t*(t-1)
                 return (x,h),(x-s*t*.087,h-.091)
-            # Extra spans follow the cambers of the sail on both faces.
             for j in range(8):
                 a,b=feather(j/8)
                 c,d=feather((j+1)/8)
-                polygon(VOID,[a,b,d,c])
-            tube(p,GOLD,[point(*feather(j/8)[0]) for j in range(9)],.0025)
+                polygon(FELT,[a,b,d,c])
+            tube(p,GOLD,[point(*feather(j/8)[0]) for j in range(9)],.0016)
     polygon(VOID,[(-.084,.073),(.03,.16),(.089,.062),(.061,-.24),
                   (.114,-.351),(-.119,-.351),(-.061,-.241)])
     polygon(VOID,[(-.074,.061),(-.049,.199),(.045,.208),(.145,.126),(.037,.13),(.043,.009)])
-    p.ball(GOLD,point(.014,.159),(.01,.007,.01),n=8,m=5)
+    p.ball(GOLD,point(.014,.159),(.005,.003,.005),n=8,m=5)
 
 
-def sail(p):
-    # Cloth is laced to the yard at ten points and pulled taut at the clews.
-    def pt(x,z):
-        w=.349-.017*z-.023*(1-z*z)
-        y=-.017+.168*(1-z*z)*(1-.76*x*x)+.013*cos(7*pi*x+z)*x*x
-        return V((x*w,y,1.159+.298*z+.037*(1-x*x)*max(0,-z)))
-    for side in SIDES:
-        base=len(p.verts)
-        for j in range(25):
-            for i in range(43):
-                p.verts.append(pt(i/21-1,j/12-1)+Y*.001*side)
-                if i and j:
-                    a=base+(j-1)*43+i-1
-                    mat=PLUME if (i-1)//6%2 else CLOTH
-                    if j in [1,24] or i in [1,42]:
-                        mat=TRIM
-                    p.face([a,a+43,a+44,a+1][::side],mat,True)
-        def face(x,z):
-            return pt(x*side,z)+Y*side*.005
-        for i in range(-5,6,2):
-            for s in SIDES:
-                tube(p,TRIM,[face(i/7+s*.012,k/12) for k in range(-11,12)],.0022,5)
-        for s in SIDES:
-            tube(p,GOLD,[face(s*.942,k/12) for k in range(-11,12)],.0037)
-            for line in [0,.098]:
-                tube(p,GOLD,[face(k/21,s*(.909-line)) for k in range(-20,21)],.0032)
-            tube(p,TRIM,[face((k-20)/21,s*(.82+.084*(k%2))) for k in range(41)],.0023)
-        for h,r,mat in [(.754,.004,TRIM),(.69,.005,GOLD)]:
-            tube(p,mat,[face(h*sin(i*tau/48),h*cos(i*tau/48)) for i in range(48)],r,6,True)
-        raven(p,lambda x,z: face(x,z)+Y*side*.005,side)
-
-
-def rig(p):
-    p.rod(WOOD,(0,-.049,.778),(0,-.049,1.537),.023,.014,16)
-    for z in (.824,.879,1.392,1.46,1.524):
-        p.rod(TRIM,(0,-.049,z-.009),(0,-.049,z+.009),.025 if z<1 else .019)
-    p.ball(GOLD,(0,-.049,1.545),(.02,.02,.027))
-    p.rod(WOOD,(-.396,-.018,1.481),(.396,-.018,1.481),.014,n=16)
-    for i in range(-5,6):
-        x=i*.064
-        tube(p,JADE,[(x,-.021,1.442),(x,-.034,1.481),(x,-.022,1.497),
-                     (x,-.004,1.488),(x,-.011,1.442)],.0045,6)
+def pennon(p):
+    foot=p.pivot
+    p.rod(WOOD,foot,foot+.41*UP,.016,.009)
+    for h in (.025,.052,.143,.249,.355,.389):
+        r=.022 if h<.1 else .014
+        p.rod(TRIM,foot+(h-.006)*UP,foot+(h+.006)*UP,r)
+    p.ball(GOLD,foot+.413*UP,(.018,.018,.024))
+    p.rod(TRIM,foot+.421*UP,foot+.471*UP,.014,.0005,8)
+    # A tapered fly with two scalloped tails. The raven from the old
+    # field standard is stitched into the wider panel against the pole.
+    def cloth(u,v):
+        t=u-.20*max(0,2*u-1)*(1-abs(v))
+        return foot+V((.01+.39*t,-.155*t+.028*sin(tau*t*1.18)+.007*t*sin(7*t+3*v),
+                       .253-.024*t+.116*v*(1-.29*t)+.011*sin(9*t)*t))
     for s in SIDES:
-        p.rod(GOLD,(s*.36,-.018,1.481),(s*.404,-.018,1.481),.018,.009)
-        tube(p,JADE,[(s*.351,-.018,1.481),(0,-.045,1.527)],.0048)
-        for d in SIDES:
-            tube(p,JADE,[(s*.32,-.018,1.481),(s*.304,d*.161,1.09),
-                         (s*.19,d*.322,.743)],.0046,6)
-        for d in SIDES:
-            tube(p,JADE,[(s*.364,-.01,.862),(s*.246,d*.193,.718)],.0045,6)
+        for i in range(35):
+            for j in range(25):
+                p.verts.append(cloth(i/34,j/12-1)+s*.0008*Y)
+                if i and j:
+                    mat=CLOTH
+                    if j in (1,24) or i in (1,34):
+                        mat=TRIM
+                    elif j in (2,23) or i in (2,33):
+                        mat=PLUME
+                    k=len(p.verts)-1
+                    p.face([k-26,k-1,k,k-25][::-s],mat,True)
+        raven(p,lambda x,z: cloth(.337+.414*x*s,1.61*z)+Y*s*.004,s)
+    for v in (-.89,0,.89):
+        q=cloth(0,v)
+        tube(p,HIDE,[q+V((.01,0,0)),q+V((-.01,-.016,0)),q+V((-.027,0,0)),
+                     q+V((-.01,.016,0))],.004,6,True)
+
+
+def collapse(t,parts):
+    rook_motion.break_up(t,parts)
+    # The jaw lands on the deck after a short drop. As the log swings
+    # back, lower the bearings by the rise of the pendulum as well.
+    angle,drop=curve(t,[(0,0,0),(7,5,0),(10,10,0),(16,30,.026),
+                        (23,46,.045),(27,42,.031),(31,45,.045)])
+    lift=(rook_ram.PIVOT-rook_ram.HEIGHT)*(1-cos(radians(angle)))
+    offset=(0,parts['joists'][1][1],-drop-lift)
+    parts['joists']=(rook_motion.ZERO,offset)
+    for s in SIDES:
+        parts['sling',s]=((-angle,0,0),offset)
+    parts['ram']=((angle,0,0),rook_motion.ZERO)
+    # The standard folds at its socket on the rear crossbeam.
+    parts['mast']=(parts['mast'][0],rook_motion.ZERO)
 
 
 def build():
-    armor_material('siege','Longship • strakes, gilt and woven wool')
+    armor_material('siege','Wolf ram • oak, wrought iron and gilt')
     root=SiegePart('Root')
     j={}
     def joint(key,name,pivot,parent):
         p=j[key]=SiegePart(name,pivot,root if parent is None else j[parent])
         return p
     rook_carriage.build(joint)
-    rook_ram.build(joint)
-    deck(joint('joists','Longship',(0,0,.715),'chassis'))
-    for s in SIDES:
-        planking(joint(('truss',s),'Strakes_'+str(s),(s*.191,0,.236),'chassis'),s)
-    prow(joint(('screen',1),'Dragon_prow',(0,.377,.68),'chassis'))
-    stern(joint(('screen',-1),'Coiled_stern',(0,-.377,.68),'chassis'))
-    rig(joint('mast','Yardarm',(0,-.049,.789),'joists'))
-    sail(joint('sail','Raven_sail',(0,-.018,1.481),'mast'))
+    rook_ram.suspended_log(joint)
+    vikings_wolf.build(joint('wolf','Wolf_head',(0,.4,rook_ram.HEIGHT),'ram'))
+    yoke(joint('joists','Oak_yoke',(0,0,rook_ram.PIVOT),'chassis'))
+    for s,label in [(-1,'Left'),(1,'Right')]:
+        trestle(joint(('truss',s),'Trestle_'+label,(s*.21,0,.235),'chassis'),s)
+    pennon(joint('mast','Raven_pennon',(0,-rook_ram.SPAN,.778),'joists'))
     root.finish()
     for part in j.values():
         part.finish()
         if part.mesh and part.mesh.validate():
             raise ValueError('Invalid geometry on '+part.obj.name)
-    rook_motion.animate(j)
+    rook_motion.animate(j,collapse)

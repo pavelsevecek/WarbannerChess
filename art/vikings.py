@@ -2,13 +2,18 @@
 from math import cos, sin, pi
 from forge import V, TAU, HIDE, WOOD, HORSE, GOLD, TRIM, CLOTH, PLUME, IRON, VOID, SILVER
 from soldier import tube, shell, edge, stud, gauntlet, MAIL, buckle
+from soldier_motion import curve
 from eastern_head import dress
 from vikings_head import head
 from vikings_arms import axe as pawn_weapon, sword as rider_weapon, shield, staff
 from vikings_royals import brooch, pelt
 
-# The axe follows the infantry cut, with no extra rotation at the wrist.
-weapon_pose=None
+
+def weapon_pose(j,pose,t,action):
+    if action=="kneel":
+        # The bearded edge hangs below a sword point. Rest it on the field.
+        pitch,roll,yaw=pose["hand",1]
+        pose["hand",1]=(pitch+curve(t,[(20,0),(39,12)])[0],roll,yaw)
 
 
 def trim(p,line,width,cycles):

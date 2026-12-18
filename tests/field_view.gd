@@ -32,15 +32,26 @@ func capture() -> void:
 	if show_environments:
 		for landscape: String in table.stage.ENVIRONMENTS:
 			table._action("environment_"+landscape)
+			if landscape=="garden":
+				table._action("white_eastern")
+				table._action("black_eastern")
 			await angle(0.,49.,1.,Vector3.ZERO,landscape)
 			table.select(12)
 			await snapshot("field_"+landscape+"_select")
 			table.select(-1)
 			table._action("night")
 			await snapshot("field_"+landscape+"_night")
+			if landscape=="garden":
+				await angle(.26,14.,1.,Vector3.ZERO,"garden_lanterns")
 			table._action("day")
 			await angle(0.,14.,1.,Vector3.ZERO,landscape+"_low")
 			await angle(.78,14.,1.,Vector3.ZERO,landscape+"_diagonal")
+			if landscape=="garden":
+				table._action("panel")
+				await create_timer(table.hud.SLIDE_SECONDS).timeout
+				await angle(.61,14.,1.,Vector3.ZERO,"garden_panel")
+				table._action("panel")
+				await create_timer(table.hud.SLIDE_SECONDS).timeout
 		quit()
 		return
 	await snapshot("field_opening")

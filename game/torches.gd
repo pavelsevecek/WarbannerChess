@@ -1,9 +1,10 @@
 extends Node3D
-## Reuse the stockade's oak and metal textures for the fire baskets.
+## The fire baskets and garden lanterns share the same twelve lights.
 
 const OAK := 2
 const BRONZE := 5
 const IRON := 9
+const GILT := 15
 const SIDES := 16
 const FIRE_BASE := .8
 const FIRE_SIZE := .68
@@ -12,10 +13,14 @@ var lights: Array[OmniLight3D] = []
 var fixtures: Array[MeshInstance3D] = []
 var flames: Array[MeshInstance3D] = []
 var elapsed := 0.
+var _post: ArrayMesh
+var _lantern: ArrayMesh
+var _lanterns := false
 
 
 func setup(timber: Material) -> void:
-	var post := _torch_mesh()
+	_post = _torch_mesh()
+	_post.surface_set_material(0,timber)
 	var fire := BoxMesh.new()
 	var flame := ShaderMaterial.new()
 	flame.shader = preload("res://game/flame.gdshader")
@@ -23,8 +28,7 @@ func setup(timber: Material) -> void:
 	for edge in [Vector3.LEFT,Vector3.RIGHT,Vector3.FORWARD,Vector3.BACK]:
 		for offset in [-1,0,1]:
 			var fixture := MeshInstance3D.new()
-			fixture.mesh = post
-			fixture.material_override = timber
+			fixture.mesh = _post
 			fixture.layers = 2
 			if edge.z!=0.:
 				# Lower the baskets behind the armies to clear the back ranks
@@ -61,6 +65,18 @@ func setup(timber: Material) -> void:
 			lights.append(light)
 
 
+func set_lanterns(enabled: bool) -> void:
+	if _lanterns==enabled:
+		return
+	_lanterns = enabled
+	if not _lantern:
+		_lantern = _lantern_mesh(_post.surface_get_material(0))
+	for i in fixtures.size():
+		fixtures[i].mesh = _lantern if enabled else _post
+		flames[i].visible = not enabled
+		lights[i].position = fixtures[i].position+Vector3.UP*1.1
+
+
 func frame(eye: Vector3) -> void:
 	# Fade out a near torch as its tip approaches the playing area.
 	# Keep its light on so orbiting never changes the lighting on a piece.
@@ -82,6 +98,10 @@ func _process(delta: float) -> void:
 		var base := fixtures[i].position
 		var energy := 2.35 if absf(base.z)>4. else 4.
 		var flicker := .07*sin(9.7*t)+.04*sin(15.1*t)+.0225*sin(24.3*t)
+		if _lanterns:
+			# Enclosed oil lamps flicker gently without shifting the shadows.
+			lights[i].light_energy = energy*(1.+.22*flicker)
+			continue
 		# Share the flame's lean and rise with the light so shadows dance with it.
 		var drift := Vector3(.036*sin(5.*t)+.012*sin(12.3*t),.38*flicker,.032*sin(6.7*t))
 		flames[i].set_instance_shader_parameter(&"drift",drift/FIRE_SIZE)
@@ -109,12 +129,57 @@ static func _torch_mesh() -> ArrayMesh:
 	return mesh.commit()
 
 
-static func _band(mesh: SurfaceTool, tile: int, y0: float, r0: float, y1: float, r1: float, slotted := false) -> void:
+static func _lantern_mesh(metal: Material) -> ArrayMesh:
+	# A turned brass stem, octagonal case and flared cap with a pointed finial.
+	var frame := SurfaceTool.new()
+	frame.begin(Mesh.PRIMITIVE_TRIANGLES)
+	frame.set_material(metal)
+	_band(frame,BRONZE,-.1,.105,.06,.105)
+	_band(frame,GILT,.06,.105,.14,.045)
+	_band(frame,BRONZE,.14,.045,.64,.036)
+	_band(frame,GILT,.64,.036,.72,.074)
+	_band(frame,BRONZE,.72,.074,.77,.052)
+	_band(frame,GILT,.77,.052,.86,.157)
+	_band(frame,GILT,.86,.157,.89,.157)
+	_band(frame,GILT,.89,.157,.89,.132)
+	_band(frame,BRONZE,.89,.146,1.18,.146,false,8)
+	_band(frame,GILT,1.18,.132,1.18,.164)
+	_band(frame,GILT,1.18,.164,1.21,.164)
+	_band(frame,BRONZE,1.21,.164,1.26,.14)
+	_band(frame,GILT,1.26,.14,1.31,.063)
+	_band(frame,BRONZE,1.31,.063,1.35,.024)
+	_band(frame,GILT,1.35,.024,1.38,.046)
+	_band(frame,GILT,1.38,.046,1.47,.001)
+	frame.generate_normals()
+	frame.generate_tangents()
+	var lantern := frame.commit()
+
+	# One luminous pointed window on each facet, just clear of the brass.
+	var glass := StandardMaterial3D.new()
+	glass.emission_enabled = true
+	glass.emission = Color("ffb343")
+	glass.emission_energy_multiplier = 6.
+	var panes := SurfaceTool.new()
+	panes.begin(Mesh.PRIMITIVE_TRIANGLES)
+	panes.set_material(glass)
+	for i in 8:
+		var a := TAU*(i+.5)/8.
+		var center := Vector3(.138*cos(a),.904,.138*sin(a))
+		var side := Vector3(-sin(a),0,cos(a))*.046
+		var shoulder := center+Vector3.UP*.191
+		panes.add_triangle_fan(PackedVector3Array([center-side,center+side,
+			shoulder+side,center+Vector3.UP*.269,shoulder-side]))
+	panes.generate_normals()
+	return panes.commit(lantern)
+
+
+static func _band(mesh: SurfaceTool, tile: int, y0: float, r0: float, y1: float, r1: float,
+		slotted := false, sides := SIDES) -> void:
 	# The Blender atlas counts rows from the bottom.
 	var origin := Vector2(tile%4,3-(tile>>2))
-	for i in range(0,SIDES,2 if slotted else 1):
+	for i in range(0,sides,2 if slotted else 1):
 		for corner in [0,1,2, 2,1,3]:
-			var u := float(i+(corner&1))/SIDES
+			var u := float(i+(corner&1))/sides
 			var top: bool = corner>=2
 			var r := r1 if top else r0
 			mesh.set_uv((origin+Vector2(.05+.9*u,.06 if top else .94))*.25)

@@ -127,6 +127,7 @@ def reset():
 
 
 def export(name):
+    from army import ARCHERS
     scene = bpy.context.scene
     scene.frame_set(0)
     bpy.ops.wm.save_as_mainfile(filepath=str(ART/(name+".blend")), relative_remap=False)
@@ -137,7 +138,8 @@ def export(name):
         export_frame_step=1, export_force_sampling=True, export_image_format='NONE',
         export_vertex_color='ACTIVE' if name.endswith('knight') or scenery or name.startswith(('egyptians_','celts_')) else 'MATERIAL',
         # The bowstring has constant, non-rest transforms in some clips.
-        export_optimize_animation_keep_anim_object=name=="egyptians_knight",
+        export_optimize_animation_keep_anim_object=(name=="egyptians_knight" or
+            name.endswith("_bishop") and name.partition("_")[0] in ARCHERS),
         export_materials='EXPORT', export_optimize_animation_size=True, export_yup=True)
 
 

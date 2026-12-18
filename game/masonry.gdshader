@@ -4,18 +4,24 @@ shader_type spatial;
 uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float cutaway = 0.;
 uniform bool basalt = false;
+uniform bool fountain = false;
 varying vec3 position;
 varying float foreground;
 varying float up;
 
 void vertex() {
 	position = (MODEL_MATRIX * vec4(VERTEX,1.)).xyz;
-	foreground = foreground_mask(position,MAIN_CAM_INV_VIEW_MATRIX[2].xyz,cutaway);
+	foreground = 0.;
+	if (fountain) {
+		foreground = fountain_mask(position.xz,MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+	} else if (cutaway>0.) {
+		foreground = foreground_mask(position,MAIN_CAM_INV_VIEW_MATRIX[2].xyz,cutaway);
+	}
 	up = (MODEL_NORMAL_MATRIX * NORMAL).y;
 }
 
 void fragment() {
-	if (cutaway>0. && foreground>0.) discard;
+	if (foreground>0.) discard;
 	vec2 p = position.xz+position.y*vec2(.62,-.77);
 	float weather = texture(grain,p*.26).b;
 	vec3 stone = texture(grain,p*1.65).rgb;

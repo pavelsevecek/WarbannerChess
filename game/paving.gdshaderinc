@@ -5,7 +5,21 @@ vec3 inlay(float along, float across) {
 	vec3 trim = coast ? vec3(.042,.136,.15) : vec3(.068,.039,.028);
 	float line = abs(abs(across-.21)-.17);
 	float pattern;
-	if (coast) {
+	if (garden) {
+		// Overlapping squares form the eight-pointed stars on the portal.
+		vec2 p = abs(vec2(fract(along*2.+.5)*.5-.25,across-.21));
+		float star = min(max(p.x,p.y),.7071*(p.x+p.y));
+		float link = abs(.25-p.x+p.y-.115);
+		trim = mix(vec3(.012,.054,.17),vec3(.015,.38,.37),1.-smoothstep(.075,.102,star));
+		float edge = min(min(abs(star-.099),abs(star-.041)),link);
+		pattern = 1.-smoothstep(.005,.018,edge);
+		// Clear the centers of alternate medallions for the ranks and files.
+		if (abs(fract(along)-.5)<.25) {
+			float octagon = max(max(p.x,p.y),.7071*(p.x+p.y));
+			trim = vec3(.011,.039,.104);
+			pattern = 1.-smoothstep(.005,.016,min(abs(octagon-.132),link));
+		}
+	} else if (coast) {
 		// A repeated Greek key made from two interlocking angular spirals.
 		vec2 p = vec2(fract(along*2.),(across-.21)*3.6+.5);
 		vec2 a = abs(p-vec2(.4,.41))-vec2(.28,.26);
@@ -34,7 +48,7 @@ vec3 paving(vec2 xy, vec3 micro, out vec2 slope) {
 	vec2 uv = xy+chip;
 	if (!board) {
 		// Stagger the courses of smaller paving blocks beyond the board.
-		size = coast ? vec2(.78,.52) : vec2(.58,.32);
+		size = garden ? vec2(.59,.59) : (coast ? vec2(.78,.52) : vec2(.58,.32));
 		uv /= size;
 		uv.x += .5*mod(floor(uv.y),2.);
 	}
@@ -44,8 +58,17 @@ vec3 paving(vec2 xy, vec3 micro, out vec2 slope) {
 	float gap = min(inset.x,inset.y)+.008*grit;
 	float tone = fract(dot(cell,vec2(.7548777,.5698403)));
 	vec3 base;
-	if (board) {
-		float dark = 1.-mod(floor(xy.x)+floor(xy.y),2.);
+	float dark = 1.-mod(floor(xy.x)+floor(xy.y),2.);
+	if (garden) {
+		// A diagonal mineral grain runs through the lapis and ivory marble.
+		float band = dot(xy,vec2(3.,-5.))+vein*10.+micro.b*1.3+tone*3.;
+		float trace = smoothstep(.86,1.,sin(band));
+		base = board ? mix(vec3(.8,.714,.544),vec3(.029,.081,.226),dark)
+		             : mix(vec3(.45,.302,.179),vec3(.69,.533,.345),tone);
+		base *= .85+.26*vein+.17*grit;
+		base *= 1.+trace*(board ? mix(-.12,.37,dark) : -.09);
+		slope = (micro.xy-.5)*.12;
+	} else if (board) {
 		vec3 light = coast ? vec3(.749,.676,.505) : vec3(.545,.399,.252);
 		vec3 shade = coast ? vec3(.066,.212,.204) : vec3(.102,.111,.14);
 		base = mix(light,shade,dark);
@@ -53,10 +76,12 @@ vec3 paving(vec2 xy, vec3 micro, out vec2 slope) {
 		base = coast ? mix(vec3(.48,.384,.259),vec3(.67,.621,.506),tone)
 		             : mix(vec3(.142,.123,.11),vec3(.32,.273,.217),tone);
 	}
-	float fissure = texture(drifts,xy*.31+chip).b;
-	base *= .65+.22*tone+.5*vein+.4*grit;
-	base *= 1.-fissure*(coast ? .38 : .21);
-	slope = (micro.xy-.5)*(coast ? .31 : .58);
+	if (!garden) {
+		float fissure = texture(drifts,xy*.31+chip).b;
+		base *= .65+.22*tone+.5*vein+.4*grit;
+		base *= 1.-fissure*(coast ? .38 : .21);
+		slope = (micro.xy-.5)*(coast ? .31 : .58);
+	}
 	vec2 bevel = 1.-smoothstep(vec2(.004),vec2(.032),inset);
 	slope += sign(local)*bevel*.205;
 	base *= mix(.18,1.,smoothstep(.002,.019,gap));

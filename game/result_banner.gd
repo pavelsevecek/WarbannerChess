@@ -13,6 +13,7 @@ var outcome := Outcome.DRAW
 var elapsed := 0.
 var heading := ""
 var subtitle := ""
+var _duration := 0.
 var _serif: Font
 var _display := FontVariation.new()
 var _band := ColorRect.new()
@@ -60,7 +61,10 @@ func play(game: Chess, computer_side: int) -> void:
 		outcome = Outcome.VICTORY
 	heading = game.result if outcome==Outcome.DRAW else game.reason
 	subtitle = game.reason if outcome==Outcome.DRAW else game.result
-	elapsed = 0.
+	# Leave the field clear for the kneel. The victory title then lands
+	# on the second downbeat, with the same end time as the music.
+	elapsed = -1.4 if game.reason=="Checkmate" else 0.
+	_duration = (3.6 if outcome==Outcome.DRAW else 5.) + elapsed
 	modulate.a = 0.
 	_band.material.set_shader_parameter("outcome",outcome)
 	_letters.material.set_shader_parameter("victory",outcome==Outcome.VICTORY)
@@ -71,14 +75,15 @@ func play(game: Chess, computer_side: int) -> void:
 
 func advance(delta: float, field: Vector2) -> void:
 	elapsed += delta
-	var duration := 3.6 if outcome==Outcome.DRAW else 5.
-	if elapsed>=duration:
+	if elapsed<0.:
+		return
+	if elapsed>=_duration:
 		hide()
 		return
 	size = field
 	_unit = minf(field.x/1200.,field.y/900.)
 	var win := outcome==Outcome.VICTORY
-	modulate.a = smoothstep(0.,.14 if win else .7,elapsed)*(1.-smoothstep(duration-.65,duration,elapsed))
+	modulate.a = smoothstep(0.,.14 if win else .7,elapsed)*(1.-smoothstep(_duration-.65,_duration,elapsed))
 	_band.material.set_shader_parameter("extent",size/_unit)
 	_band.material.set_shader_parameter("elapsed",elapsed)
 	var enter := smoothstep(.18,.46 if win else 1.12,elapsed)
@@ -175,6 +180,8 @@ func _particles(win: bool, half_width: float) -> void:
 
 
 func _draw() -> void:
+	if elapsed<0.:
+		return
 	var center := size*.5
 	var half_width := center.x/_unit
 	draw_set_transform(center,0.,Vector2.ONE*_unit)

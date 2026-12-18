@@ -1,10 +1,10 @@
 """The queen's two-handed cut. Author the blade path, then solve both arm chains."""
 from math import cos, sin, sqrt, degrees, pi
 from mathutils import Vector as V, Matrix
-from soldier_motion import rotation, plant_legs, curve, DIE
+from soldier_motion import rotation, plant_legs, curve, DIE, KNEEL
 from queen_face import blink
 
-FRAMES={'idle':120,'walk':30,'attack':84,'die':46}
+FRAMES={'idle':120,'walk':30,'attack':84,'die':46,'kneel':48}
 IMPACT=38
 ZERO=(0,0,0)
 GUARD=V((.139,-.128,.837))
@@ -64,6 +64,12 @@ def body(j,action,t):
             if action=='attack':
                 keys.extend(ATTACK[key])
                 keys.append((FRAMES[action],*initial))
+            elif action=='kneel':
+                # Bow a little earlier to lift the tip of the long scabbard.
+                if key=='chest' and 'case' in j:
+                    keys.extend([(10,-8,2,-6),(22,-13,-2,-3),(32,-23,0,0),(44,-25,0,0)])
+                else:
+                    keys.extend(KNEEL[key])
             else:
                 keys.extend(DIE[key])
             pose[key]=curve(t,keys)
@@ -166,6 +172,17 @@ def free_hand(action,t,s):
         swing=s*cos(a)
         v=V((s*.166,.042+.108*swing,.458+.018*swing*swing+.008*sin(2*a)))
         q=rotation((-68+18*swing,-s*7,s*8))
+    elif action=='kneel':
+        # Bring the sword hand to the breastplate and the other to the
+        # raised knee as the skirt opens.
+        if s>0:
+            keys=[(15,.12,.162,.61,-8,31),(29,.027,.153,.72,19,63)]
+        else:
+            keys=[(13,-.191,.138,.55,-41,13),(28,-.137,.193,.665,-14,17),
+                  (40,-.123,.163,.715,-8,21)]
+        x,y,z,tilt,turn=curve(t,[(0,*v,tilt,turn),*keys])
+        v=V((x,y,z))
+        q=rotation((tilt,-s*6,s*turn))
     elif action=='die':
         x,y,z,tilt,turn=curve(t,[(0,s*v.x,v.y,v.z,tilt,turn),(6,.199,.165,.574,-39,8),
                     (14,.32,.118,.674,-19,25),(21,.38,.033,.692,-51,38),
@@ -244,6 +261,8 @@ def frame(j,action,t,weapon_pose=sword_pose):
         eye,=curve(t,[(0,0),(19,0),(21,-32),(24,0),(68,0),(70,-32),(73,0)])
     elif action=='attack':
         eye,=curve(t,[(0,0),(39,0),(41,-26),(43,0),(68,0),(70,-32),(73,0)])
+    elif action=='kneel':
+        eye,=curve(t,[(0,0),(22,0),(29,-32)])
     elif action=='die':
         eye,=curve(t,[(0,0),(4,-32),(10,-17),(17,-32)])
     for s in (-1,1):

@@ -15,14 +15,22 @@ func capture() -> void:
 	root.add_child(stage)
 	await process_frame
 	# Move in from the play camera to frame the far bank without the armies.
-	stage.camera.set_perspective(23.,.045,stage.camera.far)
-	stage.camera.position = Vector3(-1.18,1.28,1.46)
-	stage.env.fog_depth_begin = 10.5
-	stage.env.fog_depth_end = 27.
+	var requested := OS.get_cmdline_user_args()
 	for landscape: String in Stage.ENVIRONMENTS:
+		if not requested.is_empty() and landscape not in requested:
+			continue
 		stage.environment = landscape
-		var height := 1.72 if landscape=="volcanic" else 1.11
-		stage.camera.look_at(Vector3(1.86,height,-6.84))
+		stage.camera.set_perspective(24.5 if landscape=="garden" else 23.,.045,stage.camera.far)
+		stage.env.fog_depth_begin = 18. if landscape=="garden" else 10.5
+		stage.env.fog_depth_end = 27.
+		if landscape=="garden":
+			# Include the fountain and the finial above the dome.
+			stage.camera.position = Vector3(0,3.5,6.65)
+			stage.camera.look_at(Vector3(0,2.,-8.7))
+		else:
+			stage.camera.position = Vector3(-1.18,1.28,1.46)
+			var height := 1.72 if landscape=="volcanic" else 1.11
+			stage.camera.look_at(Vector3(1.86,height,-6.84))
 		for i in 4:
 			await process_frame
 		await RenderingServer.frame_post_draw

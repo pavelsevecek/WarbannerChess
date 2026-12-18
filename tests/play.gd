@@ -7,7 +7,8 @@ var white_set := "knights"
 var black_set := "knights"
 var contacts: Array[StringName] = []
 const STEPS := [&"", &"boot", &"hoof", &"robe", &"wheel", &"queen_step", &"king_step"]
-const STRIKES := [&"", &"slash", &"mounted_cut", &"staff", &"ram", &"greatsword", &"scepter", &"bow_shot"]
+const STRIKES := [&"", &"slash", &"mounted_cut", &"staff", &"ram", &"greatsword", &"scepter", &"bow_shot", &"longbow"]
+const ARCHER_ARMIES := ["vikings","celts","japanese"]
 var failures := 0
 
 
@@ -74,6 +75,24 @@ func verify_piece_sets(white: String, black: String) -> void:
 		var role: String = Chess.NAMES[absi(board[sq])].to_lower()
 		verify(model.get_meta("piece")==board[sq] and model.scene_file_path=="res://assets/"+prefix+role+".glb",
 			"visible "+prefix+role+" on "+Chess.square_name(sq))
+		verify(model.has_meta("archer")==(absi(board[sq])==Chess.BISHOP and army in ARCHER_ARMIES),
+			"archer assignment on "+Chess.square_name(sq))
+
+
+func verify_poses(mated_side := 0, playing := false) -> void:
+	for sq in table.stage.pieces:
+		var piece: int = table.view_board[sq]
+		var model: Node3D = table.stage.pieces[sq]
+		var player: AnimationPlayer = model.get_node("AnimationPlayer")
+		if signi(piece)==mated_side and absi(piece)!=Chess.ROOK:
+			verify(player.assigned_animation=="kneel" and player.is_playing()==playing,
+				"defeated piece on "+Chess.square_name(sq))
+		else:
+			verify(player.current_animation=="idle","standing piece on "+Chess.square_name(sq))
+		if absi(piece)==Chess.KING and not playing:
+			var head := model.find_child("KingPortrait",true,false) as Node3D
+			var bowed := model.to_local(head.global_position).y<.7
+			verify(bowed==(signi(piece)==mated_side),"king's pose on "+Chess.square_name(sq))
 
 
 func choose_set(team: int, army: String) -> void:
@@ -123,7 +142,10 @@ func open_visuals() -> void:
 			verify(not button.intersects(other),"separate environment choice for "+landscape)
 		previews.append(button)
 	verify(hud.hits.day.position.y==hud.hits.night.position.y
-		and hud.hits.night.end.y<=hud.hits.cancel.position.y,"lighting has its own row above Back")
+		and hud.hits.night.end.y<=hud.hits.cancel.position.y,"lighting sits above Back")
+	var coordinates: Rect2 = hud.hits.coordinates
+	verify(coordinates.position.x>=hud.hits.night.end.x and coordinates.end.x<=hud.size.x
+		and coordinates.get_center().y==hud.hits.night.get_center().y,"coordinates toggle beside lighting")
 
 
 func test_visuals() -> void:
@@ -259,7 +281,7 @@ func test_volume() -> void:
 	verify(music>0 and effects>0 and table.menu_music.bus==&"Music" and table.match_music.bus==&"Music"
 		and table.incoming_music.bus==&"Music","all tracks use the music bus")
 	verify(is_zero_approx(AudioServer.get_bus_volume_db(music)),"default music preserves the original mix")
-	verify(table.audio.bus==&"Effects","selection, check and results use effects")
+	verify(table.audio.bus==&"Effects","check and results use effects")
 	for player in table.piece_audio.values():
 		verify(player.bus==&"Effects","each piece uses effects")
 	click_button("volume")
@@ -436,13 +458,16 @@ func test_lighting() -> void:
 	click(8,true)
 	click(8,false)
 	verify(table.selected==12,"Visuals blocks board clicks")
+	click_button("coordinates")
+	verify(not table.show_coordinates and table.selected==12 and table.hud.visuals_open,
+		"hiding coordinates preserves the current selection and keeps Visuals open")
 	var daylight := stage.key.light_energy
 	var pawn: Node3D = stage.pieces[12]
 	click_button("night")
 	verify(stage.night and stage.key.light_energy<daylight,"night softens the main light")
 	var camera := stage.camera.transform
 	const SCENERY := {"desert":"Palms","tundra":"Slate","coast":"Ruins","castle":"Fortress",
-		"volcanic":"Peaks","forest":"Meadow"}
+		"volcanic":"Peaks","garden":"Palace","forest":"Meadow"}
 	for landscape in SCENERY:
 		click_button("environment_"+landscape)
 		verify(stage.environment==landscape and stage.night and stage.torches.visible
@@ -457,6 +482,12 @@ func test_lighting() -> void:
 		verify(stage.get_node("Sea").visible==(landscape=="coast")
 			and stage.find_child("Outworks",true,false).visible==(landscape in ["desert","tundra","forest"]),
 			"coast and camp scenery in "+landscape)
+		for part in ["GardenTrees","GardenBeds","Fountains","GardenWater","PoolEdges"]:
+			verify(stage.find_child(part,true,false).visible==(landscape=="garden"),
+				"visibility of "+part+" in "+landscape)
+		verify(stage.torches.flames[0].visible==(landscape!="garden")
+			and stage.torches.fixtures[0].mesh.get_surface_count()==(2 if landscape=="garden" else 1),
+			"swap between lanterns and fire baskets in "+landscape)
 	verify(stage.torches.visible and stage.torches.lights.size()==12,"torchlight on all four sides")
 	var armor: MeshInstance3D = pawn.find_children("*","MeshInstance3D",true,false)[0]
 	var origins := PackedVector3Array()
@@ -545,12 +576,16 @@ func until_idle() -> void:
 
 func play(a: int, b: int, drag := false) -> void:
 	contacts.clear()
-	var archer: bool = table.stage.pieces[a].has_meta("camel")
-	var player: AnimationPlayer = table.stage.pieces[a].get_node("AnimationPlayer")
+	var model: Node3D = table.stage.pieces[a]
+	var camel := model.has_meta("camel")
+	var archer := model.has_meta("archer")
+	var player: AnimationPlayer = model.get_node("AnimationPlayer")
 	var check_sync := func(cue: StringName):
 		if cue in STRIKES:
 			verify(player.current_animation=="attack" and is_zero_approx(player.current_animation_position),
 				"start "+cue+" with the attack wind-up")
+		if cue==&"longbow":
+			verify(model.position.is_equal_approx(Stage.center(a)),"shoot before crossing the diagonal")
 	table.stage.piece_sound.connect(check_sync)
 	click(a,true)
 	if not drag:
@@ -567,9 +602,11 @@ func play(a: int, b: int, drag := false) -> void:
 	var move: Dictionary = table.game.history.back().move
 	var kind := absi(move.piece)
 	var strikes := contacts.filter(func(cue): return cue in STRIKES)
-	var expected: StringName = &"bow_shot" if archer else STRIKES[kind]
+	var expected: StringName = &"bow_shot" if camel else STRIKES[kind]
+	if archer:
+		expected = &"longbow"
 	verify(strikes==([expected] if move.captured else []),"one matching attack per capture")
-	verify(contacts.has(STEPS[kind]),"movement matches the piece")
+	verify(contacts.has(&"boot" if archer else STEPS[kind]),"movement matches the piece")
 	for sq in 64:
 		verify(table.stage.pieces.has(sq)==(table.game.board[sq]!=0),"occupancy %d" % sq)
 		if table.stage.pieces.has(sq):
@@ -680,12 +717,65 @@ func test_staff(model: Node3D, player: AnimationPlayer) -> void:
 				# Measure from the head of the staff to the opponent's breastplate.
 				verify(absf(hit.x)<.02 and absf(hit.y-.657)<.02 and absf(-hit.z+.136-Stage.STAFF_REACH)<.01,
 					"bishop strikes with the head of the staff")
-	if white_set in ["romans","egyptians","celts"]:
+	if white_set in ["romans","egyptians"]:
 		player.seek(player.current_animation_length,true)
 		for side in [-1,1]:
-			var extent := Vector3(side*.13,.74,0) if white_set=="celts" else Vector3(side*.176,.76,0)
-			var tip := model.to_local(staff.to_global(extent))
+			var tip := model.to_local(staff.to_global(Vector3(side*.176,.76,0)))
 			verify(tip.y>0. and tip.y<.13,"both sides of the dropped staff lie above the ground")
+	player.play("idle",0.)
+	player.advance(0.)
+
+
+func test_longbow(model: Node3D, player: AnimationPlayer) -> void:
+	for part in ["Longbow","Quiver","FlightArrow","UpperLimb","LowerLimb","UpperString","LowerString"]:
+		var mesh := model.find_child(part,true,false) as MeshInstance3D
+		verify(mesh!=null and mesh.material_override==table.stage.soldier_materials[1],"archer "+part)
+		if mesh==null:
+			return
+	verify(model.find_child("BattleStaff",true,false)==null,"archer carries no staff")
+	var bow := model.find_child("Longbow",true,false) as Node3D
+	var arrow := model.find_child("FlightArrow",true,false) as Node3D
+	var upper := model.find_child("UpperString",true,false) as MeshInstance3D
+	var lower := model.find_child("LowerString",true,false) as MeshInstance3D
+	verify(upper.get_aabb().size.y+lower.get_aabb().size.y>1.,"longbow spans the archer's height")
+	if white_set=="japanese":
+		verify(upper.get_aabb().size.y>lower.get_aabb().size.y+.1,"yumi has a longer upper limb")
+	var limb := model.find_child("UpperLimb",true,false) as Node3D
+	var left := model.find_child("LeftGauntlet",true,false) as Node3D
+	var right := model.find_child("RightGauntlet",true,false) as Node3D
+	var grip := Vector3(0,.002,-.031)
+	for clip in ["idle","walk","kneel","attack"]:
+		player.play(clip,0.)
+		for frame in range(roundi(player.current_animation_length*30.)+1):
+			player.seek(frame/30.,true)
+			verify(left.to_global(grip).distance_to(bow.global_position)<.003,"longbow grip at %s %d"%[clip,frame])
+			if clip=="attack" and frame>Stage.LONGBOW_RELEASE and frame<64:
+				continue
+			verify(upper.global_position.distance_to(arrow.global_position)<.003
+				and lower.global_position.distance_to(arrow.global_position)<.003,
+				"arrow nocked at %s %d"%[clip,frame])
+	var rest := limb.quaternion
+	player.seek(24./30.,true)
+	verify(limb.quaternion.angle_to(rest)>.03 and bow.to_local(arrow.global_position).z>.38,
+		"longbow bends at full draw")
+	player.seek((Stage.LONGBOW_IMPACT-2.)/30.,true)
+	verify(arrow.global_position.distance_to(upper.global_position)>.2,"arrow leaves the string")
+	# The baked flight covers one diagonal square. Stage extends it for longer captures.
+	player.seek(Stage.LONGBOW_IMPACT/30.,true)
+	var tip := model.to_local(arrow.to_global(Vector3.FORWARD*.52))
+	verify(tip.distance_to(Vector3(0,.69,-sqrt(2.)))<.04,"longbow arrow at contact")
+	var stage: Stage = table.stage
+	var flight := stage._extend_shot.bind(player,arrow,6.*sqrt(2.))
+	player.mixer_applied.connect(flight)
+	player.seek(Stage.LONGBOW_IMPACT/30.,true)
+	tip = model.to_local(arrow.to_global(Vector3.FORWARD*.52))
+	verify(tip.distance_to(Vector3(0,.69,-7.*sqrt(2.)))<.04,"longbow reaches the opposite corner")
+	player.seek(50./30.,true)
+	player.mixer_applied.disconnect(flight)
+	verify(arrow.scale.x>.99 and right.to_global(grip).distance_to(arrow.global_position)<.003,
+		"draw a new arrow from the quiver")
+	player.seek(player.current_animation_length,true)
+	verify(arrow.scale.x>.99,"archer reloads for the next move")
 	player.play("idle",0.)
 	player.advance(0.)
 
@@ -742,9 +832,9 @@ func test_rook(model: Node3D, player: AnimationPlayer) -> void:
 		player.advance(0.)
 		return
 	if white_set=="vikings":
-		for part in ["Longship","Dragon_prow","Coiled_stern","Raven_sail"]:
+		for part in ["Trestle_Left","Trestle_Right","Oak_yoke","Raven_pennon","Wolf_head"]:
 			var mesh := model.find_child(part,true,false) as MeshInstance3D
-			verify(mesh!=null and mesh.material_override==table.stage.siege_materials[1],"longship "+part)
+			verify(mesh!=null and mesh.material_override==table.stage.siege_materials[1],"Viking ram "+part)
 	if white_set=="japanese":
 		for part in ["Castle_keep","Nobori","Gatehouse"]:
 			var mesh := model.find_child(part,true,false) as MeshInstance3D
@@ -785,11 +875,14 @@ func test_rook(model: Node3D, player: AnimationPlayer) -> void:
 	# From the forward trunnion to the center of the striking face.
 	var shoe := model.to_local(ram.to_global(Vector3(0,-.009,-.427)))
 	verify(absf(Stage.RAM_REACH+shoe.z-.059)<.01,"ram reach at impact")
-	if white_set in ["egyptians","celts"]:
-		var animal := "Boar_head" if white_set=="celts" else "Falcon_head"
-		var head := model.find_child(animal,true,false) as Node3D
-		var nose := model.to_local(head.to_global(Vector3(0,-.009,-.220)))
-		verify(nose.distance_to(shoe)<.012,animal+" reaches the target at impact")
+	var heads := {"vikings":"Wolf_head","egyptians":"Falcon_head","celts":"Boar_head"}
+	if white_set in heads:
+		var animal: String = heads[white_set]
+		var head := model.find_child(animal,true,false) as MeshInstance3D
+		if head:
+			verify(head.get_parent()==ram,animal+" moves with the ram")
+			var nose := model.to_local(head.to_global(Vector3(0,-.009,head.get_aabb().position.z)))
+			verify(nose.distance_to(shoe)<.012,animal+" reaches the target at impact")
 	player.play("idle",0.)
 	player.advance(0.)
 
@@ -803,7 +896,7 @@ func test_camel(model: Node3D, player: AnimationPlayer) -> void:
 	verify(reins!=null and reins.skin!=null,"reins follow the camel's neck")
 	var arrow := model.find_child("FlightArrow",true,false) as Node3D
 	var string := model.find_child("UpperString",true,false) as Node3D
-	for clip in ["idle","walk","attack","die"]:
+	for clip in ["idle","walk","attack","die","kneel"]:
 		player.play(clip,0.)
 		player.seek(8./30.,true)
 		verify(string.global_position.distance_to(arrow.global_position)<.003,"arrow nocked in "+clip)
@@ -829,6 +922,7 @@ func test_camel(model: Node3D, player: AnimationPlayer) -> void:
 
 
 func test_motion() -> void:
+	var archer := white_set in ARCHER_ARMIES
 	for sq in [0,1,2,3,4,8]:
 		var model: Node3D = table.stage.pieces[sq]
 		var player: AnimationPlayer = model.get_node("AnimationPlayer")
@@ -859,7 +953,7 @@ func test_motion() -> void:
 			verify(portrait!=null and detail!=null and detail.get_parent()==portrait,
 				detail_name+" follows the head on "+Chess.square_name(sq))
 			if norse and sq==2:
-				verify(detail!=null and detail.get_aabb().end.y<.18,"bareheaded Viking seer")
+				verify(detail!=null and detail.get_aabb().end.y<.18,"bareheaded Viking archer")
 		if sq==8:
 			verify(is_equal_approx(model.scale.x,.94),"smaller foot soldier")
 			verify(is_equal_approx(Stage.SWORD_REACH,.965*model.scale.x),"scaled infantry reach")
@@ -903,24 +997,35 @@ func test_motion() -> void:
 		if sq==0:
 			test_rook(model,player)
 		if sq==2:
-			test_staff(model,player)
+			var cloth := model.find_child("Vestments",true,false) as MeshInstance3D
+			if archer:
+				verify(cloth==null,"archer wears a short tunic")
+				test_longbow(model,player)
+			else:
+				verify(cloth!=null and cloth.material_override==table.stage.vestments[1],"bishop embroidery")
+				test_staff(model,player)
 			if white_set=="knights":
 				var face := model.find_child("BishopPortrait",true,false) as MeshInstance3D
 				var hat := model.find_child("Mitre",true,false) as MeshInstance3D
 				verify(face!=null and face.material_override==table.stage.bishop_portrait,"exposed bishop face")
 				verify(hat!=null and hat.get_parent()==face and hat.get_aabb().position.y>-.02,
 						"mitre follows the head without a visor")
-			var cloth := model.find_child("Vestments",true,false) as MeshInstance3D
-			verify(cloth!=null and cloth.material_override==table.stage.vestments[1],"bishop embroidery")
 			verify(model.find_child("*Mantle*",true,false)==null,"bishop has no cape")
-		for clip in ["idle","walk","attack","die"]:
+		var clips := ["idle","walk","attack","die"]
+		if sq!=0:
+			clips.append("kneel")
+		else:
+			verify(not player.has_animation("kneel"),"siege pieces do not kneel")
+		for clip in clips:
 			verify(player.has_animation(clip),"missing "+clip)
 			var a := player.get_animation(clip)
+			if clip=="kneel":
+				verify(a.loop_mode==Animation.LOOP_NONE,"kneel holds the final pose")
 			if sq==8:
-				var frames: int = {"idle":90,"walk":30,"attack":38,"die":38}[clip]
+				var frames: int = {"idle":90,"walk":30,"attack":38,"die":38,"kneel":48}[clip]
 				verify(is_equal_approx(a.length,frames/30.),"pawn timing "+clip)
 			if sq==4:
-				var frames: int = {"idle":120,"walk":30,"attack":48,"die":50}[clip]
+				var frames: int = {"idle":120,"walk":30,"attack":48,"die":50,"kneel":48}[clip]
 				verify(is_equal_approx(a.length,frames/30.),"king timing "+clip)
 				for prefix in ["Train_","Gown_"]:
 					var moving := false
@@ -930,7 +1035,7 @@ func test_motion() -> void:
 							break
 					verify(moving,"king cloth motion "+prefix+clip)
 			if sq==3:
-				var frames: int = {"idle":120,"walk":30,"attack":84,"die":46}[clip]
+				var frames: int = {"idle":120,"walk":30,"attack":84,"die":46,"kneel":48}[clip]
 				verify(is_equal_approx(a.length,frames/30.),"queen timing "+clip)
 				var hair_moves := false
 				for track in a.get_track_count():
@@ -942,7 +1047,7 @@ func test_motion() -> void:
 				var frames: int = {"idle":90,"walk":30,"attack":48,"die":48}[clip]
 				verify(is_equal_approx(a.length,frames/30.),"rook timing "+clip)
 			if sq==1:
-				var frames: int = {"idle":120,"walk":24,"attack":48,"die":48}[clip]
+				var frames: int = {"idle":120,"walk":24,"attack":48,"die":48,"kneel":48}[clip]
 				verify(is_equal_approx(a.length,frames/30.),"mounted timing "+clip)
 				var deforms := false
 				for track in a.get_track_count():
@@ -950,13 +1055,14 @@ func test_motion() -> void:
 						deforms = true
 				verify(deforms,"missing horse deformation "+clip)
 			if sq==2:
-				var frames: int = {"idle":120,"walk":30,"attack":42,"die":44}[clip]
+				var frames: int = {"idle":120,"walk":30,"attack":68 if archer else 42,"die":44,"kneel":48}[clip]
 				verify(is_equal_approx(a.length,frames/30.),"bishop timing "+clip)
-				var robe := false
-				for track in a.get_track_count():
-					if "LeftFold" in str(a.track_get_path(track)) and a.track_get_key_count(track)>1:
-						robe = true
-				verify(robe,"missing robe motion "+clip)
+				if not archer:
+					var robe := false
+					for track in a.get_track_count():
+						if "LeftFold" in str(a.track_get_path(track)) and a.track_get_key_count(track)>1:
+							robe = true
+					verify(robe,"missing robe motion "+clip)
 			var moved := false
 			for track in a.get_track_count():
 				for key in a.track_get_key_count(track):
@@ -1004,15 +1110,17 @@ func run() -> void:
 		var sword: Node3D = table.stage.pieces[12].get_meta("short_sword")
 		var tip: Vector2 = table.stage.project(sword.to_global(Stage.SHORT_SWORD_TIP))
 		verify(table.stage.pick(tip,[])==12,"select the foot soldier by his sword")
-		var standard: Node3D = table.stage.pieces[2].get_meta("bishop")
-		for side in [-1,1]:
-			var height := .69 if white_set=="egyptians" else .76
-			var point := Vector3(side*.13,.74,0) if white_set=="celts" else Vector3(side*.155,height,0)
-			var tip_screen: Vector2 = table.stage.project(standard.to_global(point))
-			verify(table.stage.pick(tip_screen,[])==2,"select the bishop by either side of the staff")
 		if white_set=="egyptians":
 			var curve: Vector2 = table.stage.project(sword.to_global(Stage.KHOPESH_EDGE))
 			verify(table.stage.pick(curve,[])==12,"select by the outside curve of the khopesh")
+	if white_set in ["romans","egyptians"]:
+		var standard: Node3D = table.stage.pieces[2].get_meta("bishop")
+		for side in [-1,1]:
+			var height := .69 if white_set=="egyptians" else .76
+			var point := Vector3(side*.155,height,0)
+			var tip_screen: Vector2 = table.stage.project(standard.to_global(point))
+			verify(table.stage.pick(tip_screen,[])==2,"select the bishop by either side of the staff")
+		if white_set=="egyptians":
 			var loop: Vector2 = table.stage.project(standard.to_global(Vector3.UP*.85))
 			verify(table.stage.pick(loop,[])==2,"select the priest by the ankh loop")
 	if white_set in ["eastern","japanese"]:
@@ -1072,16 +1180,30 @@ func run() -> void:
 	await setup({4:6,60:-6,2:3,29:-3,38:-1})
 	var headdress := Stage.center(2)+Vector3.UP*1.06
 	verify(table.stage.pick(table.stage.project(headdress),[])==2,"select bishop by headdress")
-	var staff: Node3D = table.stage.pieces[2].get_meta("bishop")
-	var staff_head: Vector2 = table.stage.project(staff.to_global(Vector3.UP*.705))
-	verify(table.stage.pick(staff_head,[])==2,"select bishop by staff")
+	var weapon: Node3D = table.stage.pieces[2].get_meta("bishop")
+	var weapon_point := Vector3(0,.25,.025) if white_set in ARCHER_ARMIES else Vector3.UP*.705
+	verify(table.stage.pick(table.stage.project(weapon.to_global(weapon_point)),[])==2,"select bishop by "+weapon.name)
 	await play(2,29)
 	verify(table.game.board[29]==3 and table.stage.pieces[29].has_meta("bishop"),"bishop captures")
+	if white_set in ARCHER_ARMIES:
+		verify(contacts.front()==&"longbow" and contacts.back()==&"boot","shoot then walk to the target")
 	await play(38,29)
 	verify(table.game.board[29]==-1,"foot soldier takes bishop")
 	await setup({4:6,60:-6,3:5,35:-5,44:-1})
 	var crown := Stage.center(3)+Vector3.UP*1.06
 	verify(table.stage.pick(table.stage.project(crown),[])==3,"select queen by crown")
+	var attacker: AnimationPlayer = table.stage.pieces[3].get_node("AnimationPlayer")
+	var defender: Node3D = table.stage.pieces[35]
+	var facing := defender.rotation.y
+	var check_approach := func(clip: StringName):
+		if clip==&"idle":
+			verify(is_equal_approx(defender.rotation.y,facing),"defender waits for the queen to arrive")
+	attacker.animation_started.connect(check_approach)
+	defender.get_node("AnimationPlayer").animation_started.connect(func(clip: StringName):
+		if clip==&"die":
+			attacker.animation_started.disconnect(check_approach)
+			verify(not is_equal_approx(defender.rotation.y,facing),"defender turns before impact")
+	)
 	await play(3,35)
 	verify(table.game.board[35]==5 and table.stage.pieces[35].has_meta("queen"),"queen captures")
 	await play(44,35)
@@ -1154,9 +1276,20 @@ func run() -> void:
 	verify_piece_sets(white_set,black_set)
 	await setup({42:6,50:5,56:-6})
 	await play(50,58)
-	verify(table.game.check and table.audio.stream==table.effects.check,"ordinary check keeps its cue")
+	verify(table.game.check and table.audio.playing and table.audio.stream==preload("res://assets/check.ogg"),
+		"ordinary check sounds the drum")
+	table.select(56)
+	verify(table.piece_audio.pick.playing and table.audio.playing,"selecting a reply lets the drum ring out")
+	verify_poses()
 	table._action("undo")
+	verify(not table.audio.playing,"undo stops the check drum")
+	await play(50,49)
+	verify(table.game.reason=="Checkmate","White mates the lone black king")
+	verify_poses(-1,true)
+	table._action("undo")
+	verify_poses()
 	await play(50,41)
+	verify_poses()
 	var banner = table.hud.banner
 	verify(banner.visible and banner.outcome==banner.Outcome.DRAW and banner.heading=="Draw"
 		and banner.subtitle=="Stalemate","neutral stalemate banner")
@@ -1172,20 +1305,35 @@ func run() -> void:
 	await play(14,30)
 	await play(59,31)
 	verify(table.game.result=="Black wins","finished match")
+	verify_poses(1,true)
 	verify(banner.visible and banner.outcome==banner.Outcome.VICTORY and banner.heading=="Checkmate"
 		and banner.subtitle=="Black wins","celebrate the local winner")
 	verify(table.audio.playing and table.audio.stream==preload("res://assets/victory.ogg"),"fanfare replaces check")
+	await create_timer(.9).timeout
+	verify(banner.modulate.a==0.,"the banner leaves the kneel visible")
+	await create_timer(1.).timeout
+	verify(banner.modulate.a>0.,"the title appears as the pieces settle")
+	verify_poses(1)
 	press_key(KEY_LEFT)
 	verify(not banner.visible and table.stage.pieces.has(59) and not table.view_check,"review before checkmate")
+	verify_poses()
 	press_key(KEY_RIGHT)
 	verify(table.game.result=="Black wins" and table.view_check and not banner.visible,"return to mate without replay")
+	verify_poses(1)
+	table.stage.set_piece_set(1,"japanese" if white_set=="knights" else "knights")
+	verify_poses(1)
+	table.stage.set_piece_set(1,white_set)
 	table._action("undo")
+	verify_poses()
 	verify(not table.audio.playing,"undo stops the fanfare")
 	verify(table.game.result.is_empty() and not banner.visible,"undo removes the banner")
-	# Replay the same move as the opponent, without starting an engine search.
+	# The computer can deliver mate while a previous position is on screen.
+	table._view_history(1)
 	table.computer_side = -1
 	table.execute(table.game.find_uci("d8h4"))
 	await until_idle()
+	verify(not table.in_history(),"return to the board for the mating move")
+	verify_poses(1,true)
 	verify(banner.visible and banner.outcome==banner.Outcome.DEFEAT and banner.subtitle=="Black wins",
 		"dark banner when the computer wins")
 	verify(table.audio.playing and table.audio.stream==preload("res://assets/defeat.ogg"),"defeat cue")
@@ -1193,6 +1341,8 @@ func run() -> void:
 	verify(not table.audio.playing,"dismissing the banner stops the cue")
 	table.sound = false
 	verify(not banner.visible and table.game.result=="Black wins","dismiss the banner")
+	await create_timer(1.8).timeout
+	verify_poses(1)
 	table.computer_side = 0
 	table._action("undo")
 	table._action("panel")

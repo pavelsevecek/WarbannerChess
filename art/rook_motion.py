@@ -84,13 +84,13 @@ def break_up(t,parts):
                 (40,91,-11,11,-.034,-.17,.101),(44,97,-10,12,-.038,-.18,.1)])
 
 
-def animate(j):
+def animate(j,collapse=break_up):
     for name,end in CLIPS.items():
         frames={key:[] for key in j if key[0] not in ('flag','tire')}
         for t in range(end+1):
             parts=pose(t,name)
             if name=='die':
-                break_up(t,parts)
+                collapse(t,parts)
             for key,track in frames.items():
                 angles,offset=parts.get(key,(ZERO,ZERO))
                 track.append((t,angles,offset))

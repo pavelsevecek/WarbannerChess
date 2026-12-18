@@ -119,7 +119,7 @@ def _arm(j,key,s,chest,hand,goal,pole):
 
 def pose(j,key,action,t,phase):
     breath=sin(phase)
-    aim=draw=release=fall=glance=0.
+    aim=draw=release=fall=glance=bow_head=lower=cant=0.
     if action=="attack":
         aim,draw,release=curve(t,[(0,0,0,0),(7,.62,.25,0),(14,1,1,0),(16,1,1,0),
             (18,1,-.08,1),(20,1,.04,.98),(24,.96,0,.91),(33,.46,0,.55),(44,0,0,0)])
@@ -127,10 +127,13 @@ def pose(j,key,action,t,phase):
         fall,=curve(t,[(0,0),(9,.08),(26,1),(32,.91),(40,1)])
     elif action=="idle":
         glance,=curve(t,[(0,0),(26,0),(40,14),(58,5),(88,-7),(120,0)])
+    elif action=="kneel":
+        # Turn the lower limb past the knee before dropping the arrow point.
+        bow_head,lower,cant=curve(t,[(0,0,0,0),(8,.15,0,23),(24,.08,.66,29),(41,1,1,35)])
     sway=breath if action=="walk" else 0.
-    chest=rotation((-4+1.5*breath-29*fall,2-17*fall-2.8*sway,-10-25*aim+15*fall))
+    chest=rotation((-4+1.5*breath-29*fall-11*bow_head,2-17*fall-2.8*sway,-10-25*aim+15*fall))
     key("chest",chest)
-    key("head",chest.inverted()@rotation((-6-27*fall-10*aim,3*aim-25*fall,glance+5+17*aim)))
+    key("head",chest.inverted()@rotation((-6-27*fall-10*aim-33*bow_head,3*aim-25*fall,glance+5+17*aim)))
     key("cape",rotation((-3-4*breath-(12 if action=="walk" else 0),3*breath,0)))
 
     # Shoot to the left of the tall neck. Match the yaw in Stage._face.
@@ -139,10 +142,13 @@ def pose(j,key,action,t,phase):
     direction=rotation((0,0,YAW))
     anchor=direction@V((.073,.071,1.426))
     shot=rotation((-23,0,YAW+3.7))@rotation((0,28,0))
-    bow=rotation((-4-22*fall,19+42*fall,43-17*fall)).slerp(shot,aim)
+    bow=rotation((-4-22*fall-19*lower,19+42*fall,43-17*fall)).slerp(shot,aim)
+    if cant:
+        bow=bow@rotation((0,cant,0))
     drawn=anchor-shot@(NOCK-V((0,.319,0)))
     grip=V((-.189,.265,1.254+.009*breath)).lerp(drawn,aim)
     grip+=V((-.076,.016,-.117))*fall
+    grip+=V((-.012,.015,-.087))*lower
     key("bow",bow,grip)
     nock=NOCK-V((0,.18+.139*draw,0))
     for s in (-1,1):

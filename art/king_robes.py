@@ -177,6 +177,10 @@ def pose(j,action,t,a,o):
     torso=hips@a['chest']
     chest=hip+hips@j['chest'].origin
     fall=smooth((t-10)/20) if action=='die' else 0
+    kneel=action=='kneel'
+    if kneel:
+        descent=min(1.,max(0.,(.509-hip.z)/.229))
+        step_back=smooth((t-7)/9)*(1-smooth((t-17)/13))
     walk=action=='walk'
     legs={}
     for s in (-1,1):
@@ -222,6 +226,15 @@ def pose(j,action,t,a,o):
             point.z+=low*min(.052,span*.2)*(1-fall)
             if walk and v<0:
                 point.z+=low*.04*smooth((span-.16)/.1)
+            if kneel:
+                # The left knee lifts the front panel over the thigh. The
+                # opposite side gathers on the ground around the bent leg.
+                lift=(.76,.19,0,0,0,.08,.49,1.)[i]
+                front=(0,.056,.142,.19,.2,.203,.205)[r]
+                raised=(.325,.34,.338,.295,.213,.109,.062)[r]
+                tucked=(.325,.265,.207,.148,.093,.052,.024)[r]
+                point.y+=(hip.y+front*lift-point.y)*descent
+                point.z+=(tucked+(raised-tucked)*lift-point.z)*descent
             poses[f'Gown_{r}_{i}']=point,rot
     for r,z in enumerate(TRAIN):
         l=(.805-z)/.767
@@ -245,6 +258,16 @@ def pose(j,action,t,a,o):
             f=smooth(l*2.5)
             point=root.lerp(drop,f)
             rot=torso.slerp(rotation((0,0,-80*pull)),f)
+            if kneel:
+                # Sweep the train clear of the back step, then let it pool
+                # behind the raised heel as the shoulders drop.
+                height=z+o['hips'].z
+                spread=max(0.,.055-height)
+                rest=V((hip.x+pt.x*(1+.3*spread),hip.y+pt.y-.13*l-.575*spread,
+                        max(.04,height)+.014*l))
+                point=point.lerp(rest,f*descent)
+                point.y-=.065*l*f*step_back
+                rot=rot.slerp(rotation((-82*smooth(spread/.16),0,0)),f*descent)
             if action=='die':
                 # As his back hits the ground, spread the train down the field.
                 settle=smooth((t-7)/19)
