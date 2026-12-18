@@ -202,7 +202,7 @@ def target(action,t,s,center,axis):
     return V(point),palm(angle,s,54).slerp(q,mix(t,54,68))
 
 
-def solve_arm(j,s,t,action,goal,q,offsets):
+def solve_arm(j,s,t,action,goal,q,offsets,pole=None):
     # Subtract the palm depth to solve for the actual wrist, with a little
     # clavicle travel when the gauntlet reaches beyond the shoulder's arc.
     arm=j['upper',s].pivot
@@ -212,13 +212,14 @@ def solve_arm(j,s,t,action,goal,q,offsets):
     reach=min(delta.length,a.length+b.length-.0001)
     unit=delta.normalized()
     offsets['upper',s]=delta-unit*reach
-    pole=V((s*.56,-.77,-1))
-    if action=='attack' and s>0:
-        raised=mix(t,4,9)-mix(t,16,24)+mix(t,58,67)-mix(t,73,79)
-        pole=pole.lerp(V((1,.66,.07)),raised)
-        pole=pole.lerp(V((1.5,.12,-1.98)),mix(t,34,40)-mix(t,51,55))
-    elif action=='die':
-        pole=V((s*.35,-1,-.6))
+    if pole is None:
+        pole=V((s*.56,-.77,-1))
+        if action=='attack' and s>0:
+            raised=mix(t,4,9)-mix(t,16,24)+mix(t,58,67)-mix(t,73,79)
+            pole=pole.lerp(V((1,.66,.07)),raised)
+            pole=pole.lerp(V((1.5,.12,-1.98)),mix(t,34,40)-mix(t,51,55))
+        elif action=='die':
+            pole=V((s*.35,-1,-.6))
     plane=(pole-unit*unit.dot(pole)).normalized()
     along=(a.length_squared-b.length_squared+reach*reach)/(2*reach)
     elbow=along*unit+sqrt(max(0,a.length_squared-along**2))*plane
@@ -227,11 +228,17 @@ def solve_arm(j,s,t,action,goal,q,offsets):
     return {('upper',s):upper,('fore',s):upper.inverted()@lower,('hand',s):lower.inverted()@q@PALM.inverted()}
 
 
-def frame(j,action,t):
-    angles,offsets=body(j,action,t)
+def sword_pose(j,action,t,angles,offsets):
     center,axis=sword(t if action=='attack' else 0)
     offsets['sword']=center-GUARD
     angles['sword']=axis@SHEATH.inverted()
+    for s in (-1,1):
+        target_pos,q=target(action,t,s,center,axis)
+        angles.update(solve_arm(j,s,t,action,target_pos,q,offsets))
+
+
+def frame(j,action,t,weapon_pose=sword_pose):
+    angles,offsets=body(j,action,t)
     eye=0.
     if action=='idle':
         eye,=curve(t,[(0,0),(19,0),(21,-32),(24,0),(68,0),(70,-32),(73,0)])
@@ -241,12 +248,11 @@ def frame(j,action,t):
         eye,=curve(t,[(0,0),(4,-32),(10,-17),(17,-32)])
     for s in (-1,1):
         angles['lid',s]=rotation(blink(s,eye))
-        target_pos,q=target(action,t,s,center,axis)
-        angles.update(solve_arm(j,s,t,action,target_pos,q,offsets))
+    weapon_pose(j,action,t,angles,offsets)
     return angles,offsets
 
 
-def animate(j):
+def animate(j,weapon_pose=sword_pose):
     from queen_tresses import bind
     samples={}
     for action,end in FRAMES.items():
@@ -254,7 +260,7 @@ def animate(j):
         prev={}
         samples[action]=[]
         for t in range(end+1):
-            angles,offsets=frame(j,action,t)
+            angles,offsets=frame(j,action,t,weapon_pose)
             samples[action].append((angles,offsets))
             for key,q in angles.items():
                 e=q.to_euler('XYZ',prev[key]) if key in prev else q.to_euler()

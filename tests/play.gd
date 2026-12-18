@@ -3,7 +3,8 @@ extends SceneTree
 const Chess = preload("res://game/chess.gd")
 const Stage = preload("res://game/stage.gd")
 var table
-var eastern := "--eastern" in OS.get_cmdline_user_args()
+var white_set := "knights"
+var black_set := "knights"
 var contacts: Array[StringName] = []
 const STEPS := [&"", &"boot", &"hoof", &"robe", &"wheel", &"queen_step", &"king_step"]
 const STRIKES := [&"", &"slash", &"mounted_cut", &"staff", &"ram", &"greatsword", &"scepter"]
@@ -11,6 +12,17 @@ var failures := 0
 
 
 func _initialize() -> void:
+	# Keep --mixed for the original two sets. --black=<id> chooses any opponent.
+	var args := OS.get_cmdline_user_args()
+	for army: String in Stage.ARMIES:
+		if "--"+army in args:
+			white_set = army
+	black_set = white_set
+	if "--mixed" in args:
+		black_set = "eastern" if white_set=="knights" else "knights"
+	for arg in args:
+		if arg.begins_with("--black="):
+			black_set = arg.trim_prefix("--black=")
 	call_deferred("run")
 
 
@@ -32,11 +44,12 @@ func click_at(at: Vector2, down: bool) -> void:
 	table._input(mouse)
 
 
-func press_key(code: Key, echo := false) -> void:
+func press_key(code: Key, echo := false, ctrl := false) -> void:
 	var event := InputEventKey.new()
 	event.keycode = code
 	event.pressed = true
 	event.echo = echo
+	event.command_or_control_autoremap = ctrl
 	table._input(event)
 
 
@@ -49,17 +62,83 @@ func click_button(action: String) -> void:
 	click_at(at,false)
 
 
-func verify_piece_set(expected_eastern: bool) -> void:
+func verify_piece_sets(white: String, black: String) -> void:
 	var stage: Stage = table.stage
 	var board: PackedInt32Array = table.view_board
-	var prefix := "eastern_" if expected_eastern else ""
-	verify(stage.eastern==expected_eastern,"piece set selection")
+	verify(stage.piece_set(1)==white and stage.piece_set(-1)==black,"independent piece sets")
 	verify(stage.pieces.size()==64-board.count(0),"piece set preserves occupancy")
 	for sq in stage.pieces:
 		var model: Node3D = stage.pieces[sq]
+		var army := white if board[sq]>0 else black
+		var prefix := "" if army=="knights" else army+"_"
 		var role: String = Chess.NAMES[absi(board[sq])].to_lower()
 		verify(model.get_meta("piece")==board[sq] and model.scene_file_path=="res://assets/"+prefix+role+".glb",
 			"visible "+prefix+role+" on "+Chess.square_name(sq))
+
+
+func choose_set(team: int, army: String) -> void:
+	var stage: Stage = table.stage
+	var before := stage.pieces.duplicate()
+	click_button(Chess.side(team).to_lower()+"_"+army)
+	for sq in before:
+		if table.view_board[sq]*team<0:
+			verify(stage.pieces.get(sq)==before[sq],"keep opposing model on "+Chess.square_name(sq))
+
+
+func verify_army_buttons(hits: Dictionary) -> void:
+	verify(Stage.ARMIES.size()==4,"four armies available")
+	for side in ["white","black"]:
+		var last_x := 0.
+		var y: float = hits[side+"_knights"].position.y
+		for army: String in Stage.ARMIES:
+			var button: Rect2 = hits[side+"_"+army]
+			verify(button.position.x>=last_x and button.position.y==y and button.end.x<=table.hud.size.x,
+				"separate "+army+" selector for "+side)
+			last_x = button.end.x
+	verify(hits.white_vikings.end.y<=hits.black_vikings.position.y
+		and hits.black_vikings.end.y<=hits.day.position.y,"separate piece selectors above lighting")
+
+
+func open_visuals() -> void:
+	var hud = table.hud
+	for army: String in Stage.ARMIES:
+		verify(not hud.hits.has("white_"+army) and not hud.hits.has("black_"+army),"sidebar hides "+army)
+	verify(not hud.hits.has("day") and not hud.hits.has("night"),"sidebar hides lighting")
+	click_button("visuals")
+	await process_frame
+	await process_frame
+	verify(hud.visuals_open and not hud.hits.has("confirm") and not hud.hits.has("credits")
+		and not hud.hits.has("volume") and not hud.hits.has("panel") and not hud.hits.has("new"),
+		"Visuals blocks menu and match actions")
+	verify_army_buttons(hud.hits)
+	verify(hud.hits.day.position.y==hud.hits.night.position.y
+		and hud.hits.night.end.y<=hud.hits.cancel.position.y,"lighting has its own row above Back")
+
+
+func test_visuals() -> void:
+	var hud = table.hud
+	var visuals: Rect2 = hud.hits.visuals
+	var credits: Rect2 = hud.hits.credits
+	verify(visuals.end.x==credits.position.x and visuals.get_center().y==credits.get_center().y,
+		"Visuals immediately left of Credits")
+	await open_visuals()
+	choose_set(1,white_set)
+	verify_piece_sets(white_set,"knights")
+	choose_set(-1,black_set)
+	verify_piece_sets(white_set,black_set)
+	click_button("night")
+	verify(table.stage.night and hud.visuals_open,"night applies immediately in Visuals")
+	click_button("cancel")
+	await process_frame
+	await process_frame
+	verify(hud.modal=="new" and hud.hits.has("confirm") and table.stage.night,
+		"Back returns to setup with the chosen lighting")
+	await open_visuals()
+	click_button("day")
+	press_key(KEY_ESCAPE)
+	verify(not hud.visuals_open and not table.stage.night and hud.modal=="new","Esc closes Visuals")
+	await process_frame
+	await process_frame
 
 
 func test_credits() -> void:
@@ -68,8 +147,6 @@ func test_credits() -> void:
 	var volume: Rect2 = hud.hits.volume
 	verify(credits.end.x==volume.position.x and credits.get_center().y==volume.get_center().y,
 		"credits beside volume in the sidebar")
-	verify(hud.hits.night.end.y<=credits.position.y and volume.end.x<=hud.hits.sound.position.x,
-		"lighting sits above the credits and audio controls")
 	click_button("credits")
 	await process_frame
 	await process_frame
@@ -78,7 +155,8 @@ func test_credits() -> void:
 	for label in ["Impact Sounds","RPG Audio","CC0 1.0 Universal","asset license"]:
 		verify(label in overview,"credit link label "+label)
 	verify("](" not in overview and "https://" not in overview,"credits show labels without raw links")
-	verify(not hud.hits.has("confirm") and not hud.hits.has("volume"),"credits block menu actions")
+	verify(not hud.hits.has("confirm") and not hud.hits.has("visuals") and not hud.hits.has("volume"),
+		"credits block menu actions")
 	hud.credits.meta_clicked.emit("assets")
 	await process_frame
 	await process_frame
@@ -232,11 +310,18 @@ func test_history() -> void:
 	var cells: PackedInt32Array = table.stage.earth.get_shader_parameter("cells")
 	verify(table.view_ply==6 and table.view_turn==1 and table.view_check,"click Black's checking move")
 	verify(cells[4]==12 and cells[35]==1 and cells[36]==9,"historical check and last move highlights")
-	click_button("knights" if eastern else "eastern")
-	verify_piece_set(not eastern)
+	await open_visuals()
+	press_key(KEY_RIGHT)
+	verify(table.view_ply==6,"Visuals blocks history navigation")
+	var alternate := "knights" if black_set=="japanese" else "japanese"
+	choose_set(-1,alternate)
+	verify_piece_sets(white_set,alternate)
 	verify(table.view_ply==6 and table.view_check,"piece change preserves the reviewed check")
-	click_button("eastern" if eastern else "knights")
-	verify_piece_set(eastern)
+	choose_set(-1,black_set)
+	verify_piece_sets(white_set,black_set)
+	press_key(KEY_ESCAPE)
+	verify(not table.hud.visuals_open and table.hud.panel_open and table.view_ply==6,
+		"Esc closes Visuals without leaving move review")
 	for i in 7:
 		press_key(KEY_LEFT)
 	await process_frame
@@ -261,6 +346,10 @@ func test_history() -> void:
 	verify(game.position_key()==position and game.uci_history()==line,"review preserves game and history")
 	table.select(52)
 	verify(table.selected==52,"play resumes at the live position")
+	await open_visuals()
+	press_key(KEY_Z,false,true)
+	click_button("cancel")
+	verify(table.selected==52 and game.uci_history()==line,"Visuals blocks undo during play")
 
 
 func test_debug_mode() -> void:
@@ -282,10 +371,16 @@ func test_debug_mode() -> void:
 func test_lighting() -> void:
 	var stage: Stage = table.stage
 	var hits: Dictionary = table.hud.hits
-	verify(hits.help.end.y<=hits.knights.position.y and hits.knights.position.y==hits.eastern.position.y
-		and hits.eastern.end.y<=hits.day.position.y,"piece selector has its own row")
-	verify(hits.day.position.y==hits.night.position.y
-		and hits.night.end.y<=hits.volume.position.y,"match lighting has its own row")
+	verify(hits.help.end.y<=hits.visuals.position.y and hits.visuals.end.x==hits.volume.position.x
+		and hits.visuals.get_center().y==hits.volume.get_center().y,"Visuals immediately left of Volume in play")
+	await open_visuals()
+	var rotation := stage.rotating
+	press_key(KEY_F)
+	press_key(KEY_R)
+	verify(stage.rotating==rotation,"Visuals blocks flip and reset shortcuts")
+	click(8,true)
+	click(8,false)
+	verify(table.selected==12,"Visuals blocks board clicks")
 	var daylight := stage.key.light_energy
 	var pawn: Node3D = stage.pieces[12]
 	click_button("night")
@@ -316,6 +411,10 @@ func test_lighting() -> void:
 	click_button("day")
 	verify(not stage.night and stage.key.light_energy==daylight and not stage.torches.visible,
 		"day restores sunlight and hides the torches")
+	click_button("cancel")
+	await process_frame
+	await process_frame
+	verify(table.hud.panel_open and table.hud.hits.has("visuals"),"Back returns to the open match sidebar")
 	verify(table.selected==12 and stage.pieces[12]==pawn,"lighting preserves the selected piece")
 
 
@@ -341,7 +440,7 @@ func test_panel() -> void:
 		await process_frame
 		verify(hud.hits.has("new")==opening and hud.over_panel(edge)==opening,"panel controls and input area")
 		if opening:
-			test_lighting()
+			await test_lighting()
 			await test_volume()
 		verify(table.selected==12,"panel click preserves selection")
 		var center: float = (hud.size.x-(hud.WIDTH if opening else 0.))*.5
@@ -386,8 +485,10 @@ func play(a: int, b: int, drag := false) -> void:
 		click(b,true)
 	click(b,false)
 	verify(table.busy,"move %s to %s" % [Chess.square_name(a),Chess.square_name(b)])
-	table._action("knights" if eastern else "eastern")
-	verify(table.stage.eastern==eastern,"no piece change during a move")
+	table._action("white_knights" if white_set=="japanese" else "white_japanese")
+	table._action("black_knights" if black_set=="japanese" else "black_japanese")
+	verify(table.stage.piece_set(1)==white_set and table.stage.piece_set(-1)==black_set,
+		"neither army changes during a move")
 	await until_idle()
 	table.stage.piece_sound.disconnect(check_sync)
 	var move: Dictionary = table.game.history.back().move
@@ -411,14 +512,51 @@ func setup(position: Dictionary) -> void:
 	await process_frame
 
 
-func test_greatsword(model: Node3D, player: AnimationPlayer) -> void:
+func test_battle_axe(model: Node3D, player: AnimationPlayer) -> void:
+	var axe := model.find_child("BattleAxe",true,false) as MeshInstance3D
+	verify(axe!=null and axe.material_override==table.stage.regalia[1],"Viking queen axe material")
+	if axe==null:
+		return
+	var bounds := axe.get_aabb()
+	verify(bounds.position.x<-.2 and bounds.end.x>.2 and bounds.size.y>.92,"two broad axe edges and long haft")
+	var left := model.find_child("LeftGauntlet",true,false) as Node3D
+	var right := model.find_child("RightGauntlet",true,false) as Node3D
+	for clip in ["idle","walk","attack","die"]:
+		player.play(clip,0.)
+		for frame in range(roundi(player.current_animation_length*30.)+1):
+			player.seek(frame/30.,true)
+			if clip=="die" and frame>=3:
+				continue
+			var palm := Vector3(0,-.03508,-.00810)
+			var lower := axe.to_local(left.to_global(palm))
+			var upper := axe.to_local(right.to_global(palm))
+			# Check radial contact separately from travel along the haft.
+			verify(Vector2(lower.x,lower.z).length()<.003 and Vector2(upper.x,upper.z).length()<.003
+				and absf(lower.y+.158)<.003 and upper.y>=-.061 and upper.y<.081,
+				"both hands on the axe %s %d"%[clip,frame])
+			if clip=="attack" and frame==Stage.GREATSWORD_IMPACT:
+				var toe := model.to_local(axe.to_global(Vector3(.16,.65,0)))
+				verify(absf(upper.y+.059)<.003 and absf(toe.x)<.03 and absf(toe.y-.638)<.015
+					and absf(toe.z+Stage.BATTLE_AXE_REACH-.03)<.015,"axe swing and sliding grip at contact")
+	var dropped := model.to_local(axe.global_position)
+	verify(dropped.y<.06 and dropped.x>.28,"queen drops her battle axe")
+	player.play("idle",0.)
+	player.advance(0.)
+
+
+func test_queen(model: Node3D, player: AnimationPlayer) -> void:
 	var blade := model.find_child("Greatsword",true,false) as MeshInstance3D
 	var scabbard := model.find_child("BackScabbard",true,false) as Node3D
-	verify(blade!=null and blade.material_override==table.stage.regalia[1],"queen steel")
 	verify(model.find_child("CrownAndLocks",true,false)!=null,"queen crown and hair")
 	var hair := model.find_child("LooseHair",true,false) as MeshInstance3D
 	verify(hair!=null and hair.skin!=null,"queen loose hair bound to skeleton")
 	verify(model.find_child("*Mantle*",true,false)==null,"queen has no cape")
+	if white_set=="vikings":
+		verify(blade==null and scabbard==null,"Viking queen has no sword or scabbard")
+		test_battle_axe(model,player)
+		return
+	verify(blade!=null and blade.material_override==table.stage.regalia[1],"queen steel")
+	verify(not model.has_meta("battle_axe"),"only the Viking queen carries an axe")
 	var edge := Vector3(-sin(deg_to_rad(25.)),-cos(deg_to_rad(25.)),0)
 	player.play("attack",0.)
 	for frame in [0,10,16,22,30,34,38,44,51,62,72,84]:
@@ -430,10 +568,10 @@ func test_greatsword(model: Node3D, player: AnimationPlayer) -> void:
 			verify((pull+.185*edge).length()<.001,"draw along the scabbard")
 		if frame==Stage.GREATSWORD_IMPACT:
 			var tip := model.to_local(blade.to_global(edge*.665))
-			if eastern:
+			if white_set in ["eastern","japanese"]:
 				var curve := Vector3(cos(deg_to_rad(25.)),-sin(deg_to_rad(25.)),0)*.09
 				tip = model.to_local(blade.to_global(edge*.665+curve))
-				verify(absf(tip.x)<.055 and tip.z < -Stage.GREATSWORD_REACH and absf(tip.y-.719)<.015,"saber contact")
+				verify(absf(tip.x)<.055 and tip.z < -Stage.GREATSWORD_REACH and absf(tip.y-.719)<.015,"curved blade contact")
 			else:
 				verify(absf(tip.x)<.035 and tip.z < -Stage.GREATSWORD_REACH and absf(tip.y-.636)<.015,"greatsword contact")
 		for hand in ["Right","Left"]:
@@ -503,7 +641,15 @@ func test_king(model: Node3D, player: AnimationPlayer) -> void:
 
 func test_rook(model: Node3D, player: AnimationPlayer) -> void:
 	verify(model.get_meta("siege",[]).size()==4,"four carriage wheels")
-	if eastern:
+	if white_set=="vikings":
+		for part in ["Longship","Dragon_prow","Coiled_stern","Raven_sail"]:
+			var mesh := model.find_child(part,true,false) as MeshInstance3D
+			verify(mesh!=null and mesh.material_override==table.stage.siege_materials[1],"longship "+part)
+	if white_set=="japanese":
+		for part in ["Castle_keep","Nobori","Gatehouse"]:
+			var mesh := model.find_child(part,true,false) as MeshInstance3D
+			verify(mesh!=null and mesh.material_override==table.stage.siege_materials[1],"castle "+part)
+	if white_set=="eastern":
 		for part in ["Throwing_arm","Shot","Winding_drum"]:
 			var mesh := model.find_child(part,true,false) as MeshInstance3D
 			verify(mesh!=null and mesh.material_override==table.stage.siege_materials[1],"catapult "+part)
@@ -539,17 +685,35 @@ func test_motion() -> void:
 	for sq in [0,1,2,3,4,8]:
 		var model: Node3D = table.stage.pieces[sq]
 		var player: AnimationPlayer = model.get_node("AnimationPlayer")
-		if eastern and sq in [1,2,8]:
-			var portrait := model.find_child("GuardPortrait",true,false) as MeshInstance3D
-			var turban := model.find_child("Turban",true,false) as MeshInstance3D
-			verify(portrait!=null and portrait.material_override==table.stage.guard_portrait,
+		if white_set!="knights" and sq in [1,2,8]:
+			var norse := white_set=="vikings"
+			var portrait := model.find_child("NorsePortrait" if norse else "GuardPortrait",true,false) as MeshInstance3D
+			var detail_name := "Turban"
+			if norse:
+				detail_name = "SeerBraids" if sq==2 else "SpectacleHelmet"
+			elif white_set=="japanese":
+				detail_name = {1:"Kabuto",2:"MonkHood",8:"Jingasa"}[sq]
+			var detail := model.find_child(detail_name,true,false) as MeshInstance3D
+			var skin: Material = table.stage.bishop_portrait if norse else table.stage.guard_portrait
+			verify(portrait!=null and portrait.material_override==skin,
 				"guard portrait on "+Chess.square_name(sq))
-			verify(portrait!=null and turban!=null and turban.get_parent()==portrait,
-				"wrapped headdress follows the head on "+Chess.square_name(sq))
+			verify(portrait!=null and detail!=null and detail.get_parent()==portrait,
+				detail_name+" follows the head on "+Chess.square_name(sq))
+			if norse and sq==2:
+				verify(detail!=null and detail.get_aabb().end.y<.18,"bareheaded Viking seer")
 		if sq==8:
 			verify(is_equal_approx(model.scale.x,.94),"smaller foot soldier")
 			verify(is_equal_approx(Stage.SWORD_REACH,.965*model.scale.x),"scaled infantry reach")
-			if eastern:
+			if white_set=="vikings":
+				var hand := model.find_child("RightGauntlet",true,false) as Node3D
+				player.play("attack",0.)
+				player.seek(Stage.IMPACT_FRAME/30.,true)
+				var edge := model.to_local(hand.to_global(Vector3(-.0428,.4368,-.3133)))
+				verify(absf(edge.x)<.03 and absf(edge.y-.8)<.03 and absf(edge.z+.965)<.02,
+					"axe edge reaches the target on the contact frame")
+				player.play("idle",0.)
+				player.advance(0.)
+			elif white_set in ["eastern","japanese"]:
 				var wrist: Node3D = model.get_meta("spear")
 				player.play("attack",0.)
 				player.seek(Stage.IMPACT_FRAME/30.,true)
@@ -559,14 +723,14 @@ func test_motion() -> void:
 				player.play("idle",0.)
 				player.advance(0.)
 		if sq==3:
-			test_greatsword(model,player)
+			test_queen(model,player)
 		if sq==4:
 			test_king(model,player)
 		if sq==0:
 			test_rook(model,player)
 		if sq==2:
 			test_staff(model,player)
-			if not eastern:
+			if white_set=="knights":
 				var face := model.find_child("BishopPortrait",true,false) as MeshInstance3D
 				var hat := model.find_child("Mitre",true,false) as MeshInstance3D
 				verify(face!=null and face.material_override==table.stage.bishop_portrait,"exposed bishop face")
@@ -645,9 +809,7 @@ func run() -> void:
 	await process_frame
 	verify(table.hud.modal=="new","opens on match setup")
 	await test_credits()
-	if eastern:
-		click_button("eastern")
-	verify_piece_set(eastern)
+	await test_visuals()
 	test_music()
 	await table.stage.rotating.finished
 	Engine.time_scale=1
@@ -664,12 +826,22 @@ func run() -> void:
 			verify(table.stage.pick(at,[])==i,"square click %d at angle %s" % [i,angle])
 	table.stage.yaw=0.
 	table.stage.frame()
-	if eastern:
-		var shot: Node3D = table.stage.pieces[0].get_meta("shot")
-		verify(table.stage.pick(table.stage.project(shot.global_position),[])==0,"select the loaded catapult")
+	if white_set in ["eastern","japanese"]:
 		var wrist: Node3D = table.stage.pieces[12].get_meta("spear")
 		var point: Vector2 = table.stage.project(wrist.to_global(Stage.SPEAR_TIP))
 		verify(table.stage.pick(point,[])==12,"select the spearman by his spearhead")
+	if white_set=="vikings":
+		var hand: Node3D = table.stage.pieces[12].get_meta("axe")
+		var blade: Vector2 = table.stage.project(hand.to_global(Stage.AXE_HEAD))
+		verify(table.stage.pick(blade,[])==12,"select the Viking pawn by his axe")
+		var axe: Node3D = table.stage.pieces[3].get_meta("battle_axe")
+		for side in [-1,1]:
+			var bit: Vector2 = table.stage.project(axe.to_global(Vector3(side*.14,.49,0)))
+			verify(table.stage.pick(bit,[])==3,"select the Viking queen by either edge of the axe")
+	if white_set=="japanese":
+		var banner: Node3D = table.stage.pieces[12].get_meta("banner")
+		var badge: Vector2 = table.stage.project(banner.to_global(Stage.BANNER_CENTER))
+		verify(table.stage.pick(badge,[])==12,"select the Japanese pawn by his back banner")
 	# A click on a soldier's head must not also move it to the square behind it.
 	var head_click := InputEventMouseButton.new()
 	head_click.position=table.stage.project(Stage.center(12)+Vector3.UP*.85)
@@ -692,6 +864,7 @@ func run() -> void:
 	verify(table.game.history.back().san=="exd5","capture notation")
 	table._action("undo")
 	verify(table.stage.pieces.size()==32 and table.game.turn==1,"undo capture")
+	verify_piece_sets(white_set,black_set)
 	# Ride between both front-rank blockers, then verify the reverse capture.
 	await setup({4:6,60:-6,1:2,9:1,10:1,18:-2,27:-1})
 	var rider := Stage.center(1)+Vector3.UP*1.28
@@ -720,8 +893,13 @@ func run() -> void:
 	await play(44,35)
 	verify(table.game.board[35]==-1,"foot soldier takes queen")
 	await setup({4:6,60:-6,0:4,32:-4,41:-1})
-	var siege_top := Stage.center(0)+Vector3.UP*(.82 if eastern else 1.28)
-	verify(table.stage.pick(table.stage.project(siege_top),[])==0,"select rook by upper structure")
+	for sq in [0,32]:
+		var catapult := (white_set if sq==0 else black_set)=="eastern"
+		var siege_top := Stage.center(sq)+Vector3.UP*(.82 if catapult else 1.28)
+		verify(table.stage.pick(table.stage.project(siege_top),[])==sq,"select rook by upper structure")
+		if catapult:
+			var shot: Node3D = table.stage.pieces[sq].get_meta("shot")
+			verify(table.stage.pick(table.stage.project(shot.global_position),[])==sq,"select the loaded catapult")
 	await play(0,32)
 	verify(contacts.count(&"wheel")>=3 and not contacts.has(&"boot"),"wheel creaks follow the rook")
 	verify(table.game.board[32]==4 and table.stage.pieces[32].has_meta("siege"),"rook attacks rook")
@@ -757,18 +935,25 @@ func run() -> void:
 	verify(table.stage.pieces.has(35) and table.stage.pieces.has(36),"review restores both en passant pawns")
 	press_key(KEY_RIGHT)
 	verify(not table.stage.pieces.has(35) and table.stage.pieces.has(43),"review shows en passant capture")
-	await setup({4:6,60:-6,48:1})
+	await setup({4:6,60:-6,48:1,8:-1})
 	click(48,true)
 	click(56,false)
 	verify(table.hud.modal=="promote","promotion dialog")
 	table._action("2")
 	await until_idle()
 	verify(table.game.board[56]==2,"underpromotion")
-	verify_piece_set(eastern)
+	verify_piece_sets(white_set,black_set)
 	press_key(KEY_LEFT)
 	verify(table.stage.pieces[48].has_meta("foot_soldier"),"review before promotion")
 	press_key(KEY_RIGHT)
 	verify(table.stage.pieces[56].has_meta("mounted"),"review restores promoted knight")
+	click(8,true)
+	click(0,false)
+	table._action("4")
+	await until_idle()
+	verify(table.game.board[0]==-Chess.ROOK and table.stage.pieces[0].has_meta("shot")==(black_set=="eastern"),
+		"Black promotes to its own tower or catapult")
+	verify_piece_sets(white_set,black_set)
 	await setup({42:6,50:5,56:-6})
 	await play(50,58)
 	verify(table.game.check and table.audio.stream==table.effects.check,"ordinary check keeps its cue")
@@ -826,6 +1011,7 @@ func run() -> void:
 	table.stage.reset_view(true)
 	await table.stage.rotating.finished
 	verify(table.stage.flipped and cos(table.stage.yaw)<-.99,"flip board")
+	verify_piece_sets(white_set,black_set)
 	await play(6,21)
 	await test_history()
 	print("Chess scene: ",failures," failures")

@@ -3,12 +3,13 @@ from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).parent))
 from forge import *
+from army import ARMIES
 
 targets = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
 roles = ["pawn","rook","knight","bishop","queen","king"]
-eastern = ["eastern_"+role for role in roles]
-targets = targets or ["paint","soldier_maps","board",*roles,"eastern"]
-for name in [item for target in targets for item in (eastern if target=="eastern" else [target])]:
+armies = {army:[army+"_"+role for role in roles] for army in ARMIES}
+targets = targets or ["paint","soldier_maps","board",*roles,*armies]
+for name in [item for target in targets for item in armies.get(target,[target])]:
     if name=="soldier_maps" or (name in ("pawn","knight","bishop") and not (OUT/"soldier_light.png").exists()):
         from soldier_surfaces import paint_soldier
         paint_soldier()

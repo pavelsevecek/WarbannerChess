@@ -4,11 +4,11 @@ Crownfall is a free, open-source 3D chess game for local play or matches against
 
 Choose **Computer** or **Local player** and click **Start game**. Against Stockfish, choose White or Black and a difficulty from Easy to Expert. Your army starts at the bottom. If you pick Black, Stockfish makes the first move.
 
-Crownfall remembers your opponent type, color, difficulty, time control, move evaluation, piece set, lighting and sound in `%APPDATA%\Crownfall\settings.json`. Choices are saved as you change them, even before the first move. Backing out of **New game** restores your previous setup and keeps any appearance or sound changes. **Continue game** restores the saved match and clocks with your current appearance settings.
+Crownfall remembers your opponent type, color, difficulty, time control, move evaluation, each side's piece set, lighting and sound in `%APPDATA%\Crownfall\settings.json`. Choices are saved as you change them, even before the first move. Backing out of **New game** restores your previous setup and keeps any appearance or sound changes. **Continue game** restores the saved match and clocks with your current appearance settings.
 
 **Time control** defaults to **Unlimited**. Choose 1, 3, 5, 10 or 30 minutes per player for a fixed clock. The other presets add time after each move. For example, **3+2** gives each player three minutes to start and two extra seconds per move. Other options are **1+1**, **2+1**, **5+3**, **10+5** and **15+10**.
 
-White's clock starts when play begins. Both clocks stay visible with the sidebar closed. They pause during move animations, in setup and help, and while a saved game is closed. Choosing a promotion uses your time. Undo restores both clocks to the start of the turn. Running out of time loses the game unless the opponent lacks mating material, in which case the game is drawn.
+White's clock starts when play begins. Both clocks stay visible with the sidebar closed. They pause during move animations, in setup, **Controls** and **Visuals**, and while a saved game is closed. Choosing a promotion uses your time. Undo restores both clocks to the start of the turn. Running out of time loses the game unless the opponent lacks mating material, in which case the game is drawn.
 
 Crownfall saves after every move and undo. Reopen an unfinished match and choose **Continue game** to pick up where you left off, or **New game** to change the setup. The saved match stays available until you click **Start game** and the new match starts. If Stockfish is due to move, it waits for you to continue. The save is stored in `%APPDATA%\Crownfall\autosave.json`.
 
@@ -28,11 +28,15 @@ The standalone game works offline. The first time you play against Stockfish or 
 
 ## Piece sets
 
-Choose **Medieval Knights** or **Middle Eastern** above **Day** and **Night** on either menu or in the match sidebar. The choice applies to both armies. You can switch between moves or while reviewing a position. White wears crimson and Black wears blue in both sets.
+Open **Visuals** to the left of **Credits** on the new-game or saved-game screen, or to the left of **Volume** in the match sidebar. Choose a piece set for **White** and **Black** separately. You can mix the armies or use the same set for both. White wears ivory and gold, and Black wears dark blue. Press Esc or click **Back** to return to the same position, even while reviewing a move.
 
 **Medieval Knights** is the default. The towers are rooks, the horsemen are knights and the mitred figures carrying tall cross-topped battle staves are bishops. The white-bearded king wears an arched gold crown and carries a short scepter. Look for the crowned eagle on his velvet mantle when viewing him from behind. The queen has long, loose golden hair, a jeweled crown and a two-handed sword across her back.
 
 In **Middle Eastern**, pawns carry spears and round shields. The knights ride plumed horses, the bishops wear ivory turbans and carry crescent staves, and the rooks are wheeled catapults. The king wears a feathered turban and a long embroidered mantle. The queen wears a pointed gold diadem and draws a curved saber from her back.
+
+In **Japanese**, look for the three gold discs on the clan banners. Pawns carry cross-bladed spears and wear conical helmets. Mounted samurai serve as knights, hooded warrior monks with ringed staves as bishops, and three-tiered castle keeps as rooks. The king carries a command fan and wears a crescent-crested helmet. The queen wears gold hairpins and draws a katana.
+
+In **Vikings**, pawns carry axes and painted round shields. Mounted guards are knights, bareheaded seers with raven staves are bishops, and wheeled longships with dragon prows are rooks. The queen wears a winged helmet and carries a double-edged battle axe in both hands. The king carries a war hammer and wears a gold crown over white braids.
 
 ## Controls
 
@@ -40,7 +44,7 @@ In **Middle Eastern**, pawns carry spears and round shields. The knights ride pl
 | --- | --- |
 | Read credits and licenses | Click **Credits** beside **Volume** on the new-game or saved-game screen. Scroll to read each document. Press Esc or click **Back** to return. |
 | Show or hide move history, captures and game controls | Click the chevron at the top right of the board. Each match starts with the panel hidden. |
-| Change the lighting | Choose **Day** (default) or **Night** in the row above **Volume** on the main menu or match sidebar. At night, three torches on each side cast soft, flickering shadows across the moonlit board. |
+| Change the lighting | Open **Visuals** and choose **Day** (default) or **Night**. At night, three torches on each side cast soft, flickering shadows across the moonlit board. |
 | Adjust music and sound effects separately | Choose **Volume** at the bottom of the main menu or match sidebar. Drag a slider or use the mouse wheel over it. Both levels are saved automatically. |
 | Mute or restore both channels | Click the speaker beside **Volume**. Muting keeps both slider settings. |
 | Show or dismiss a Stockfish hint | Press **H** or click **Hint** on your turn against the computer or while reviewing a position. |
@@ -123,7 +127,7 @@ Each piece has three variations on its footsteps, hoofbeats or rolling wheels. T
 
 The game includes the finished stereo clips in `assets`. To remix the movements and attacks, put Kenney’s CC0 [Impact Sounds](https://kenney.nl/assets/impact-sounds) and [RPG Audio](https://kenney.nl/assets/rpg-audio) archives in `.preview` as `kenney_impact-sounds.zip` and `kenney_rpg-audio.zip`, then run `python art/foley.py .preview`. Run `python art/endings.py` for the victory fanfare, defeat toll and draw chime. Both scripts use NumPy and accept an optional path to FFmpeg as the last argument.
 
-Both sets of six pieces and the field have editable Blender 5.0 scenes in `art`. The Blender scripts in that folder generate the geometry, joint pivots, NLA animation tracks, UVs and texture maps. To preview an action in Blender, unmute the matching NLA tracks on the moving parts. Opening a scene initially shows the rest pose. Keep `assets` beside `art` for the linked textures.
+All four sets of six pieces and the field have editable Blender 5.0 scenes in `art`. The Blender scripts in that folder generate the geometry, joint pivots, NLA animation tracks, UVs and texture maps. To preview an action in Blender, unmute the matching NLA tracks on the moving parts. Opening a scene initially shows the rest pose. Keep `assets` beside `art` for the linked textures.
 
 Godot uses the GLBs and shared maps in `assets`. The light and dark uniforms use the same geometry and UVs. The finish map stores roughness in green and metallic in blue. The ground shader draws legal moves and check indicators on the field. The saved .blend scenes and all generated game assets are included.
 
@@ -138,9 +142,13 @@ Append `-- knight` to the Blender command to regenerate a single piece. Other ta
 
 Use `-- eastern` for the entire Middle Eastern set or prefix one role with `eastern_`, such as `-- eastern_rook`. These models reuse the shared texture maps. The spearman thrusts on frame 17. The catapult releases its stone on frame 15, hits on frame 21 and reloads as the throwing arm returns. Run `tests/eastern_view.gd` in place of `tests/view.gd` for the lineup, close-ups in both colors and contact poses.
 
+Use `-- japanese` to generate all six Japanese pieces or `-- japanese_knight` to generate just the mounted samurai. The pawn uses the spearman’s thrust and the castle rolls and strikes on the siege tower’s timing. Run `tests/eastern_view.gd` with `-- --japanese` for Japanese inspection shots.
+
+Use `-- vikings` for the whole Viking army or `-- vikings_queen` for the queen alone. The pawn’s axe lands on frame 17, the longship’s ram strikes on frame 21 and the queen’s two-handed cut lands on frame 38. Run `tests/eastern_view.gd` with `-- --vikings` to inspect both colors and a game against the Japanese army. Use `tests/queen_view.gd` with the same flag for close-ups of the axe swing.
+
 The `-- board` target rebuilds the [battlefield](art/battlefield-preview.mp4). The square centers sit close to ground level, with the strongest relief in the wheel tracks outside the grid. `art/terrain.py` generates the 4K color and normal maps, fine grain and surface map. The surface channels store grass coverage, roughness and path coverage in red, green and blue respectively. The Blender scripts for the meadow, stockades, woodland and two camps all sample the same elevation function. In Godot, the foreground trees and tents are cut away at shallow angles to keep the board visible. Run `tests/field_view.gd` in place of `tests/view.gd` for camera and terrain inspection shots.
 
-The pawn, knight and bishop share the same armor, mail, cloth and leather maps. Use `-- soldier_maps pawn knight bishop` to regenerate the textures for both armies and all three models. The harness is in `art/soldier.py`, with separate files for the helmet, weapons, texture generation and motion. The four animations are baked at 30 fps. Godot scales the pawn to 94% of the model size, giving him a 0.752-square stride and proportionally shorter sword reach. If you change the stride or the strike timing, update the matching movement in `game/stage.gd`. Run `tests/pawn_view.gd` in place of `tests/view.gd` below for close-up inspection shots.
+The pawn, knight and bishop share the same armor, mail, cloth and leather maps. Use `-- soldier_maps pawn knight bishop` to regenerate the textures for both colors and all three models. The harness is in `art/soldier.py`, with separate files for the helmet, weapons, texture generation and motion. The four animations are baked at 30 fps. Godot scales the pawn to 94% of the model size, giving him a 0.752-square stride and proportionally shorter sword reach. If you change the stride or the strike timing, update the matching movement in `game/stage.gd`. Run `tests/pawn_view.gd` in place of `tests/view.gd` below for close-up inspection shots.
 
 The mounted knight uses a dapple gray for White and a dark bay for Black. The horse and reins deform on the Equine armature. The rider, tack and plate armor have matching NLA tracks. The scripts in `art/knight*.py` and `art/horse_*.py` generate them. A 24-frame trot covers 1.28 model units, scaled in Godot to fit the board. The sword hits on frame 24 of the 48-frame attack. Run `tests/knight_view.gd` for inspection shots, or [watch all four clips](art/knight-preview.mp4).
 
@@ -161,8 +169,12 @@ The 3D scene renders at native resolution up to 2.3 million pixels (1920 × 1200
 ```powershell
 $godot = $env:GODOT
 & $godot --headless --path . --script tests/rules.gd
-& $godot --headless --path . --script tests/play.gd
-& $godot --headless --path . --script tests/play.gd -- --eastern
+$armies = "knights", "eastern", "japanese", "vikings"
+foreach ($white in $armies) {
+    foreach ($black in $armies) {
+        & $godot --headless --path . --script tests/play.gd -- "--$white" "--black=$black"
+    }
+}
 & $godot --headless --path . --script tests/premoves.gd
 & $godot --headless --path . --script tests/autosave.gd
 & $godot --headless --path . --script tests/time_control.gd
@@ -170,5 +182,5 @@ $godot = $env:GODOT
 & $godot --path . --resolution 1440x900 --script tests/view.gd
 ```
 
-The first three commands check the rules, all 48 animation clips, picking, set changes and complete turns. The premove test checks the five-move limit, automatic play, conditional captures and cancellation. The autosave test checks settings across restarts, reopening, special moves, undo and damaged saves. The time control test checks every preset, increments, pauses, restoring clocks and late moves. The computer test uses a real Stockfish executable to check both colors, hints, timed replies, resuming, undo and switching to local play. The tests use separate save files. The last command opens a temporary game window and writes screenshots into `.preview`.
+The rules and gameplay tests cover all 16 army combinations, all 96 animation clips, picking, set changes and complete turns. The premove test checks the five-move limit, automatic play, conditional captures and cancellation. The autosave test checks settings across restarts, reopening, special moves, undo and damaged saves. The time control test checks every preset, increments, pauses, restoring clocks and late moves. The computer test uses a real Stockfish executable to check both colors, hints, timed replies, resuming, undo and switching to local play. The tests use separate save files. The last command opens a temporary game window and writes screenshots into `.preview`.
 

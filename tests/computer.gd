@@ -226,6 +226,12 @@ func run() -> void:
 	while table.engine._state!=Stockfish.State.SEARCHING and table.computer_turn() and Time.get_ticks_msec()<deadline:
 		await process_frame
 	verify(table.engine._level==Stockfish.LEVELS[3],"opponent keeps Expert strength")
+	table._action("visuals")
+	await process_frame
+	await process_frame
+	verify(table.engine._state==Stockfish.State.OFF and not table.clock.is_running()
+		and table.view_ply==0,"Visuals pauses the computer turn during review")
+	await click("cancel")
 	verify(table.hint_move.is_empty() and not table.hint_pending,"no suggestion until requested in history")
 	await click("hint")
 	await wait_for_turn(2)

@@ -19,7 +19,7 @@ def jewel(p,center,r,normal=(0,1,0)):
         p.rod(mat,a+n*(r*t),a+n*(r*d),w*r,h*r,n=10,smooth=False)
 
 
-def harness(p):
+def harness(p,back_mount=True):
     # Narrow waist, shaped breast and deep armholes. A single rigid plate
     # spans the chest and carries the raised central ridge of the plackart.
     shell(p,MAIL,[(.577,.075,.057),(.692,.091,.068),(.753,.094,.069),
@@ -82,6 +82,8 @@ def harness(p):
             stud(p,(s*(.023+i*.011),.105-.005*i,.771+.004*i),.0027,FELT)
     jewel(p,(0,.111,.746),.016)
     stud(p,(0,.113,.722),.0045,FELT)
+    if not back_mount:
+        return
     # Back harness. Both straps pass through brass bridges on the scabbard.
     for s in SIDES:
         a=V((s*.067,-.041,.79))
@@ -248,7 +250,7 @@ def gauntlet(hand,s):
     tube(hand,GOLD,[pt(.024,-.021,-.021),pt(.029,-.012,0),pt(.024,-.021,.021)],.0013)
 
 
-def build(*,headdress=queen_hair.build,coat=riding_coat,weapon=queen_sword.build,decorate=None):
+def build(*,headdress=queen_hair.build,coat=riding_coat,weapon=queen_sword.build,decorate=None,held=None):
     armor_material('regalia','Queen • fluted plate, silk and gilt')
     bpy.context.scene.frame_end=motion.FRAMES['idle']
     root=SoldierPart("Root")
@@ -259,7 +261,7 @@ def build(*,headdress=queen_hair.build,coat=riding_coat,weapon=queen_sword.build
         p=j[key]=SoldierPart(name,pivot,root if parent is None else j[parent])
         return p
     girdle(joint('hips','Girdle',(0,0,.52)))
-    harness(joint('chest','RoyalCuirass',(0,0,.606),'hips'))
+    harness(joint('chest','RoyalCuirass',(0,0,.606),'hips'),back_mount=held is None)
     head=joint('head','QueenPortrait',(0,.009,.846),'chest')
     queen_face.build(head,joint)
     headdress(joint('hair','CrownAndLocks',head.pivot,'head'),joint)
@@ -280,16 +282,19 @@ def build(*,headdress=queen_hair.build,coat=riding_coat,weapon=queen_sword.build
         fore=joint(('fore',s),label+'Vambrace',(s*.107,0,.61),('upper',s))
         sleeve(upper,fore,s)
         gauntlet(joint(('hand',s),label+'Gauntlet',(s*.107,0,.452),('fore',s)),s)
-    blade=joint('sword','Greatsword',motion.GUARD,'chest')
-    case=joint('case','BackScabbard',motion.GUARD,'chest')
-    weapon(blade,case)
-    for p in (blade,case):
-        p.verts=[motion.GUARD+motion.SHEATH@v for v in p.verts]
+    if held:
+        held.equip(joint)
+    else:
+        blade=joint('sword','Greatsword',motion.GUARD,'chest')
+        case=joint('case','BackScabbard',motion.GUARD,'chest')
+        weapon(blade,case)
+        for p in (blade,case):
+            p.verts=[motion.GUARD+motion.SHEATH@v for v in p.verts]
     if decorate:
         decorate(j)
     for p in j.values():
         p.finish()
         if p.mesh and p.mesh.validate():
             raise ValueError('Mesh validation failed on '+p.obj.name)
-    motion.animate(j)
+    motion.animate(j,held.pose if held else motion.sword_pose)
 

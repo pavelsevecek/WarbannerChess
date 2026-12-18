@@ -146,8 +146,11 @@ func _ready() -> void:
 		menu_evaluate = evaluate_moves
 	var settings := SaveFile.read(settings_path)
 	_apply_setup(settings)
-	if settings.get("piece_set") is String:
-		stage.eastern = settings.piece_set=="eastern"
+	# Older settings used a single piece set for both colors.
+	for team in [1,-1]:
+		var choice = settings.get(Chess.side(team).to_lower()+"_piece_set",settings.get("piece_set"))
+		if choice is String:
+			stage.set_piece_set(team,choice)
 	if settings.get("night") is bool:
 		stage.night = settings.night
 	if settings.get("sound") is bool:
@@ -228,7 +231,7 @@ func in_history() -> bool:
 
 
 func _view_history(ply: int) -> void:
-	if not started or busy or hud.modal!="":
+	if not started or busy or hud.board_blocked:
 		return
 	ply = clampi(ply,0,game.history.size())
 	if ply!=view_ply:
@@ -236,18 +239,18 @@ func _view_history(ply: int) -> void:
 
 
 func _can_play() -> bool:
-	return started and not busy and hud.modal=="" and not in_history() \
+	return started and not busy and not hud.board_blocked and not in_history() \
 		and game.result.is_empty() and not computer_turn()
 
 
 func _can_select() -> bool:
-	return started and (not busy or _after_move!=null) and hud.modal=="" and not in_history() \
+	return started and (not busy or _after_move!=null) and not hud.board_blocked and not in_history() \
 		and input_position.result.is_empty() and premoves.size()<MAX_PREMOVES
 
 
 func can_hint() -> bool:
 	if in_history():
-		return started and not busy and hud.modal==""
+		return started and not busy and not hud.board_blocked
 	return computer_side!=0 and _can_play()
 
 
@@ -281,7 +284,7 @@ func _process(delta: float) -> void:
 		if not engine_missing:
 			_start_game(path)
 	# Choosing a promotion for a premove mustn't stop the opponent's clock or search.
-	if not _hint_position and (busy or hud.modal not in ["","promote"] or not computer_turn()):
+	if not _hint_position and (busy or (hud.board_blocked and hud.modal!="promote") or not computer_turn()):
 		return
 	var state := _hint_position if _hint_position else game
 	var level: Dictionary = Stockfish.HINT if _hint_position else Stockfish.LEVELS[difficulty]
@@ -383,7 +386,8 @@ func _save_settings() -> void:
 	if settings_path.is_empty():
 		return
 	var settings := _setup_values()
-	settings.piece_set = "eastern" if stage.eastern else "knights"
+	for team in [1,-1]:
+		settings[Chess.side(team).to_lower()+"_piece_set"] = stage.piece_set(team)
 	settings.night = stage.night
 	settings.sound = sound
 	settings.music_volume = music_volume
@@ -681,14 +685,15 @@ func _action(key: String) -> void:
 				_submit(m)
 				break
 		return
-	if key in ["help","new"]:
+	if key in ["help","new","visuals"]:
 		clock.pause()
-		_clear_premoves()
-		_show_hint = false
-		history_hint.shown = false
 		if computer_turn():
 			# Don't leave a search waiting on a full pipe while a menu is open.
 			engine.close()
+	if key in ["help","new"]:
+		_clear_premoves()
+		_show_hint = false
+		history_hint.shown = false
 	match key:
 		_ when key.begins_with("history_"):
 			_view_history(key.trim_prefix("history_").to_int())
@@ -718,6 +723,12 @@ func _action(key: String) -> void:
 		"help":
 			hud.modal = "help"
 		"cancel":
+			if hud.visuals_open:
+				hud.visuals_open = false
+				hud.hits.clear()
+				if hud.modal=="" and game.result.is_empty():
+					clock.start()
+				return
 			if hud.modal=="" and in_history():
 				_view_history(game.history.size())
 				return
@@ -739,14 +750,16 @@ func _action(key: String) -> void:
 			_clear_premoves()
 		"reset","flip":
 			stage.reset_view(key=="flip")
-		"knights","eastern":
-			stage.eastern = key=="eastern"
+		_ when key.get_slice("_",0) in ["white","black"] and key.get_slice("_",1) in Stage.ARMIES:
+			stage.set_piece_set(1 if key.begins_with("white_") else -1,key.get_slice("_",1))
 			_save_settings()
 		"day","night":
 			stage.night = key=="night"
 			_save_settings()
-		"volume":
-			hud.volume_open = true
+		"visuals","volume":
+			hud.hits.clear()
+			hud.visuals_open = key=="visuals"
+			hud.volume_open = key=="volume"
 			hover = -1
 			orbiting = false
 			panning = false
@@ -883,8 +896,8 @@ func _input(event: InputEvent) -> void:
 	if hud.volume_open:
 		_volume_input(event)
 		return
-	# Let the document scroll without moving the saved game's history.
-	if hud.credits.visible and event is InputEventMouseButton and event.button_index!=MOUSE_BUTTON_LEFT:
+	# Don't scroll history or move the camera through a dialog.
+	if (hud.credits.visible or hud.visuals_open) and event is InputEventMouseButton and event.button_index!=MOUSE_BUTTON_LEFT:
 		return
 	# A timeout or engine startup can close the popup during a drag.
 	if pressed in VOLUME_SLIDERS:
@@ -897,7 +910,7 @@ func _input(event: InputEvent) -> void:
 			return
 		elif event.keycode == KEY_ESCAPE:
 			_action("cancel")
-		elif hud.modal=="":
+		elif not hud.board_blocked:
 			match event.keycode:
 				KEY_F: _action("flip")
 				KEY_H: _action("hint")
@@ -924,7 +937,7 @@ func _input(event: InputEvent) -> void:
 func _mouse(event: InputEventMouseButton) -> void:
 	var pos := event.position
 	var on_panel := hud.over_panel(pos)
-	var blocked := on_panel or hud.modal!=""
+	var blocked := on_panel or hud.board_blocked
 	match event.button_index:
 		MOUSE_BUTTON_RIGHT:
 			orbiting = event.pressed and not blocked

@@ -5,7 +5,8 @@ from math import sin, cos, pi
 from forge import V, TAU, GOLD, TRIM, PLATE, HIDE, HORSE, CLOTH, VOID, IRON, PLUME
 from soldier import shell, edge, tube, stud, MAIL, gauntlet
 from eastern_head import head, dress, feather
-from eastern_arms import spear, saber, thrust, shield, staff, rosette
+from eastern_arms import spear as pawn_weapon, saber as rider_weapon, thrust as weapon_pose
+from eastern_arms import shield, staff, rosette
 
 
 def cuirass(p,robe=False):

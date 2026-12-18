@@ -5,18 +5,30 @@ signal piece_sound(cue: StringName)
 
 const Chess = preload("res://game/chess.gd")
 const Torches = preload("res://game/torches.gd")
-const MODEL = [null, preload("res://assets/pawn.glb"), preload("res://assets/knight.glb"),
-	preload("res://assets/bishop.glb"), preload("res://assets/rook.glb"),
-	preload("res://assets/queen.glb"), preload("res://assets/king.glb")]
-const EASTERN_MODEL = [null, preload("res://assets/eastern_pawn.glb"), preload("res://assets/eastern_knight.glb"),
-	preload("res://assets/eastern_bishop.glb"), preload("res://assets/eastern_rook.glb"),
-	preload("res://assets/eastern_queen.glb"), preload("res://assets/eastern_king.glb")]
+const ARMIES = {
+	"knights": [null, preload("res://assets/pawn.glb"), preload("res://assets/knight.glb"),
+		preload("res://assets/bishop.glb"), preload("res://assets/rook.glb"),
+		preload("res://assets/queen.glb"), preload("res://assets/king.glb")],
+	"eastern": [null, preload("res://assets/eastern_pawn.glb"), preload("res://assets/eastern_knight.glb"),
+		preload("res://assets/eastern_bishop.glb"), preload("res://assets/eastern_rook.glb"),
+		preload("res://assets/eastern_queen.glb"), preload("res://assets/eastern_king.glb")],
+	"japanese": [null, preload("res://assets/japanese_pawn.glb"), preload("res://assets/japanese_knight.glb"),
+		preload("res://assets/japanese_bishop.glb"), preload("res://assets/japanese_rook.glb"),
+		preload("res://assets/japanese_queen.glb"), preload("res://assets/japanese_king.glb")],
+	"vikings": [null, preload("res://assets/vikings_pawn.glb"), preload("res://assets/vikings_knight.glb"),
+		preload("res://assets/vikings_bishop.glb"), preload("res://assets/vikings_rook.glb"),
+		preload("res://assets/vikings_queen.glb"), preload("res://assets/vikings_king.glb")]
+}
 const SIZE = [0., .94, .95, 1., 1., 1.10, 1.08]
 const REST_ELEVATION := 49.0
 const MAX_3D_PIXELS := 1920 * 1200
 const SWORD_REACH := .965*SIZE[Chess.PAWN]
 const SPEAR_TIP := Vector3(0,.683,-.031) # Relative to the right wrist.
+const AXE_HEAD := Vector3(-.027,.378,-.243)
+# Center of the sashimono, relative to the bamboo frame's mounting point.
+const BANNER_CENTER := Vector3(-.045,.35,.068)
 const GUARD_TURN := -.57
+const AXE_GUARD := .42
 const SHIELD_TURN := .65
 const IMPACT_FRAME := 17.
 const STAFF_IMPACT := 18.
@@ -24,6 +36,8 @@ const STAFF_REACH := 1.16
 const STAFF_GUARD := .55
 const GREATSWORD_IMPACT := 38.
 const GREATSWORD_REACH := 1.11
+const BATTLE_AXE_REACH := 1.25
+const BATTLE_AXE_GUARD := -.76
 const SCEPTER_IMPACT := 22.
 const SCEPTER_REACH := .926
 # One wheel revolution in the 30-frame roll. The iron shoe reaches .857 at impact.
@@ -39,16 +53,7 @@ const MOUNTED_IMPACT := 24.
 const DIST := 27.
 var panel_width := 0.
 var pieces := {}
-var eastern := false:
-	set(value):
-		if eastern == value:
-			return
-		eastern = value
-		# Swap the displayed position, which can be an earlier ply in the history.
-		for sq in pieces.keys():
-			var old: Node3D = pieces[sq]
-			old.queue_free()
-			spawn(sq,old.get_meta("piece"))
+var _piece_sets: Dictionary[int,String] = {1:"knights", -1:"knights"}
 var camera := Camera3D.new()
 var elevation := REST_ELEVATION
 var yaw := 0.
@@ -303,7 +308,8 @@ func _paint(model: Node, team: int) -> void:
 			mesh.material_override = vestments[team]
 		elif mesh.name == "GuardPortrait" or (mesh.name.ends_with("Eyelid") and mesh.get_parent().name=="GuardPortrait"):
 			mesh.material_override = guard_portrait
-		elif model.has_meta("bishop") and (mesh.name == "BishopPortrait" or mesh.name.ends_with("Eyelid")):
+		elif mesh.name in ["BishopPortrait","NorsePortrait"] or (mesh.name.ends_with("Eyelid")
+				and mesh.get_parent().name in ["BishopPortrait","NorsePortrait"]):
 			mesh.material_override = bishop_portrait
 		elif model.has_meta("king") and (mesh.name == "KingPortrait" or mesh.name.ends_with("Eyelid") or mesh.name.ends_with("Hand")):
 			mesh.material_override = king_portraits[team]
@@ -322,28 +328,51 @@ static func facing(sq: int, color: int, mounted := false) -> float:
 	return (0. if color==1 else PI) + signf(sq%8-3.5)*angle*color
 
 
+func piece_set(team: int) -> String:
+	return _piece_sets[team]
+
+
+func set_piece_set(team: int, army: String) -> void:
+	if army not in ARMIES or piece_set(team)==army:
+		return
+	_piece_sets[team] = army
+	# The displayed board may be an earlier ply. Keep the other army's poses.
+	for sq in pieces.keys():
+		var old: Node3D = pieces[sq]
+		var piece: int = old.get_meta("piece")
+		if signi(piece)==team:
+			old.queue_free()
+			spawn(sq,piece)
+
+
 func spawn(sq: int, piece: int) -> Node3D:
-	var models := EASTERN_MODEL if eastern else MODEL
-	var model: Node3D = models[absi(piece)].instantiate()
+	var team := signi(piece)
+	var army := piece_set(team)
+	var model: Node3D = ARMIES[army][absi(piece)].instantiate()
 	add_child(model)
 	model.set_meta("piece",piece)
 	if absi(piece)==Chess.PAWN:
 		model.set_meta("foot_soldier",true)
-		if eastern:
+		if army in ["eastern","japanese"]:
 			model.set_meta("spear",model.find_child("RightGauntlet",true,false))
+		elif army=="vikings":
+			model.set_meta("axe",model.find_child("RightGauntlet",true,false))
+		if army=="japanese":
+			model.set_meta("banner",model.find_child("Sashimono",true,false))
 	elif absi(piece)==Chess.BISHOP:
 		model.set_meta("bishop",model.find_child("BattleStaff",true,false))
 	elif absi(piece)==Chess.QUEEN:
 		model.set_meta("queen",true)
+		if army=="vikings":
+			model.set_meta("battle_axe",model.find_child("BattleAxe",true,false))
 	elif absi(piece)==Chess.KING:
 		model.set_meta("king",true)
 	elif absi(piece)==Chess.KNIGHT:
 		model.set_meta("mounted",true)
 	elif absi(piece)==Chess.ROOK:
 		model.set_meta("siege",model.find_children("Wheel_*","MeshInstance3D",true,false))
-		if eastern:
+		if army=="eastern":
 			model.set_meta("shot",model.find_child("Shot",true,false))
-	var team := signi(piece)
 	_paint(model,team)
 	model.scale = Vector3.ONE*SIZE[absi(piece)]
 	model.position = center(sq)
@@ -408,23 +437,51 @@ func pick(mouse: Vector2, targets: Array) -> int:
 	# Keep exact square centers usable even on a crowded back rank.
 	if tile in targets or (tile >= 0 and surface(mouse).distance_to(center(tile)) < .055):
 		return tile
-	# Long weapons and the loaded catapult cup can project outside their square.
+	# Long weapons, back banners and catapult cups can project outside their square.
 	for sq in pieces:
 		var model: Node3D = pieces[sq]
+		if model.has_meta("banner"):
+			var banner: Node3D = model.get_meta("banner")
+			var badge := banner.to_global(BANNER_CENTER)
+			var half_height := banner.global_basis.y*.145
+			var cloth := Geometry2D.get_closest_point_to_segment(mouse,project(badge-half_height),project(badge+half_height))
+			if mouse.distance_to(cloth)<project(badge).distance_to(project(badge+camera.basis.x*.09)):
+				return sq
 		if model.has_meta("shot"):
 			var shot: Node3D = model.get_meta("shot")
 			var cup := project(shot.global_position)
 			if mouse.distance_to(cup)<cup.distance_to(project(shot.global_position+camera.basis.x*.16)):
 				return sq
-		var spear := model.has_meta("spear")
-		if not spear and not model.has_meta("bishop"):
+		var weapon: Node3D
+		var offset: Vector3
+		var radius := 1.
+		if model.has_meta("spear"):
+			weapon = model.get_meta("spear")
+			offset = SPEAR_TIP
+			radius = .43
+		elif model.has_meta("axe"):
+			weapon = model.get_meta("axe")
+			offset = AXE_HEAD
+			radius = .78
+		elif model.has_meta("battle_axe"):
+			weapon = model.get_meta("battle_axe")
+			offset = Vector3.UP*.49
+			# Project both bits. The head is much narrower when viewed edge-on.
+			var boss := weapon.to_global(offset)
+			var span := weapon.global_basis.x*.155
+			var edge := Geometry2D.get_closest_point_to_segment(mouse,project(boss-span),project(boss+span))
+			if mouse.distance_to(edge)<project(boss).distance_to(project(boss+camera.basis.x*.105)):
+				return sq
+		elif model.has_meta("bishop"):
+			weapon = model.get_meta("bishop")
+			offset = Vector3.UP*.705
+		else:
 			continue
-		var staff: Node3D = model.get_meta("spear" if spear else "bishop")
-		var head := staff.to_global(SPEAR_TIP if spear else Vector3.UP*.705)
+		var head := weapon.to_global(offset)
 		var tip := project(head)
 		var pixels := tip.distance_to(project(head+camera.basis.x*.1))
-		var shaft := Geometry2D.get_closest_point_to_segment(mouse,project(staff.global_position),tip)
-		if mouse.distance_to(tip)<pixels*(.43 if spear else 1.) or mouse.distance_to(shaft)<.42*pixels:
+		var shaft := Geometry2D.get_closest_point_to_segment(mouse,project(weapon.global_position),tip)
+		if mouse.distance_to(tip)<pixels*radius or mouse.distance_to(shaft)<.42*pixels:
 			return sq
 	for h in [1.28,1.06,0.,.82,.57,.32,.13]:
 		var p := surface(mouse,h)
@@ -432,7 +489,7 @@ func pick(mouse: Vector2, targets: Array) -> int:
 		if not pieces.has(sq):
 			continue
 		var tower: bool = pieces[sq].has_meta("siege")
-		if tower and eastern and h>1.:
+		if pieces[sq].has_meta("shot") and h>1.:
 			continue
 		if pieces[sq].has_meta("king") and h>1. and Vector2(p.x-center(sq).x,p.z-center(sq).z).length()<.19:
 			return sq
@@ -689,7 +746,7 @@ func perform(move: Dictionary) -> void:
 			contact = STAFF_IMPACT/30.
 		elif model.has_meta("queen"):
 			attack = &"greatsword"
-			reach = GREATSWORD_REACH*model.scale.x
+			reach = (BATTLE_AXE_REACH if model.has_meta("battle_axe") else GREATSWORD_REACH)*model.scale.x
 			contact = GREATSWORD_IMPACT/30.
 		elif model.has_meta("siege"):
 			attack = &"ram"
@@ -708,8 +765,13 @@ func perform(move: Dictionary) -> void:
 		# A broadside strike keeps the horse's head or the defender's ram clear.
 		var guard := GUARD_TURN if swordsman else 0.
 		if victim.has_meta("spear"):
-			# Turn the round shield out of the line of the attack.
+			# Turn the defender's spear out of the line of the attack.
 			guard = SHIELD_TURN
+		elif victim.has_meta("axe"):
+			# Leave a gap between the axe and round shield for the incoming cut.
+			guard = AXE_GUARD
+		elif victim.has_meta("battle_axe"):
+			guard = BATTLE_AXE_GUARD
 		elif victim.has_meta("bishop"):
 			guard = STAFF_GUARD
 		if victim.has_meta("mounted") or victim.has_meta("siege"):

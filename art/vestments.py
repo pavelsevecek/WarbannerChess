@@ -68,9 +68,10 @@ def paint():
     mud=np.maximum(0,.17-v+.044*noise(23))*np.maximum(.2,1.6+.65*noise(83))
     shade=1+age+.082*warp-mud*(~stole)
     shade+=np.where(stole,0,motif*np.where(linen,.047,.26))
-    for name,base in [('light',[.469,.074,.054]),('dark',[.077,.175,.296])]:
+    for name,base in [('light',[.85,.865,.865]),('dark',[.077,.175,.296])]:
         color=np.where(ivory[:,:,None]>0,[.822,.744,.582],base)
-        color+=accent[:,:,None]*(base-np.array([.822,.744,.582]))
+        thread=[.55,.348,.13] if name=='light' else base
+        color+=accent[:,:,None]*(thread-np.array([.822,.744,.582]))
         # Tiny alternating highlights on the metallic couching thread.
         gold=np.array([.847,.646,.307])*(1+.15*np.sin(TAU*(u*123+v*192)))[:,:,None]
         color+=gilt[:,:,None]*(gold-color)

@@ -28,7 +28,7 @@ def oak(x,y,noise,endgrain):
 
 
 def embroidery(x,y):
-    """Ivory keep and a barred gate above two gold chevrons."""
+    """Embroidered keep and a barred gate above two gold chevrons."""
     u=abs(x-.5)
     # Avoid stretching the device where the tip of the guidon tapers.
     base=.12+.48*u
@@ -51,10 +51,10 @@ def paint_siege():
     rng=forge.rng=np.random.default_rng(1291)
     # End grain, rope, heartwood, linen, plate, bronze, cloth, leather,
     # dyed lining, iron, soot, steel, sapwood, pitch, guidon, gilding.
-    day=['936338','b1986c','84512c','ecd8ad',
-         'ccc8bb','b08b51','8b211b','493124',
-         'aa3723','514c49','191511','dbd9ce',
-         '9a673b','583524','941e17','dfad57']
+    day=['936338','b1986c','84512c','96672d',
+         'ccc8bb','b08b51','e3e4df','493124',
+         'b6bec6','514c49','191511','dbd9ce',
+         '9a673b','583524','e3e4df','dfad57']
     night=['775036','987c53','6d462d','e5c997',
            '505b6a','a68152','1a395b','34241c',
            '34587d','454245','141114','b7bdbd',
@@ -105,7 +105,8 @@ def paint_siege():
         for sheet,palette in [(light,day),(dark,night)]:
             color=np.array(list(bytes.fromhex(palette[i])))/255.
             if i==GEM:
-                color=np.where(tower[:,:,None]>0,[.91,.823,.629],color)
+                thread=[.588,.404,.176] if sheet is light else [.91,.823,.629]
+                color=np.where(tower[:,:,None]>0,thread,color)
                 color+=gold[:,:,None]*([.89,.679,.349]-color)
             sheet[tile]=color*shade[:,:,None]+tint
         orm[tile]=np.stack([np.ones_like(x),rough,metallic],axis=-1)

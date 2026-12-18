@@ -185,7 +185,7 @@ def decorate(j):
 
 
 def scepter(p):
-    # A crescent-shaped head straddles a suspended ruby sunburst. Its tips
+    # A crescent-shaped head straddles a suspended jeweled sunburst. Its tips
     # reach the old scepter's impact plane in the king's 22nd attack frame.
     base=p.pivot
     def at(z):

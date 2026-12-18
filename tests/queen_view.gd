@@ -6,6 +6,7 @@ var stage := Stage.new()
 var first: Node3D
 var second: Node3D
 var lens := CameraAttributesPractical.new()
+var prefix := "queen_"
 
 
 func _initialize() -> void:
@@ -36,13 +37,19 @@ func shot(label: String) -> void:
 	for i in 4:
 		await process_frame
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png("res://.preview/queen_"+label+".png")
+	root.get_texture().get_image().save_png("res://.preview/"+prefix+label+".png")
 
 
 func run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://.preview"))
 	root.add_child(stage)
 	await process_frame
+	for army: String in Stage.ARMIES:
+		if "--"+army in OS.get_cmdline_user_args():
+			stage.set_piece_set(1,army)
+			stage.set_piece_set(-1,army)
+			prefix = army+"_queen_"
+	var axe := stage.piece_set(1)=="vikings"
 	stage.populate(Chess.new().board)
 	await shot("opening")
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
@@ -58,13 +65,13 @@ func run() -> void:
 		await sequence()
 		quit()
 		return
-	first.position = Vector3(-.432,0,-.018).rotated(Vector3.UP,-.55)
-	second.position = Vector3(.432,0,.018).rotated(Vector3.UP,-.55)
+	first.position = Vector3(-.37 if axe else -.432,0,-.018).rotated(Vector3.UP,-.55)
+	second.position = Vector3(.61 if axe else .432,0,.018).rotated(Vector3.UP,-.55)
 	first.rotation.y = PI-.22
 	second.rotation.y = PI-.91
 	pose(first,"idle",6)
 	pose(second,"idle",84)
-	look(Vector3(0,.54,0),-.55,.142,1.316)
+	look(Vector3(0,.692 if axe else .54,0),-.55,.142,1.62 if axe else 1.316)
 	await shot("pair")
 	second.rotation.y = -.77
 	pose(second,"idle",6)
@@ -79,20 +86,22 @@ func run() -> void:
 	pose(first,"idle",1)
 	look(Vector3(0,.932,0),-.536,.034,.328)
 	await shot("face")
-	look(Vector3(0,.554,0),2.62,.18,1.29)
+	look(Vector3(0,.692 if axe else .554,0),2.62,.18,1.62 if axe else 1.29)
 	await shot("back")
-	look(Vector3(0,.57,0),-.38,.16,1.29)
+	look(Vector3(0,.692 if axe else .57,0),-.38,.16,1.62 if axe else 1.29)
 	await shot("front")
 	pose(first,"walk",12)
-	look(Vector3(0,.55,0),-.12,.15,1.3)
+	look(Vector3(0,.692 if axe else .55,0),-.12,.15,1.62 if axe else 1.3)
 	await shot("walk")
 	first.rotation.y = -PI*.5
-	second.rotation.y = PI*.5
-	second.position = Vector3(Stage.GREATSWORD_REACH*first.scale.x,0,0)
+	second.rotation.y = PI*.5+(Stage.BATTLE_AXE_GUARD if axe else 0.)
+	second.position = Vector3((Stage.BATTLE_AXE_REACH if axe else Stage.GREATSWORD_REACH)*first.scale.x,0,0)
 	for frame in [10,16,21,25,30,34,36,38,43,54,64]:
 		pose(first,"attack",frame)
 		pose(second,"die",maxf(0,frame-38))
-		if frame<23 or frame>=60:
+		if axe and (frame<23 or frame>=60):
+			look(Vector3(0,.75,0),-1.02,.153,1.77)
+		elif frame<23 or frame>=60:
 			look(Vector3(0,.68,0),-1.02,.153,1.42)
 		else:
 			look(Vector3(.44,.802,0),.165,.153,1.978)
@@ -107,13 +116,14 @@ func run() -> void:
 # Record the two imported rigs in sync at 30 fps. Slow the draw and fall
 # equally to show the grip change and the sword's path around the crown.
 func sequence() -> void:
-	var out := "res://.preview/queen_frames"
+	var out := "res://.preview/"+prefix+"frames"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(out))
 	var yaw := -1.79
 	var axis := Vector3.RIGHT.rotated(Vector3.UP,yaw)
-	var reach := Stage.GREATSWORD_REACH*first.scale.x
+	var axe := first.has_meta("battle_axe")
+	var reach := (Stage.BATTLE_AXE_REACH if axe else Stage.GREATSWORD_REACH)*first.scale.x
 	first.rotation.y = yaw-PI*.5
-	second.rotation.y = yaw+PI*.5
+	second.rotation.y = yaw+PI*.5+(Stage.BATTLE_AXE_GUARD if axe else 0.)
 	second.position = axis*reach*.5
 	for frame in 360:
 		var walk := clampf((frame-81.)/90.,0.,1.)

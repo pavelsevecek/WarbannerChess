@@ -40,7 +40,7 @@ def cross(p,x,y,z,r,sign=1):
 
 
 def ornaments(p):
-    # Articulated gorget with a padded roll of wine or blue wool at the neck.
+    # Articulated gorget with a padded roll of wool at the neck.
     for i in range(3):
         h=.772+.018*i
         w=.108-.014*i

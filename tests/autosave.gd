@@ -19,6 +19,22 @@ func verify(condition: bool, label: String) -> void:
 		printerr("FAILED ",label)
 
 
+func click_at(point: Vector2) -> void:
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.position = point
+	mouse.pressed = true
+	table._input(mouse)
+	mouse.pressed = false
+	table._input(mouse)
+
+
+func open_visuals() -> void:
+	click_at(table.hud.hits.visuals.get_center())
+	await process_frame
+	await process_frame
+
+
 func open_table() -> void:
 	if table:
 		table.free()
@@ -89,45 +105,42 @@ func test_settings() -> void:
 	verify(table.sound and table.menu_computer and table.menu_color==1 and table.menu_level==1
 		and table.menu_time=="Unlimited" and not table.menu_evaluate,"first launch defaults")
 	verify(table.music_volume==80 and table.effects_volume==80,"original mix without a settings file")
-	verify(not table.stage.night and table.hud.hits.has("night"),"first launch offers night and starts in day")
+	verify(not table.stage.night and not table.hud.hits.has("night"),"first launch starts in day")
+	var visuals: Rect2 = table.hud.hits.visuals
+	var credits: Rect2 = table.hud.hits.credits
 	var volume: Rect2 = table.hud.hits.volume
 	var mute: Rect2 = table.hud.hits.sound
-	var day: Rect2 = table.hud.hits.day
-	var eastern: Rect2 = table.hud.hits.eastern
-	verify(not table.stage.eastern and table.hud.action_at(eastern.get_center())=="eastern",
-		"first launch defaults to knights and offers the Middle Eastern set")
-	verify(table.hud.hits.confirm.end.y<=eastern.position.y and eastern.end.y<=day.position.y
-		and day.end.y<=volume.position.y and mute.position.y==volume.position.y,
-		"pieces and lighting sit between Start game and audio")
+	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="knights",
+		"first launch defaults to knights for both sides")
+	verify(table.hud.hits.confirm.end.y<=visuals.position.y and visuals.end.x==credits.position.x
+		and visuals.position.y==volume.position.y and mute.position.y==volume.position.y,
+		"Visuals sits beside Credits in the footer below Start game")
 	table._action("volume")
 	await process_frame
 	await process_frame
 	verify(table.hud.volume_box.end.y<=volume.position.y and table.hud.hits.volume==volume
 		and table.hud.hits.sound==mute,"sliders open above the stationary audio controls")
 	var bar: Rect2 = table.hud.hits.music_volume
-	var mouse := InputEventMouseButton.new()
-	mouse.button_index = MOUSE_BUTTON_LEFT
-	mouse.position = bar.position+Vector2(0,bar.size.y*.5)
-	mouse.pressed = true
-	table._input(mouse)
-	mouse.pressed = false
-	table._input(mouse)
+	click_at(bar.position+Vector2(0,bar.size.y*.5))
 	await open_table()
 	verify(table.music_volume==0 and table.effects_volume==80 and table.sound,
 		"slider release alone saves the new mix")
 	table._set_volume("effects_volume",47)
-	for action in ["black","level3","time_5+3","evaluate","sound","night"]:
+	for action in ["black","level3","time_5+3","evaluate","sound"]:
 		table._action(action)
-	var tower: String = table.stage.pieces[0].scene_file_path
-	mouse.position = eastern.get_center()
-	mouse.pressed = true
-	table._input(mouse)
-	mouse.pressed = false
-	table._input(mouse)
-	verify(table.stage.eastern and table.stage.pieces[0].scene_file_path!=tower,
-		"clicking Middle Eastern swaps the tower for a catapult immediately")
+	await open_visuals()
+	var day: Rect2 = table.hud.hits.day
+	var white: Rect2 = table.hud.hits.white_eastern
+	var black: Rect2 = table.hud.hits.black_eastern
+	verify(table.hud.hits.has("night") and not white.intersects(black)
+		and not white.intersects(day) and not black.intersects(day),"separate army and lighting controls")
+	table._action("night")
+	var tower: Node3D = table.stage.pieces[0]
+	click_at(black.get_center())
+	verify(table.stage.pieces[56].has_meta("shot") and table.stage.pieces[0]==tower,
+		"Black gets a catapult while White keeps its tower")
 	await open_table()
-	verify(table.stage.eastern,"restore the piece set before the first move")
+	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="eastern","restore mixed armies before the first move")
 	verify(table.stage.night and table.stage.torches.visible,"restore night before the first move")
 	verify(not table.sound and not table.menu_music.playing,"restore mute before menu music starts")
 	verify(table.music_volume==0 and table.effects_volume==47,"master mute preserves both levels")
@@ -147,30 +160,74 @@ func test_settings() -> void:
 	await open_table()
 	verify(table.hud.modal=="resume" and table.computer_side==0 and table.clock.preset=="Unlimited",
 		"preferences leave the saved match intact")
-	verify(table.stage.night and table.hud.hits.has("day"),"saved-game screen uses the current scene")
-	verify(table.stage.eastern and table.hud.hits.eastern==eastern,"saved-game screen keeps the piece set")
+	verify(table.stage.night and table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="eastern",
+		"saved-game screen keeps lighting and both armies")
 	var new_game: Rect2 = table.hud.hits.new
-	verify(new_game.size.x==table.hud.hits.resume.size.x and new_game.end.y<=eastern.position.y
-		and table.hud.hits.day==day and table.hud.hits.credits.position.y==volume.position.y
+	verify(new_game.size.x==table.hud.hits.resume.size.x and new_game.end.y<=visuals.position.y
+		and table.hud.hits.visuals==visuals and table.hud.hits.credits==credits
 		and table.hud.hits.volume==volume and table.hud.hits.sound==mute,
-		"saved-game menu preserves the footer rows")
+		"saved-game menu preserves the footer")
+	verify(not table.hud.hits.has("day") and not table.hud.hits.has("white_eastern"),
+		"saved-game menu keeps appearance controls in Visuals")
+	await open_visuals()
+	verify(table.hud.hits.day==day and table.hud.hits.white_eastern==white and table.hud.hits.black_eastern==black
+		and not table.hud.hits.has("resume"),"same Visuals window blocks saved-game actions")
+	table._action("cancel")
+	verify(not table.hud.visuals_open and table.hud.modal=="resume" and not table.started,
+		"Back returns to the saved-game menu")
 	table._action("new")
 	await process_frame
 	await process_frame
-	verify(table.hud.hits.cancel==new_game and table.hud.hits.eastern==eastern,
-		"Back to saved game uses the same full-width row above the piece selector")
+	verify(table.hud.hits.cancel==new_game and table.hud.hits.visuals==visuals,
+		"Back to saved game uses the same full-width row above the footer")
 	verify(table.menu_computer and table.menu_time=="5+3","new game uses preferences")
 	table._set_volume("music_volume",62)
-	for action in ["local","time_1+1","sound","day","knights","cancel"]:
+	for action in ["local","time_1+1","sound","visuals","day","black_knights","white_eastern","cancel"]:
 		table._action(action)
+	verify(table.hud.modal=="new" and not table.menu_computer,"closing Visuals preserves pending setup")
+	table._action("cancel")
 	await open_table()
-	verify(not table.stage.night and not table.stage.eastern,"appearance survives cancel and reopening")
+	verify(not table.stage.night and table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="knights",
+		"both appearance choices survive cancel and reopening")
 	verify(table.menu_computer and table.menu_time=="5+3" and table.sound,
 		"cancel restores setup but keeps the sound change")
 	verify(table.music_volume==62 and table.effects_volume==47,"volume survives cancel and reopening")
 	DirAccess.remove_absolute(save_path)
 
-	SaveFile.write(settings_path,{"computer":"false","color":0,"difficulty":1.5,"night":"yes","piece_set":"obsolete",
+	SaveFile.write(settings_path,{"piece_set":"eastern"})
+	await open_table()
+	verify(table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="eastern","legacy selection applies to both colors")
+	table._action("white_knights")
+	await open_table()
+	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="eastern","legacy selection can be split")
+
+	await open_visuals()
+	click_at(table.hud.hits.black_japanese.get_center())
+	await open_table()
+	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="japanese"
+		and table.stage.pieces[56].scene_file_path=="res://assets/japanese_rook.glb",
+		"Japanese preference restores Black's castle")
+	await open_visuals()
+	click_at(table.hud.hits.white_japanese.get_center())
+	click_at(table.hud.hits.black_eastern.get_center())
+	await open_table()
+	verify(table.stage.piece_set(1)=="japanese" and table.stage.piece_set(-1)=="eastern"
+		and table.stage.pieces[0].scene_file_path=="res://assets/japanese_rook.glb"
+		and table.stage.pieces[56].has_meta("shot"),"Japanese and Middle Eastern preferences restore independently")
+	await open_visuals()
+	click_at(table.hud.hits.white_vikings.get_center())
+	await open_table()
+	verify(table.stage.piece_set(1)=="vikings" and table.stage.piece_set(-1)=="eastern"
+		and table.stage.pieces[0].scene_file_path=="res://assets/vikings_rook.glb","restore White's longship")
+	await open_visuals()
+	click_at(table.hud.hits.white_japanese.get_center())
+	click_at(table.hud.hits.black_vikings.get_center())
+	await open_table()
+	verify(table.stage.piece_set(1)=="japanese" and table.stage.piece_set(-1)=="vikings"
+		and table.stage.pieces[56].scene_file_path=="res://assets/vikings_rook.glb","restore Black's longship")
+
+	SaveFile.write(settings_path,{"computer":"false","color":0,"difficulty":1.5,"night":"yes",
+		"white_piece_set":"obsolete","black_piece_set":"eastern",
 		"time_control":"obsolete","evaluate_moves":1,"sound":false,"music_volume":"quiet","effects_volume":120})
 	await open_table()
 	verify(table.menu_computer and table.menu_color==1 and table.menu_level==1
@@ -178,7 +235,7 @@ func test_settings() -> void:
 		"ignore invalid choices independently")
 	verify(table.music_volume==80 and table.effects_volume==80,"invalid volumes fall back safely")
 	verify(not table.stage.night,"invalid scene falls back to day")
-	verify(not table.stage.eastern,"unknown piece set falls back to knights")
+	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="eastern","unknown set only resets its own color")
 	DirAccess.remove_absolute(settings_path)
 
 
@@ -195,8 +252,8 @@ func run() -> void:
 	table._action("confirm")
 	for move in ["e2e4","d7d5","e4d5"]:
 		table.execute(table.game.find_uci(move))
-		table._action("eastern")
-		verify(not table.stage.eastern,"piece change blocked during "+move)
+		table._action("white_japanese")
+		verify(table.stage.piece_set(1)=="knights","piece change blocked during "+move)
 		var saved := Autosave.read(save_path)
 		verify(not saved.is_empty() and saved.game.history.size()==table.game.history.size()+1,"saved during "+move)
 		while table.busy:
@@ -212,12 +269,12 @@ func run() -> void:
 	table._action("resume")
 	verify(table.started and table.hud.modal=="" and table.computer_side==0,"continue local match")
 	table._view_history(0)
-	table._action("eastern")
-	verify(table.stage.eastern and table.view_ply==0 and table.stage.pieces.size()==32
+	table._action("white_eastern")
+	verify(table.stage.piece_set(1)=="eastern" and table.view_ply==0 and table.stage.pieces.size()==32
 		and table.game.board==board,"changing pieces preserves the reviewed and live positions")
 	table._action("latest")
-	table._action("knights")
-	verify(not table.stage.eastern and table.stage.pieces.size()==31 and table.game.board==board,
+	table._action("white_knights")
+	verify(table.stage.piece_set(1)=="knights" and table.stage.pieces.size()==31 and table.game.board==board,
 		"switching back preserves the capture")
 	table._action("undo")
 	await open_table()

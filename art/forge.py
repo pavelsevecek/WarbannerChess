@@ -47,9 +47,9 @@ def paint():
     global rng
     rng = np.random.default_rng(1864)
     light = ['8e8777','687936','604027','b49f59',
-             'd6cfc1','b88b49','731a18','40281e',
-             'a62618','504b44','191816','b0b3ae',
-             'a07856','ad6951','932721','bd924e']
+             'd6cfc1','b88b49','e2e3df','40281e',
+             'bdc3c7','504b44','191816','b0b3ae',
+             'a07856','ad6951','dce9f1','bd924e']
     dark = light.copy()
     dark[4:9] = ['38404c','889196','193654','261c22','29507c']
     dark[12:15] = ['402d25','955543','497683']
@@ -134,7 +134,7 @@ def export(name):
     bpy.ops.export_scene.gltf(filepath=str(OUT/(name+".glb")), export_format='GLB',
         export_animations=name!="board", export_animation_mode='NLA_TRACKS',
         export_frame_step=1, export_force_sampling=True, export_image_format='NONE',
-        export_vertex_color='ACTIVE' if name in ('knight','eastern_knight','board') else 'MATERIAL',
+        export_vertex_color='ACTIVE' if name.endswith('knight') or name=='board' else 'MATERIAL',
         export_materials='EXPORT', export_optimize_animation_size=True, export_yup=True)
 
 

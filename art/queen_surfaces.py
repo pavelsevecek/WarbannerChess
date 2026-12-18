@@ -9,9 +9,9 @@ def paint_queen():
     # Lips, iris, hair, pearl, tempered plate, antique gilt, silk, hide,
     # linked mail, iron, kohl, silver, umber, complexion, enamel, gilding.
     day=['a94f48','3a6378','d6973e','f4e8cd',
-         'c7c7c4','af7d3b','902017','43221b',
+         'c7c7c4','af7d3b','dddfdf','43221b',
          '77756f','494541','1e1311','dee2df',
-         '835027','d59c7b','940c19','e5b44f']
+         '835027','d59c7b','dce9f1','e5b44f']
     night=day.copy()
     night[4:10]=['414a58','ad7945','193752','301d1b','666666','343133']
     night[GEM]='164b94'

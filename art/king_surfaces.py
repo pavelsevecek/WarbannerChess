@@ -38,9 +38,9 @@ def velvet(x,y,grain,cloud):
 
 def paint_king():
     day=['c78f71','e3b092','eae6df','fff3dc',
-         'f4ebd9','b17a31','922621','452518',
-         'a31319','403431','201411','e8e1d2',
-         '8d8881','c89175','a00b1c','efb946']
+         'f4ebd9','b17a31','c9d0d6','452518',
+         'e5e5e0','403431','201411','e8e1d2',
+         '8d8881','c89175','dce9f1','efb946']
     night=day.copy()
     night[CLOTH]='203952'
     night[PLUME]='163459'

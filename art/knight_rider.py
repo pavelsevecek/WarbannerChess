@@ -217,9 +217,10 @@ def build(j,joint,kit=None):
         hand=mounted(("hand",s),label+"RiderGauntlet",(s*.162,.15,.582),("fore",s))
         (kit.arm if kit else arm)(upper,fore,hand,s)
         if s==1:
-            (kit.saber if kit else sword)(hand)
+            (kit.rider_weapon if kit else sword)(hand)
         else:
-            _rider_shield(fore,kit.shield if kit else shield)
+            if not kit or kit.shield:
+                _rider_shield(fore,kit.shield if kit else shield)
             hand.rod(HIDE,(-.162,.181,.545),(-.162,.181,.626),.009,n=10)
     for part in parts:
         for v in part.verts:

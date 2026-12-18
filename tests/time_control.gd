@@ -96,9 +96,18 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	verify(table.clock.remaining[1]==after_move[1] and table.clock.remaining[-1]<180000,"Black runs")
+	table._action("visuals")
+	var before_visuals: Dictionary = table.clock.remaining.duplicate()
+	await process_frame
+	verify(not table.clock.is_running() and table.clock.remaining==before_visuals,"Visuals pauses both clocks")
+	table._action("cancel")
+	verify(table.clock.is_running() and table.game.turn==-1,"Back resumes Black's turn")
 	table._action("new")
 	table._action("time_1+1")
 	var paused: Dictionary = table.clock.remaining.duplicate()
+	table._action("visuals")
+	table._action("cancel")
+	verify(not table.clock.is_running() and table.hud.modal=="new","Back to setup keeps the game paused")
 	await process_frame
 	table._action("cancel")
 	verify(table.clock.remaining==paused and table.clock.preset=="3+2","cancel retains paused game")

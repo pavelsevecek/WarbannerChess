@@ -66,12 +66,13 @@ def _mount(white, black, orm, normal):
 
 def paint_soldier():
     rng=forge.rng=np.random.default_rng(1453)
-    light=['706557','646264','734527','d9c7a0',
-           'c8c8bf','ae874f','731b16','45281b',
-           '9d2b1e','4c4b48','151313','dadad3',
+    # Gold appliqué stands out against the white shields and cloaks.
+    light=['706557','646264','734527','a57634',
+           'c8c8bf','ae874f','e2e3df','45281b',
+           'bdc3c7','4c4b48','151313','dadad3',
            '926039','54413a','6f7160','c7a367']
     dark=light.copy()
-    dark[4:9]=['444e58','908062','182f49','32201b','2d4c69']
+    dark[3:9]=['d9c7a0','444e58','908062','182f49','32201b','2d4c69']
     dark[11]='b2b8b6'
     rough=[.78,.47,.62,.84, .33,.43,.91,.59, .89,.46,.88,.24, .69,.94,.57,.31]
     metal=[.03,.72,0,0, .81,.82,.01,.02, 0,.79,0,.89, .01,0,.57,.81]

@@ -29,6 +29,9 @@ func capture() -> void:
 	root.add_child(table)
 	table.sound = false
 	await snapshot("menu")
+	table._action("visuals")
+	await snapshot("visuals")
+	table._action("cancel")
 	table._action("local")
 	await snapshot("local")
 	table._action("confirm")
@@ -39,6 +42,9 @@ func capture() -> void:
 	await snapshot("panel_slide",0)
 	await create_timer(table.hud.SLIDE_SECONDS*.5).timeout
 	await snapshot("panel")
+	table._action("visuals")
+	await snapshot("panel_visuals")
+	table._action("cancel")
 	table._action("panel")
 	await create_timer(table.hud.SLIDE_SECONDS).timeout
 	table.select(12)

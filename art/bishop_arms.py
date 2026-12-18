@@ -127,7 +127,7 @@ def _cross(p):
         arm(GOLD,[(.073,.026,.012),(.076,.029,.0135),(.081,.029,.0124)])
         arm(SILVER,[(.080,.028,.012),(.085,.028,.009),(.090,.019,.0025)])
         for s in (-1,1):
-            # Recessed crimson or blue enamel panels framed by gold wire.
+            # Recessed enamel panels framed by gold wire.
             rows=[]
             profile=[(.021,.0078,.017),(.040,.0065,.016),
                      (.059,.009,.0147),(.073,.016,.0132)]

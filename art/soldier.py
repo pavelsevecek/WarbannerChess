@@ -389,7 +389,7 @@ def build(kit=None):
         kit.belt(hips)
         kit.cuirass(chest)
         kit.head(joint,"pawn")
-        sword,shield=kit.spear,kit.shield
+        sword,shield=kit.pawn_weapon,kit.shield
     else:
         belt_and_skirts(hips)
         cuirass(chest)
@@ -411,12 +411,12 @@ def build(kit=None):
         (kit.arm if kit else arm)(upper,fore,hand,s)
         if s==1:
             sword(hand)
-        else:
+        elif shield:
             shield(hand)
     for part in j.values():
         part.finish()
     if kit:
         kit.dress(j)
-    animate(j,kit.thrust if kit else None)
+    animate(j,kit.weapon_pose if kit else None)
 
 
