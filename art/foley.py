@@ -1,0 +1,218 @@
+"""Mix Crownfall's moves and attacks. See README for the two Kenney CC0 packs."""
+
+from functools import lru_cache
+from pathlib import Path
+import subprocess
+import sys
+from zipfile import ZipFile
+
+import numpy as np
+
+RATE = 44100
+ASSETS = Path(__file__).resolve().parents[1] / "assets"
+
+
+def band(wave, low, high):
+    """Roll off sub-bass and distant high frequencies without shifting contacts."""
+    f = np.fft.rfftfreq(len(wave), 1 / RATE)
+    response = (1 - np.exp(-(f/low)**2)) * np.exp(-(f/high)**2)
+    return np.fft.irfft(np.fft.rfft(wave)*response, len(wave))
+
+
+def decode(data):
+    pcm = subprocess.check_output([ffmpeg, "-loglevel", "error", "-i", "-", "-ac", "1",
+                                   "-ar", str(RATE), "-f", "f32le", "-"], input=data)
+    return np.frombuffer(pcm, dtype="<f4")
+
+
+@lru_cache(None)
+def sample(name):
+    return decode(recordings[name])
+
+
+class Cue:
+    def __init__(self, seconds):
+        self.t = np.arange(round(seconds*RATE)) / RATE
+        self.stereo = np.zeros((len(self.t), 2))
+
+    def layer(self, wave, start, gain, pan=0):
+        offset = round(start*RATE)
+        count = min(len(wave), len(self.t)-offset)
+        self.stereo[offset:offset+count] += wave[:count, None] * gain * np.sqrt([1-pan, 1+pan])
+
+    def sound(self, name, start, gain, speed=1., low=100, high=7800, trim=0., length=None, pan=0):
+        raw = sample(name)
+        stop = min(len(raw), (trim+length)*RATE) if length else len(raw)
+        wave = np.interp(np.arange(trim*RATE, stop, speed), np.arange(len(raw)), raw)
+        wave = band(wave, low, high)
+        wave[:30] *= np.linspace(0, 1, 30)
+        fade = min(len(wave), 1000)
+        wave[-fade:] *= np.linspace(1, 0, fade)
+        self.layer(wave/np.max(np.abs(wave)), start, gain, pan)
+
+    def brush(self, center, width, low, high, gain, pan=0):
+        # Diffuse friction under a sole or cloth, with no pitched resonances.
+        noise = band(rng.standard_normal(len(self.t)), low, high)
+        envelope = np.exp(-.5*((self.t-center)/width)**2)
+        self.layer(envelope*noise/noise.std(), 0, gain, pan)
+
+    def swing(self, contact, duration, pitch, direction, strength):
+        # The edge approaches quickly and drops in pitch as it passes the camera.
+        for pos, freq, gain in [(-.72, 570, .07), (-.35, 1230, .17),
+                                (-.16, 2690, .19), (.13, 1170, .13), (.36, 420, .075)]:
+            self.brush(contact+pos*duration, duration*.265, freq*pitch*.47, freq*pitch,
+                       strength*gain, direction*pos*.7)
+
+    def render(self, name, level, contact=None):
+        # Keep transient detail and just a few early outdoor reflections.
+        mono = self.stereo.mean(axis=1)
+        for ear in (0, 1):
+            for delay, strength in [(.014, .09), (.032, .055), (.059, .033)]:
+                n = round(RATE*delay*rng.uniform(.82, 1.15))
+                self.stereo[n:,ear] += mono[:-n]*strength
+        if contact is not None:
+            # Each recording has a different lead-in. Pin the strike's transient
+            # to the frame where the weapon connects, keeping the wind-up intact.
+            frame = round(contact*RATE)
+            radius = round(.065*RATE)
+            window = self.stereo[frame-radius:frame+radius].mean(axis=1)
+            shift = radius - np.argmax(np.abs(window))
+            self.stereo = np.roll(self.stereo, shift, axis=0)
+            if shift > 0:
+                self.stereo[:shift] = 0
+            elif shift < 0:
+                self.stereo[shift:] = 0
+        self.stereo *= np.minimum(1, np.minimum(self.t/.002, (self.t[-1]-self.t)/.034))[:,None]
+        self.stereo *= level/np.max(np.abs(self.stereo))
+        subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-f", "f32le", "-ar", str(RATE),
+                        "-ac", "2", "-i", "-", "-c:a", "libvorbis", "-q:a", "6",
+                        str(ASSETS / (name+".ogg"))], input=self.stereo.astype("<f4").tobytes(), check=True)
+
+
+def steps(i):
+    grass = f"footstep_grass_00{i}"
+    sole = f"footstep_carpet_00{i}"
+    leather = ["handleSmallLeather", "dropLeather", "handleSmallLeather2"][i]
+
+    # The pawn rolls from heel to toe on loose turf.
+    step = Cue(.33)
+    step.sound(grass, .004, .63, .82, 145, 3900)
+    step.sound(sole, .049, .41, .79, 155, 3000)
+    step.sound(f"footstep0{[5,3,6][i]}", .014, .28, .92, 200, 2900)
+    step.sound(leather, .018, .16, 1.04, 550, 4000)
+    step.sound(f"footstep_snow_00{i}", .055, .13, 1.17, 520, 4300)
+    step.render(f"boot{i+1}", .072)
+
+    # A soft sole under the bishop's long trailing robe.
+    step = Cue(.4)
+    step.sound(sole, .005, .63, .94, 145, 2800)
+    step.sound(grass, .027, .3, .86, 175, 3200)
+    step.sound(f"cloth{i+1}", .012, .27, .87, 370, 3200, length=.27)
+    step.brush(.126, .071, 400, 2400, .031)
+    step.render(f"robe{i+1}", .058)
+
+    # The queen has a lighter heel and a leather scabbard on her back.
+    step = Cue(.32)
+    step.sound(f"footstep0{[3,4,9][i]}", 0, .37, 1.12, 245, 2900)
+    step.sound(grass, .012, .48, 1.15, 230, 4900)
+    step.sound(leather, .023, .2, 1.09, 550, 3900)
+    step.render(f"queen_step{i+1}", .062)
+
+    # The king's slower gait carries a heavy trailing mantle.
+    step = Cue(.28)
+    step.sound(f"footstep0{i}", 0, .57, .79, 140, 2450)
+    step.sound(sole, .004, .8, .72, 125, 2900)
+    step.sound(f"cloth{i+1}", .032, .16, .68, 370, 2750, trim=.035, length=.15)
+    step.sound(grass, .027, .33, .71, 180, 2650)
+    step.brush(.063, .033, 290, 1850, .051)
+    step.render(f"king_step{i+1}", .065)
+
+    # One pair of hooves on earth. Short, dull shoe edges sit over the soil.
+    trot = Cue(.34)
+    toe = [.041, .051, .038][i]
+    for at, ratio in [(0., .89), (toe, .72)]:
+        trot.sound(f"impactWood_light_00{i}", at, .53, ratio, 330, 3450)
+        trot.sound(f"footstep0{[1,7,2][i]}", at, .52, ratio, 150, 3000, trim=.014)
+        trot.sound(grass, at+.004, .39, .71, 190, 4550)
+    trot.sound("clothBelt", .085, .033, .85, 760, 5000, trim=.058, length=.15)
+    trot.render(f"hoof{i+1}", .087)
+
+    # Timber under load, with the axle creak low in the rolling gravel.
+    roll = Cue(.52)
+    roll.brush(.218, .122, 104, 355, .088)
+    roll.sound(f"footstep_snow_00{i}", .004, .21, .55, 230, 2200)
+    roll.sound(f"creak{i+1}", .074, .046, .31, 220, 950, trim=[.09,.083,.042][i], length=.084)
+    # The axle binds in short, irregular bursts as the load shifts.
+    for at in [.012, .17, .261]:
+        roll.sound(f"impactPlank_medium_00{i}", at, .35, rng.uniform(.72,.95), 130, 1700)
+        for j in range(5):
+            at += rng.uniform(.008,.024)
+            roll.sound(f"impactWood_light_00{i}", at, rng.uniform(.05,.21), 1.16, 480, 2900)
+    roll.render(f"wheel{i+1}", .068)
+
+
+def attacks():
+    # All tracks start with the attack animation. Times are in seconds at 30 fps.
+    for name, contact, duration, pitch, direction, level in [
+        ("steel", 17/30, .156, 1.35, 1, .238),
+        ("mounted_cut", 24/30, .217, 1.08, -1, .264),
+        ("staff", 18/30, .205, .73, 1, .235),
+        ("ram", 21/30, .24, .54, 1, .285),
+        ("greatsword", 38/30, .273, .87, -1, .285),
+        ("scepter", 22/30, .167, .83, 1, .243),
+    ]:
+        cue = Cue(2.65 if name=="greatsword" else contact+.49)
+        strength = {"ram": .32, "staff": .56, "scepter": .46}.get(name, .74)
+        cue.swing(contact, duration, pitch, direction, strength)
+        if name=="ram":
+            cue.sound("clothBelt2", .085, .09, .67, 310, 4200, length=.32)
+            cue.sound("impactWood_medium_001", .39, .18, .83, 200, 2700)
+            cue.sound("impactPlank_medium_002", contact, .94, .7, 75, 5700)
+            cue.sound("chop", contact-.031, .73, .96, 140, 6100, trim=.02)
+            cue.sound("impactWood_heavy_004", contact+.061, .58, .73, 100, 3000)
+            cue.sound("beltHandle1", contact+.083, .093, .61)
+            cue.sound("impactPlank_medium_001", contact+.118, .2, .9)
+        elif name=="staff":
+            cue.sound("cloth2", .155, .12, 1.1)
+            cue.sound("chop", contact-.037, 1.18, 1.12, 175, 6100, trim=.01)
+            cue.sound("impactWood_medium_003", contact, .98, .87, 150, 3600)
+            cue.sound("impactPlank_medium_004", contact-.014, .49, 1.26, 530, 6300)
+        elif name=="scepter":
+            # A velvet sleeve lifting, then a compact blow from the gold finial.
+            cue.sound("cloth4", .222, .13, .92, 270, 3100)
+            cue.sound("clothBelt2", .438, .045, .93, 610, 4900)
+            cue.sound("impactPunch_medium_003", contact-.012, .86, .78, 145, 3600)
+            cue.sound("bookClose", contact-.014, .47, 1.24, 180, 4900, length=.18)
+            cue.sound("metalClick", contact-.014, .39, .62, 1650, 6200, length=.065)
+            cue.sound("dropLeather", contact+.044, .24, .87, 240, 2900)
+        else:
+            # A moving blade has a short, broadband scrape with a dry contact.
+            cue.sound("knifeSlice", contact-.146/pitch, .75, pitch, 1020, 9800, trim=.09)
+            cue.sound("impactPunch_medium_002", contact-.01, .535, pitch, 135, 4500)
+            cue.brush(contact+.022, .018, 2100, 9200, .065)
+            if name=="mounted_cut":
+                cue.sound("beltHandle1", .226, .042, .9, 550, 4700)
+                cue.sound("footstep01", contact-.065, .36, .74, 125, 2500)
+                cue.sound("drawKnife3", contact-.043, .69, .8, 820, 7000, trim=.067)
+            elif name=="greatsword":
+                cue.sound("drawKnife1", .308, .235, .76, 640, 6700)
+                cue.sound("cloth3", .62, .09)
+                cue.sound("knifeSlice2", contact-.027, .38, .79, 830, 7200)
+                cue.sound("drawKnife2", 2.124, .16, 1.1, 520, 4800)
+                cue.sound("dropLeather", 2.324, .176)
+        cue.render(name, level, contact)
+
+
+if __name__ == "__main__":
+    folder = Path(sys.argv[1]) if len(sys.argv)>1 else Path(".preview")
+    ffmpeg = sys.argv[2] if len(sys.argv)>2 else "ffmpeg"
+    recordings = {}
+    for pack in ["impact-sounds", "rpg-audio"]:
+        with ZipFile(folder/f"kenney_{pack}.zip") as archive:
+            for filename in archive.namelist():
+                if filename.startswith("Audio/") and filename.endswith(".ogg"):
+                    recordings[Path(filename).stem] = archive.read(filename)
+    rng = np.random.default_rng(264)
+    for variant in range(3):
+        steps(variant)
+    attacks()

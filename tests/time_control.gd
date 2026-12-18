@@ -20,7 +20,7 @@ func verify(condition: bool, label: String) -> void:
 func test_clock() -> void:
 	var clock := MatchClock.new()
 	clock.start(0)
-	verify(not clock.tick(1,9999999),"unlimited by default")
+	verify(not clock.is_running() and not clock.tick(1,9999999),"unlimited by default")
 	for preset in MatchClock.PRESETS:
 		if preset==MatchClock.UNLIMITED:
 			continue
@@ -47,6 +47,7 @@ func open_table() -> void:
 		table.free()
 	table = preload("res://game/table.tscn").instantiate()
 	table.save_path = save_path
+	table.settings_path = ""
 	table.sound = false
 	root.add_child(table)
 	await process_frame
@@ -78,6 +79,9 @@ func run() -> void:
 				"selectable "+mode+" "+preset)
 	table._action("time_3+2")
 	table._action("confirm")
+	table._action("help")
+	verify(not table.clock.is_running(),"help pauses both clocks")
+	table._action("cancel")
 	await process_frame
 	await process_frame
 	verify(table.clock.remaining[1]<180000 and table.clock.remaining[-1]==180000,"only White runs")
@@ -104,10 +108,23 @@ func run() -> void:
 	await process_frame
 	verify(table.clock.remaining==restored and restored[-1]<=paused[-1],"partial turn saved and paused")
 	table._action("resume")
+	table._view_history(0)
+	verify(table.in_history() and table.clock.is_running(),"review leaves the live clock running")
+	expire_turn()
+	verify(table._tick_clock() and not table.in_history() and table.stage.pieces.has(28),
+		"timeout restores the live board")
+	table._action("undo")
+	table.execute(table.game.find_uci("e2e4"))
+	while table.busy:
+		await process_frame
 	# Simulate a late submission between frames without waiting three minutes.
 	expire_turn()
 	table.execute(table.game.find_uci("e7e5"))
 	verify(table.game.result=="White wins" and table.game.history.size()==1,"deadline beats move")
+	verify(table.hud.banner.visible and table.hud.banner.heading=="Time expired"
+		and table.hud.banner.subtitle=="White wins","timeout announces the winner without claiming mate")
+	verify(not table.audio.playing,"a muted timeout has no fanfare")
+	verify(not table.clock.is_running(),"timeout stops the clock")
 	verify(not FileAccess.file_exists(save_path),"no resume after timeout")
 	table._action("undo")
 	verify(table.game.result.is_empty() and table.clock.remaining=={1:180000,-1:180000},"undo after flag")
@@ -127,5 +144,7 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	verify(table.hud.modal=="" and table.game.result=="Draw","timeout during promotion against bare king")
+	verify(table.hud.banner.visible and table.hud.banner.outcome==table.hud.banner.Outcome.DRAW,
+		"neutral banner for a timeout draw")
 	print("Time control: ",failures," failures")
 	quit(failures)

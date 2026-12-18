@@ -1,13 +1,20 @@
 """Bake the warrior bishop in square units, +Y forward, at 30 frames per second."""
 from math import cos, degrees, pi, sin, sqrt
-from mathutils import Vector as V
+from mathutils import Matrix, Vector as V
 from soldier_motion import rotation, curve, plant_legs
+from king_face import blink
 
 
 FRAMES={"idle":120, "walk":30, "attack":42, "die":44}
 IMPACT=18
-ZERO=(0,0,0)
-STAFF_LENGTH=.566  # ferrule to glove
+REST=V((.01,.226,.664))
+READY=V((.42,.01,.907))
+HOLD=V((0,.041,.002))
+EYELIDS={
+    "idle":[(14,0),(16,-31),(20,0),(65,0),(67,-31),(71,0)],
+    "attack":[(10,0),(17,-5),(22,-6),(28,0)],
+    "die":[(0,0),(3,-32),(10,-17),(16,-32)],
+}
 
 
 def guard(t):
@@ -21,9 +28,6 @@ def guard(t):
         "hips":(0,.73*sway,-3-sway),
         "chest":(-1.5+1.4*breath,-1.4*sway,-4+1.8*sway),
         "head":(nod-1-.94*breath,.84*sway,7+glance-sway),
-        ("upper",1):(-7-1.3*breath,-6,-5),
-        ("fore",1):(-7+1.9*sway,6,14),
-        ("hand",1):(-6+2*sin(phase-.72),8+sway,0),
     }
 
 
@@ -37,33 +41,22 @@ def walk(t):
         "hips":(0,-2.3*sway,-5*swing),
         "chest":(-4+1.25*step,3*sway,10*swing-3),
         "head":(3-step,-1.4*sway,3-4*swing),
-        ("upper",1):(-5+17*swing,-9,-4),
-        ("fore",1):(-7-5*swing,6,12),
-        ("hand",1):(-8-7*cos(phase-.42),10+2*sway,1),
     }
 
 
-# Brace with the staff and step forwards. The head of the mace lags the
-# elbow on the upswing, then the arm straightens into the descending blow.
+# Coil the shoulders, plant the leading foot, then drive the staff forward.
 ATTACK={
     "shift":[(6,.035,-.042,-.046),(12,.044,-.024,-.031),
-             (16,.013,.068,-.056),(20,-.037,.137,-.078),
-             (24,-.039,.117,-.074),(31,.01,-.005,-.036)],
+             (16,.001,.086,-.056),(20,-.037,.137,-.078),
+             (24,-.039,.117,-.074),(31,.01,.016,-.036)],
     "hips":[(9,2,-4,-11),(16,-3,1,-3),(20,-6,2,5),(24,-4,1,8),(33,1,-1,-5)],
-    "chest":[(5,-6,1,-18),(12,6,5,-26),(16,-9,0,-6),(20,-15,-6,10),
-             (23,-12,-6,17),(31,0,1,-9)],
+    "chest":[(5,-6,1,-18),(12,6,5,-26),(16,-9,0,2),(20,-15,-6,16),
+             (23,-12,-6,17),(31,0,1,1)],
     "head":[(9,-4,-2,29),(15,7,0,11),(19,14,5,-9),(23,9,5,-22),(32,5,0,9)],
-    ("upper",1):[(5,-17,-22,-6),(11,36,-44,6),(15,80,-25,10),
-                 (19,72,-9,1),(23,35,-8,10),(31,-3,-13,1)],
-    ("fore",1):[(5,8,8,1),(12,37,7,7),(15,-9,0,4),(19,-51,2,-6),
-                (23,-42,0,4),(32,-8,2,1)],
-    ("hand",1):[(7,11,20,-4),(13,20,36,2),(16,10,35,1),(19,-68,2,0),
-                (23,-74,-11,0),(28,-41,8,-5),(36,3,9,0)],
 }
 
 
-# The right knee folds first. Drop the crozier, lose the mace as the body
-# rolls onto its back, then let the head and arms settle after the torso.
+# The right knee folds first as the body rolls onto the back.
 DIE={
     "shift":[(4,.01,-.048,-.027),(11,.025,-.081,-.11),(16,.046,-.119,-.227),
              (22,.055,-.165,-.406),(25,.057,-.167,-.399),(30,.055,-.171,-.416)],
@@ -72,75 +65,99 @@ DIE={
              (25,14,1,-3),(30,1,2,-1),(35,-2,0,0)],
     "head":[(4,14,6,-5),(11,-19,0,-12),(22,-24,-8,-16),
             (27,3,-1,-12),(31,-17,0,-26),(38,-9,0,-22)],
-    ("upper",1):[(5,27,-21,12),(13,16,-50,4),(24,2,-59,3),(32,-7,-61,0)],
-    ("fore",1):[(6,13,17,2),(16,-27,0,-14),(24,-56,0,-7),(33,-66,1,0)],
-    ("hand",1):[(8,-21,32,0),(16,-49,27,-10),(27,-61,17,-3),(34,-72,6,0)],
+    ("upper",1):[(13,16,-50,4),(24,2,-59,3),(32,-7,-61,0)],
+    ("fore",1):[(16,-27,0,-14),(24,-56,0,-7),(33,-66,1,0)],
+    ("hand",1):[(16,-49,27,-10),(27,-61,17,-3),(34,-72,6,0)],
     ("upper",-1):[(16,10,32,4),(23,3,45,6),(30,-6,52,2)],
     ("fore",-1):[(16,8,0,-15),(24,-37,0,-8),(34,-75,0,-6)],
     ("hand",-1):[(18,-7,3,0),(26,14,-22,13),(35,26,-20,3)],
 }
 
 
+# Staff center and direction, in board space relative to the feet.
+# The front hand leads the head through a diagonal arc. The rear hand
+# pulls the ferrule wide of the left hip and brakes the follow-through.
+SWEEP=[
+    (0,*REST,*READY),
+    (6,.052,.199,.698,.57,-.18,.81),
+    (11,.07,.184,.826,.72,-.27,.64),
+    (13,.022,.252,.84,.74,.03,.67),
+    (15,-.065,.304,.792,.65,.61,.45),
+    (17,-.155,.345,.742,.46,.875,.13),
+    (18,-.197,.348,.695,.28,.96,-.049),
+    (21,-.245,.33,.595,.21,.93,-.30),
+    (24,-.236,.322,.59,.24,.93,-.284),
+    (27,-.161,.305,.665,.45,.89,-.09),
+    (31,-.082,.271,.697,.744,.49,.46),
+    (37,.017,.233,.66,.54,.01,.842),
+    (42,*REST,*READY)]
+
+
 def staff(t,action):
-    """Position the crozier by the end that touches the ground."""
-    foot=V((-.234,.198,.006))
-    tilt=(2,-1,-5)
-    if action=="idle":
-        phase=2*pi*t/120
-        tilt=(2+.7*sin(phase),-1+sin(phase),-5+.8*sin(phase*2))
-    elif action=="walk":
-        # Plant in phase with the right foot, pivot over the ferrule, then
-        # swing the bottom of the staff ahead for the next ground contact.
-        f=(t+20)%30
-        if f<=12:
-            y,lift=.338-.8*f/30,0
+    if action=='attack':
+        values=curve(t,SWEEP)
+    elif action=='die':
+        # Fingers release on the recoil. The steel shoe taps down first,
+        # followed by the heavier head and a small, damped rebound.
+        values=curve(t,[(0,*REST,*READY),
+                   (5,.014,.145,.695,.58,-.14,.8),
+                   (8,.033,.167,.701,.698,-.11,.71),
+                   (12,.053,.334,.577,.84,-.095,.53),
+                   (17,.068,.407,.231,.96,-.074,.268),
+                   (20,.072,.42,.060,.99,-.07,.054),
+                   (23,.074,.426,.093,.99,-.062,.076),
+                   (26,.075,.435,.060,.99,-.05,.054),
+                   (28,.075,.437,.068,.99,-.05,.06),
+                   (30,.075,.438,.060,.99,-.05,.054)])
+    else:
+        walk=action=='walk'
+        w=2*pi*t/FRAMES[action]
+        sway=sin(w)
+        bob=cos(2*w+1.13)
+        if walk:
+            values=(.01-.022*sin(w+.6),.251+.01*sway,.702-.013*bob,
+                    .536+.044*sin(w-.37),.008+.061*cos(w+.71),.852)
         else:
-            y,lift=curve(f,[(12,.018,0),(14,-.004,.02),(19,.078,.075),
-                        (23,.26,.085),(27,.355,.05),(29,.36,.015),(30,.338,0)])
-        foot=V((-.240,y,.006+lift))
-        tilt=((y-.17)*64.,-2.5+sin(2*pi*f/30),-7)
-    elif action=="attack":
-        x,y,z,tx,ty,tz=curve(t,[(0,*foot,*tilt),(7,-.22,.215,.057,0,4,13),
-                    (13,-.227,.257,.105,-2,7,26),(18,-.271,.184,.045,-5,-1,2),
-                    (22,-.267,.093,.036,-6,-3,-13),(28,-.251,.094,.05,-7,-2,-9),
-                    (36,*foot,*tilt)])
-        foot,tilt=V((x,y,z)),(tx,ty,tz)
-    elif action=="die":
-        # The foot skids as the crozier tips over, taking its first bounce
-        # at the rim of the crook before the brass ferrule falls flat.
-        x,y,z,tx,ty,tz=curve(t,[(0,*foot,*tilt),(5,-.223,.149,.008,7,-4,-4),
-                   (10,-.233,.112,.006,10,-7,-6),(15,-.277,.128,.006,18,-11,-6),
-                   (20,-.308,.231,.006,46,-8,-5),(24,-.325,.373,.014,89,0,-4),
-                   (27,-.339,.386,.023,83,0,-4),(31,-.354,.393,.014,89,0,-4),
-                   (34,-.354,.393,.014,87,0,-4),(37,-.354,.393,.014,89,0,-4)])
-        foot,tilt=V((x,y,z)),(tx,ty,tz)
-    q=rotation(tilt)
-    return foot+q@V((0,0,STAFF_LENGTH)),q
+            values=(REST.x+.009*sway,REST.y+.005*sin(2*w),REST.z+.005*sin(w),
+                    READY.x+.014*sin(w),READY.y+.012*sin(2*w),READY.z)
+    axis=V(values[3:]).normalized()
+    return V(values[:3]),V((0,0,1)).rotation_difference(axis)
 
 
-def local_aim(j,goal,axis,shoulder,torso):
-    """Two-link IK keeps the left palm wrapped around the staff grip."""
-    a,b=(j[key,-1].origin for key in ("fore","hand"))
-    wrist=goal-axis@j["crozier"].origin
-    reach=wrist-shoulder
-    unit=reach.normalized()
-    pole=V((-.6,-.35,-1))
-    elbow=(pole-unit*pole.dot(unit)).normalized()
-    along=(reach.length_squared+a.length_squared-b.length_squared)/(2*reach.length)
-    upper=unit*along+elbow*sqrt(max(0,a.length_squared-along*along))
-    q=a.rotation_difference(upper)
-    r=b.rotation_difference(reach-upper)
-    return {("upper",-1):torso.inverted()@q,("fore",-1):q.inverted()@r,
-            ("hand",-1):r.inverted()@axis}
-
-
-def arm_end(j,angles,chest,torso,s):
-    parent=torso
-    point=chest.copy()
-    for key in ("upper","fore","hand"):
-        point+=parent@j[key,s].origin
-        parent=parent@angles[key,s]
-    return point,parent
+def grip(j,s,shoulder,torso,center,shaft,angles,offsets,attack):
+    axis=shaft@V((0,0,1))
+    goal=center+axis*(s*.113)
+    # Each gauntlet can roll around the haft. Keep the thumb along the
+    # wood and let the wrist lead back towards its own elbow.
+    a,b=(j[key,s].origin for key in ("fore","hand"))
+    pole=V((.92*s,-.62,-1))
+    if s<0 and attack:
+        turn,=curve(attack,[(10,0),(14,1),(27,1),(35,0)])
+        pole=pole.lerp(V((-.25,-1.12,-1.23)),turn)
+    d=goal-shoulder
+    direction=d.normalized()
+    outward=(pole-direction*pole.dot(direction)).normalized()
+    along=(d.length_squared+a.length_squared-(b.length+HOLD.y)**2)/(2*d.length)
+    hint=d-direction*along-outward*sqrt(max(0,a.length_squared-along**2))
+    x=hint.cross(axis).normalized()
+    palm=Matrix((x,axis.cross(x),axis)).transposed().to_quaternion()
+    if s<0 and attack:
+        # Begin rotating the rear wrist before the shaft passes the elbow.
+        roll,weight=curve(attack,[(10,0,0),(12,32,1),(16,128,1),(18,157,0),
+                                  (26,133,0),(27,123,1),(31,30,1),(34,0,0)])
+        palm=palm.slerp(shaft@rotation((0,0,roll)),weight)
+    span=goal-palm@HOLD-shoulder
+    direction=span.normalized()
+    reach=min(span.length,a.length+b.length-.001)
+    offsets["upper",s]=torso.inverted()@(span-direction*reach)
+    outward=(pole-direction*pole.dot(direction)).normalized()
+    along=(reach**2+a.length_squared-b.length_squared)/(2*reach)
+    elbow=direction*along+outward*sqrt(max(0,a.length_squared-along**2))
+    upper=a.rotation_difference(elbow)
+    fore=b.rotation_difference(direction*reach-elbow)
+    angles["upper",s]=torso.inverted()@upper
+    angles["fore",s]=upper.inverted()@fore
+    angles["hand",s]=fore.inverted()@palm
 
 
 def frame(j,action,t,released):
@@ -149,53 +166,37 @@ def frame(j,action,t,released):
     elif action=="walk":
         pose=walk(t)
     else:
-        rest=guard(0)
-        pose={}
-        for key,keys in (ATTACK if action=="attack" else DIE).items():
-            if key not in rest:
-                continue
-            accents=[(0,*rest[key]),*keys]
+        pose=guard(0)
+        for key,initial in pose.items():
+            keys=[(0,*initial),*(ATTACK if action=="attack" else DIE)[key]]
             if action=="attack":
-                accents.append((FRAMES[action],*rest[key]))
-            pose[key]=curve(t,accents)
+                keys.append((FRAMES[action],*initial))
+            pose[key]=curve(t,keys)
     plant_legs(j,pose,t,action)
     offsets={"hips":pose.pop("shift")}
     angles={key:rotation(values) for key,values in pose.items()}
     chest=j["hips"].pivot+offsets["hips"]+angles["hips"]@j["chest"].origin
     torso=angles["hips"]@angles["chest"]
-    goal,axis=staff(t,action)
-    shoulder=chest+torso@j["upper",-1].origin
-    if action!="die" or t<=10:
-        angles.update(local_aim(j,goal,axis,shoulder,torso))
-        if action=="die" and t==10:
-            for key in ("upper","fore","hand"):
-                released[key]=tuple(map(degrees,angles[key,-1].to_euler()))
-    else:
-        for key in ("upper","fore","hand"):
-            angles[key,-1]=rotation(curve(t,[(10,*released[key]),*DIE[key,-1]]))
-    point,hand=arm_end(j,angles,chest,torso,-1)
-    angles["crozier"]=hand.inverted()@axis
-    offsets["crozier"]=hand.inverted()@(goal-point)-j["crozier"].origin
-    angles["mace"]=rotation(ZERO)
-    offsets["mace"]=V()
-    if action=="die":
-        point,hand=arm_end(j,angles,chest,torso,1)
-        if t==13:
-            released["mace"]=(point+hand@j["mace"].origin,hand)
-        if t>13:
-            initial,orientation=released["mace"]
-            # Fall under gravity, then rock once on the flanges.
-            u=min(1.,(t-13)/14)
-            target=V((.40,.087,.031))
-            goal=initial.lerp(target,u)
-            goal.z=initial.z+(target.z-initial.z)*u*u
-            axis=orientation.slerp(rotation((-67,0,-9)),u)
-            if t>27:
-                z,pitch=curve(t,[(27,.031,-67),(30,.054,-69),(33,.03,-66),(36,.03,-66)])
-                goal.z=z
-                axis=rotation((pitch,0,-9))
-            angles["mace"]=hand.inverted()@axis
-            offsets["mace"]=hand.inverted()@(goal-point)-j["mace"].origin
+    center,shaft=staff(t,action)
+    angles["staff"]=shaft
+    offsets["staff"]=center-j["staff"].pivot
+    eyelid,=curve(t,EYELIDS[action]) if action in EYELIDS else (0.,)
+    for s in (-1,1):
+        angles["lid",s]=rotation(blink(s,eyelid))
+        if action!="die" or t<=7:
+            shoulder=chest+torso@j["upper",s].origin
+            grip(j,s,shoulder,torso,center,shaft,angles,offsets,t if action=="attack" else 0)
+            if action=="die" and t==7:
+                released.update(angles)
+        else:
+            for joint in ("upper","fore","hand"):
+                key=(joint,s)
+                keys=DIE[key]
+                if t<=keys[0][0]:
+                    u=(t-7)/(keys[0][0]-7)
+                    angles[key]=released[key].slerp(rotation(keys[0][1:]),u*u*(3-2*u))
+                else:
+                    angles[key]=rotation(curve(t,keys))
     return angles,offsets
 
 
@@ -209,7 +210,7 @@ def animate(j):
             for key,q in angles.items():
                 e=q.to_euler("XYZ",previous[key]) if key in previous else q.to_euler()
                 previous[key]=e
-                sample=(t,tuple(map(degrees,e)),offsets.get(key,ZERO))
+                sample=(t,tuple(map(degrees,e)),offsets.get(key,(0,0,0)))
                 tracks.setdefault(key,[]).append(sample)
         for key,samples in tracks.items():
             j[key].clip(action,samples)

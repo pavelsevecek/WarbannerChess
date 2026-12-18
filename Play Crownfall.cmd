@@ -7,7 +7,10 @@ if not exist "%engine%.exe" (
     pause
     exit /b 1
 )
-if not exist "%~dp0.godot\imported\field.png-*.ctex" (
+set "needs_import="
+if not exist "%~dp0.godot\imported\field.png-*.ctex" set "needs_import=1"
+for %%S in ("%~dp0assets\*.ogg") do if not exist "%~dp0.godot\imported\%%~nxS-*.oggvorbisstr" set "needs_import=1"
+if defined needs_import (
     "%engine%_console.exe" --headless --path "%~dp0." --import
     if errorlevel 1 (
         echo The asset import failed.

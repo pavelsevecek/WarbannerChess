@@ -1,9 +1,13 @@
 shader_type spatial;
 // Mark the uneven earth itself so troops and grass always occlude the move hints.
-uniform sampler2D soil : source_color, filter_linear_mipmap_anisotropic;
-uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic;
+uniform sampler2D soil : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D wear : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform int cells[64];
 uniform int hover = -1;
+uniform float hint_glow[64];
+uniform int hint_destination = -1;
 varying vec2 field_pos;
 
 void vertex() {
@@ -12,10 +16,22 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = texture(soil, UV).rgb;
-	NORMAL_MAP = texture(relief, UV).rgb;
-	NORMAL_MAP_DEPTH = .85;
-	ROUGHNESS = .94;
+	// The green channel encodes roughness. Water settles in the two cart ruts.
+	// Sample in world space so distant slopes retain their texel density
+	// even where the terrain mesh drops to a coarser level of detail.
+	vec2 xy = field_pos-vec2(4.);
+	vec2 verge = 6.+abs(mod(abs(xy),4.)-2.);
+	vec2 uv = .5+vec2(1.,-1.)*sign(xy)*mix(abs(xy),verge,step(vec2(8.),abs(xy)))/16.;
+	vec3 surface = texture(wear,uv).rgb;
+	vec3 micro = texture(grain,xy*vec2(.93,-.93)).rgb;
+	vec3 base = texture(soil,uv).rgb;
+	ALBEDO = base*(1.+(micro.b-.5)*mix(.78,.4,surface.r));
+	vec3 large = texture(relief,uv).rgb;
+	vec2 slopes = (large.xy-.5)+(micro.xy-.5)*.57*surface.g;
+	NORMAL_MAP = vec3(.5+slopes*.5/max(.5,length(slopes)),large.z);
+	NORMAL_MAP_DEPTH = mix(.83,1.12,surface.r);
+	ROUGHNESS = clamp(surface.g,.29,.99);
+	SPECULAR = mix(.23,.48,surface.b);
 	ivec2 tile = ivec2(floor(field_pos));
 	vec2 p = abs(fract(field_pos)-.5);
 	float r = length(p);
@@ -48,6 +64,18 @@ void fragment() {
 			glow += solid*(.105 + (hot ? .04 : 0.) + border*(.46+corners*.94));
 		}
 		EMISSION = glow*color;
+		float pulse = hint_glow[sq];
+		if (pulse>0.) {
+			// Keep the outer border and legal-move disk readable during the sweep.
+			vec3 tint = sq==hint_destination ? teal : gold;
+			float inset = 1.-smoothstep(.42-aa,.46+aa,edge);
+			float rim = 1.-smoothstep(.015-aa,.015+aa,abs(edge-.404));
+			float fill = inset*(.33+.32*smoothstep(.16,.42,edge));
+			if (code==3) {
+				fill *= smoothstep(.13,.20,r);
+			}
+			EMISSION += tint*pulse*(fill+1.25*rim);
+		}
 	}
 }
 

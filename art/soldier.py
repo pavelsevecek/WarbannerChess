@@ -78,7 +78,7 @@ def buckle(p,x,y,z,w,h):
     p.rod(TRIM,(x-.003,y+.003,z),(x+w*.62,y+.003,z),.0015,n=7)
 
 
-def cuirass(p,scarf=True):
+def cuirass(p,collar=True):
     # Raised medial ridge and flared armholes on a deep, tapered breastplate.
     shell(p,MAIL,[(.588,.083,.063),(.692,.103,.069),
                   (.773,.104,.066),(.808,.082,.054),(.824,.062,.046)])
@@ -123,11 +123,12 @@ def cuirass(p,scarf=True):
         rx=.102-i*.004
         f=shell(p,PLATE,[(z,rx,.085-i*.003),(z+.019,rx-.005,.08-i*.003)],n=32,cap=False)
         edge(p,f[0],.0016,IRON)
+    # The bishop has a separate low gorget and wool collar under his chin.
+    if not collar:
+        return
     # Padded collar and aventail.
     shell(p,MAIL,[(.778,.092,.074),(.812,.083,.071),(.831,.061,.06,0,.005),
                   (.857,.049,.052,0,.01)],n=32)
-    if not scarf:
-        return
     for h in range(3):
         z=.793+h*.01
         def crease(a,v,k):

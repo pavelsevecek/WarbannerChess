@@ -33,8 +33,12 @@ func pause() -> void:
 	_last_tick = -1
 
 
+func is_running() -> bool:
+	return _last_tick>=0
+
+
 func tick(side: int, now := Time.get_ticks_msec()) -> bool:
-	if _last_tick<0:
+	if not is_running():
 		return false
 	var elapsed := mini(now-_last_tick,remaining[side])
 	_last_tick = now

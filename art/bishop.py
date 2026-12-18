@@ -4,6 +4,7 @@ import bpy
 from forge import V, TAU, HIDE, HORSE, CLOTH, PLATE, GOLD, TRIM, IRON, SILVER, PLUME
 from soldier import SoldierPart, armor_material, stud, shell, edge, tube, cuirass, arm, leg, MAIL
 import bishop_head
+import bishop_portrait
 import bishop_arms
 import bishop_motion
 import vestments
@@ -133,9 +134,11 @@ def build():
     girdle(joint("hips","BishopGirdle",(0,0,.52)))
     rosary(joint("rosary","PrayerBeads",(0,0,0)))
     chest=joint("chest","BishopHarness",(0,0,.606),"hips")
-    cuirass(chest,scarf=False)
+    cuirass(chest,collar=False)
     ornaments(chest)
-    bishop_head.head(joint("head","Mitre",(0,.013,.843),"chest"))
+    head=joint("head","BishopPortrait",(0,.013,.843),"chest")
+    bishop_portrait.build(head,joint)
+    bishop_head.mitre(joint("mitre","Mitre",head.pivot,"head"))
     for s,label in [(-1,"Left"),(1,"Right")]:
         thigh=joint(("thigh",s),label+"Cuisses",(s*.055,0,.52),"hips")
         shin=joint(("shin",s),label+"Greave",(s*.066,.032-.045*s,.29),("thigh",s))
@@ -150,20 +153,23 @@ def build():
             v.x-=.20*fit*(v.x-shin.pivot.x)
             v.y-=.19*fit*(v.y-shin.pivot.y)
         upper=joint(("upper",s),label+"Pauldron",(s*.117,0,.795),"chest")
-        fore=joint(("fore",s),label+"Vambrace",(s*.155,.012,.617),("upper",s))
-        hand=joint(("hand",s),label+"Gauntlet",(s*.162,.15,.582),("fore",s))
+        fore=joint(("fore",s),label+"Vambrace",(s*.155,.004,.602),("upper",s))
+        hand=joint(("hand",s),label+"Gauntlet",(s*.162,.161,.582),("fore",s))
         cap=arm(upper,fore,hand,s)
+        # Leave the wrist free to turn inside the cuff as the shaft rolls.
+        for v in fore.verts:
+            v.y-=.019*vestments.smooth(.135,.178,v.y)
+        for v in hand.verts:
+            v.y+=.021
         # Raised flutes on the top plates echo the arches of the staff.
         for i in [-1,0,1]:
             k=(7 if s==1 else 21)+2*i
             tube(upper,TRIM if i==0 else SILVER,[r[k] for r in cap[1:]],.0018)
             stud(upper,cap[1][k],.0027)
-        if s==1:
-            bishop_arms.mace(joint("mace","FlangedMace",(.162,.181,.584),("hand",s)))
-        else:
-            bishop_arms.crozier(joint("crozier","Crozier",(-.162,.181,.584),("hand",s)))
+    bishop_arms.staff(joint("staff","BattleStaff",bishop_motion.REST))
     for p in j.values():
         p.finish()
+    bishop_portrait.dress([head,j["lid",-1],j["lid",1]])
     bishop_motion.animate(j)
     vestments.bind(j)
 

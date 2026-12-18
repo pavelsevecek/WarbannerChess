@@ -3,6 +3,9 @@ extends SceneTree
 const Chess = preload("res://game/chess.gd")
 const Stage = preload("res://game/stage.gd")
 var table
+var contacts: Array[StringName] = []
+const STEPS := [&"", &"boot", &"hoof", &"robe", &"wheel", &"queen_step", &"king_step"]
+const STRIKES := [&"", &"slash", &"mounted_cut", &"staff", &"ram", &"greatsword", &"scepter"]
 var failures := 0
 
 
@@ -28,6 +31,192 @@ func click_at(at: Vector2, down: bool) -> void:
 	table._input(mouse)
 
 
+func press_key(code: Key, echo := false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	event.echo = echo
+	table._input(event)
+
+
+func click_button(action: String) -> void:
+	if not table.hud.hits.has(action):
+		verify(false,"missing button "+action)
+		return
+	var at: Vector2 = table.hud.hits[action].get_center()
+	click_at(at,true)
+	click_at(at,false)
+
+
+func test_music() -> void:
+	var menu: AudioStreamPlayer = table.menu_music
+	var music: AudioStreamPlayer = table.match_music
+	verify(menu.stream.loop and is_equal_approx(menu.stream.get_length(),80.),"menu loop")
+	for track in table.MATCH_TRACKS:
+		verify(not track.loop and is_equal_approx(track.get_length(),300.),"five-minute playlist track")
+	verify(not menu.playing and not music.playing,"muted startup")
+	click_button("sound")
+	table._mix_music(2.)
+	verify(menu.playing and not music.playing,"setup music")
+	table._action("local")
+	table._action("confirm")
+	table._mix_music(.6)
+	verify(menu.playing and music.playing,"crossfade on start")
+	table._mix_music(2.)
+	verify(not menu.playing and music.playing,"only match music after fade")
+	table._action("new")
+	table._mix_music(2.)
+	verify(menu.playing and not music.playing,"new game reopens menu")
+	table._action("cancel")
+	table._mix_music(.4)
+	table._action("sound")
+	verify(not menu.playing and not music.playing,"mute mid-fade")
+
+
+func test_playlist() -> void:
+	# The previous test muted the match. Resume halfway through its last eight seconds.
+	var first: AudioStreamPlayer = table.match_music
+	var second: AudioStreamPlayer = table.incoming_music
+	first.resume_at = first.stream.get_length()-table.TRACK_OVERLAP*.5
+	table._action("sound")
+	table._mix_music(2.)
+	verify(first.playing and second.playing and first.stream!=second.stream,"overlap distinct tracks")
+	verify(is_equal_approx(first.volume_linear,second.volume_linear) and
+		is_equal_approx(first.volume_linear**2+second.volume_linear**2,1.),"equal power at midpoint")
+	table._action("sound")
+	verify(not first.playing and not second.playing,"mute stops both sides of overlap")
+	table._action("sound")
+	table._mix_music(2.)
+	table._action("new")
+	table._mix_music(2.)
+	verify(table.menu_music.playing and not first.playing and not second.playing,"setup suspends both tracks")
+	table._action("cancel")
+	table._mix_music(2.)
+	verify(first.playing and second.playing,"resume both tracks")
+
+	var seen := []
+	for i in 7:
+		if seen.size()==table.MATCH_TRACKS.size():
+			seen.clear()
+		var current: AudioStreamPlayer = table.match_music
+		var next: AudioStreamPlayer = table.incoming_music
+		verify(current.stream in table.MATCH_TRACKS and not seen.has(current.stream),"shuffle without replacement")
+		seen.append(current.stream)
+		current.seek(current.stream.get_length()-.24)
+		var deadline := Time.get_ticks_msec()+1500
+		while table.match_music==current and Time.get_ticks_msec()<deadline:
+			await process_frame
+		verify(table.match_music==next and next.playing and not current.playing,"handoff without replay")
+		verify(next.stream!=seen.back(),"no adjacent repeats across shuffle boundaries")
+	table._action("sound")
+
+
+func test_volume() -> void:
+	var music := AudioServer.get_bus_index(&"Music")
+	var effects := AudioServer.get_bus_index(&"Effects")
+	verify(music>0 and effects>0 and table.menu_music.bus==&"Music" and table.match_music.bus==&"Music"
+		and table.incoming_music.bus==&"Music","all tracks use the music bus")
+	verify(table.audio.bus==&"Effects","selection, check and results use effects")
+	for player in table.piece_audio.values():
+		verify(player.bus==&"Effects","each piece uses effects")
+	click_button("volume")
+	await process_frame
+	await process_frame
+	var bar: Rect2 = table.hud.hits.music_volume
+	click_at(bar.get_center(),true)
+	var drag := InputEventMouseMotion.new()
+	drag.position = bar.get_center()-Vector2(bar.size.x*.1,0)
+	table._input(drag)
+	verify(table.music_volume==40 and is_equal_approx(AudioServer.get_bus_volume_db(music),linear_to_db(.25)),
+		"music changes while dragging")
+	verify(is_zero_approx(AudioServer.get_bus_volume_db(effects)),"music leaves effects unchanged")
+	click_at(Vector2.ZERO,false)
+	verify(AudioServer.is_bus_mute(music) and not AudioServer.is_bus_mute(effects),"music alone muted at zero")
+	click_at(bar.end-Vector2(0,16),true)
+	click_at(bar.end-Vector2(0,16),false)
+	verify(table.music_volume==100 and not AudioServer.is_bus_mute(music),"right edge reaches full volume")
+	bar = table.hud.hits.effects_volume
+	click_at(bar.position,true)
+	click_at(bar.position,false)
+	verify(AudioServer.is_bus_mute(effects) and not AudioServer.is_bus_mute(music),"effects alone muted at zero")
+	press_key(KEY_ESCAPE)
+	verify(not table.hud.volume_open and table.selected==12,"Esc closes volume without dropping selection")
+	table._set_volume("music_volume",80)
+	table._set_volume("effects_volume",80)
+	await process_frame
+	await process_frame
+
+
+func test_history() -> void:
+	table._action("confirm")
+	var game: Chess = table.game
+	for move in "e2e4 d7d5 e4d5 d8d5 b1c3 d5e5 g1e2 c8g4 d2d4 g4e2 f1e2 e5a5 e1g1".split(" "):
+		verify(game.play(game.find_uci(move)),"history fixture "+move)
+	table._refresh()
+	var position := game.position_key()
+	var line := game.uci_history()
+	contacts.clear()
+	press_key(KEY_RIGHT)
+	verify(not table.in_history(),"right stops at latest position")
+	table.select(52)
+	press_key(KEY_LEFT)
+	verify(table.selected==-1 and table.targets.is_empty(),"review clears selection")
+	verify(table.stage.pieces.has(4) and table.stage.pieces.has(7),"left reverses castling instantly with panel closed")
+	click(52,true)
+	click(36,false)
+	table._action("undo")
+	verify(table.selected==-1 and not table.busy and not table.can_undo(),"history is read-only")
+	table._action("panel")
+	await create_timer(table.hud.SLIDE_SECONDS).timeout
+	await process_frame
+	click_button("history_6")
+	await process_frame
+	await process_frame
+	var cells: PackedInt32Array = table.stage.earth.get_shader_parameter("cells")
+	verify(table.view_ply==6 and table.view_turn==1 and table.view_check,"click Black's checking move")
+	verify(cells[4]==12 and cells[35]==1 and cells[36]==9,"historical check and last move highlights")
+	for i in 7:
+		press_key(KEY_LEFT)
+	await process_frame
+	await process_frame
+	verify(table.view_ply==0 and table.stage.pieces.size()==32 and table.hud.hits.has("history_1"),
+		"left stops at the start and scrolls to the first row")
+	press_key(KEY_RIGHT)
+	verify(table.view_ply==1 and table.stage.pieces.has(28) and not table.stage.pieces.has(12),"right steps one ply")
+	click_button("history_3")
+	verify(table.view_ply==3 and table.stage.pieces.size()==31 and table.stage.pieces.has(59),"click White's capture")
+	click_button("latest")
+	verify(not table.in_history() and table.stage.pieces.has(6) and table.stage.pieces.has(5),"return to castled board")
+	await process_frame
+	await process_frame
+	verify(table.hud.scroll==0 and table.hud.hits.has("history_13"),"latest move visible")
+	press_key(KEY_LEFT)
+	click_button("history_13")
+	verify(not table.in_history(),"last move returns to play")
+	press_key(KEY_LEFT)
+	press_key(KEY_ESCAPE)
+	verify(not table.in_history() and contacts.is_empty(),"Esc returns silently")
+	verify(game.position_key()==position and game.uci_history()==line,"review preserves game and history")
+	table.select(52)
+	verify(table.selected==52,"play resumes at the live position")
+
+
+func test_debug_mode() -> void:
+	verify(not table.hud.debug_mode,"FPS counter starts hidden")
+	press_key(KEY_F2)
+	verify(table.hud.debug_mode,"F2 shows the FPS counter")
+	press_key(KEY_F2,true)
+	verify(table.hud.debug_mode,"holding F2 does not toggle again")
+	press_key(KEY_F1)
+	await process_frame
+	await process_frame
+	press_key(KEY_F2)
+	verify(not table.hud.debug_mode and table.hud.modal=="help","F2 hides the counter without closing Controls")
+	press_key(KEY_ESCAPE)
+	await process_frame
+	await process_frame
+
+
 func test_panel() -> void:
 	var hud = table.hud
 	var edge := Vector2(hud.size.x-50,hud.size.y*.5)
@@ -49,6 +238,8 @@ func test_panel() -> void:
 		await create_timer(hud.SLIDE_SECONDS*.5).timeout
 		await process_frame
 		verify(hud.hits.has("new")==opening and hud.over_panel(edge)==opening,"panel controls and input area")
+		if opening:
+			await test_volume()
 		verify(table.selected==12,"panel click preserves selection")
 		var center: float = (hud.size.x-(hud.WIDTH if opening else 0.))*.5
 		verify(is_equal_approx(table.stage.project(Vector3.ZERO).x,center),"board follows panel")
@@ -79,6 +270,13 @@ func until_idle() -> void:
 
 
 func play(a: int, b: int, drag := false) -> void:
+	contacts.clear()
+	var player: AnimationPlayer = table.stage.pieces[a].get_node("AnimationPlayer")
+	var check_sync := func(cue: StringName):
+		if cue in STRIKES:
+			verify(player.current_animation=="attack" and is_zero_approx(player.current_animation_position),
+				"start "+cue+" with the attack wind-up")
+	table.stage.piece_sound.connect(check_sync)
 	click(a,true)
 	if not drag:
 		click(a,false)
@@ -86,6 +284,12 @@ func play(a: int, b: int, drag := false) -> void:
 	click(b,false)
 	verify(table.busy,"move %s to %s" % [Chess.square_name(a),Chess.square_name(b)])
 	await until_idle()
+	table.stage.piece_sound.disconnect(check_sync)
+	var move: Dictionary = table.game.history.back().move
+	var kind := absi(move.piece)
+	var strikes := contacts.filter(func(cue): return cue in STRIKES)
+	verify(strikes==([STRIKES[kind]] if move.captured else []),"one matching attack per capture")
+	verify(contacts.has(STEPS[kind]),"movement matches the piece")
 	for sq in 64:
 		verify(table.stage.pieces.has(sq)==(table.game.board[sq]!=0),"occupancy %d" % sq)
 		if table.stage.pieces.has(sq):
@@ -102,17 +306,152 @@ func setup(position: Dictionary) -> void:
 	await process_frame
 
 
+func test_greatsword(model: Node3D, player: AnimationPlayer) -> void:
+	var blade := model.find_child("Greatsword",true,false) as MeshInstance3D
+	var scabbard := model.find_child("BackScabbard",true,false) as Node3D
+	verify(blade!=null and blade.material_override==table.stage.regalia[1],"queen steel")
+	verify(model.find_child("CrownAndLocks",true,false)!=null,"queen crown and hair")
+	var hair := model.find_child("LooseHair",true,false) as MeshInstance3D
+	verify(hair!=null and hair.skin!=null,"queen loose hair bound to skeleton")
+	verify(model.find_child("*Mantle*",true,false)==null,"queen has no cape")
+	var edge := Vector3(-sin(deg_to_rad(25.)),-cos(deg_to_rad(25.)),0)
+	player.play("attack",0.)
+	for frame in [0,10,16,22,30,34,38,44,51,62,72,84]:
+		player.seek(frame/30.,true)
+		if frame in [0,10,72,84]:
+			verify(blade.global_transform.is_equal_approx(scabbard.global_transform),"sheathed at %s"%frame)
+		if frame==16:
+			var pull := scabbard.to_local(blade.global_position)
+			verify((pull+.185*edge).length()<.001,"draw along the scabbard")
+		if frame==Stage.GREATSWORD_IMPACT:
+			var tip := model.to_local(blade.to_global(edge*.665))
+			verify(absf(tip.x)<.035 and tip.z < -Stage.GREATSWORD_REACH and absf(tip.y-.636)<.015,"greatsword contact")
+		for hand in ["Right","Left"]:
+			if frame<10 or frame>72 or (hand=="Left" and (frame<28 or frame>54)):
+				continue
+			var wrist := model.find_child(hand+"Gauntlet",true,false) as Node3D
+			var hold := wrist.to_global(Vector3(0,-.03508,-.00810))
+			var grip := blade.to_global(-edge*(.053 if hand=="Right" else .147))
+			verify(hold.distance_to(grip)<.003,"%s hand on hilt at %s"%[hand,frame])
+	player.play("idle",0.)
+	player.advance(0.)
+
+
+func test_staff(model: Node3D, player: AnimationPlayer) -> void:
+	var staff := model.find_child("BattleStaff",true,false) as MeshInstance3D
+	verify(staff!=null and staff.get_aabb().size.y>1.4,"bishop carries a long battle staff")
+	if staff==null:
+		return
+	var left := model.find_child("LeftGauntlet",true,false) as Node3D
+	var right := model.find_child("RightGauntlet",true,false) as Node3D
+	for clip in ["idle","walk","attack","die"]:
+		player.play(clip,0.)
+		var end := 7 if clip=="die" else roundi(player.current_animation_length*30.)
+		for frame in range(end+1):
+			player.seek(frame/30.,true)
+			for hand: Node3D in [left,right]:
+				var grip := staff.to_global(Vector3.UP*(.113 if hand==right else -.113))
+				var palm := hand.to_global(Vector3(0,.002,-.041))
+				verify(palm.distance_to(grip)<.003,"two-handed grip at %s %s"%[clip,frame])
+			if clip=="attack" and frame==Stage.STAFF_IMPACT:
+				var hit := model.to_local(staff.to_global(Vector3.UP*.705))
+				# Leave the cross's leading edge against the opponent's breastplate.
+				verify(absf(hit.x)<.02 and absf(hit.y-.657)<.02 and absf(-hit.z+.136-Stage.STAFF_REACH)<.01,
+					"bishop strikes with the head of the staff")
+	player.play("idle",0.)
+	player.advance(0.)
+
+
+func test_king(model: Node3D, player: AnimationPlayer) -> void:
+	var rod := model.find_child("Scepter",true,false) as MeshInstance3D
+	var hand := model.find_child("RightHand",true,false) as Node3D
+	for part in ["StateCrown","KingPortrait","RoyalBeard","DamaskGown","RoyalMantle"]:
+		var mesh := model.find_child(part,true,false) as MeshInstance3D
+		verify(mesh!=null,"king "+part)
+		if mesh and part in ["DamaskGown","RoyalMantle"]:
+			verify(mesh.skin!=null and mesh.material_override==table.stage.sovereign[1],"king fabric "+part)
+	for old_part in ["Helm","Breastplate","Sword_arm","Guard_arm","Gauntlet"]:
+		verify(model.find_child(old_part,true,false)==null,"king without "+old_part)
+	verify(rod!=null and hand!=null,"king holds scepter")
+	if rod==null or hand==null:
+		return
+	player.play("attack",0.)
+	for frame in range(49):
+		player.seek(frame/30.,true)
+		var grip := hand.to_global(Vector3(0,.002,-.041))
+		verify(grip.distance_to(rod.global_position)<.002,"king grip at %s"%frame)
+		if frame==Stage.SCEPTER_IMPACT:
+			var orb := model.to_local(rod.to_global(Vector3.UP*.339))
+			verify(absf(orb.x)<.02 and absf(orb.y-.679)<.02 and absf(-orb.z+.112-Stage.SCEPTER_REACH)<.015,
+				"king scepter contact")
+	player.play("die",0.)
+	player.seek(50./30.,true)
+	verify(model.to_local(rod.global_position).y<.05,"king drops the scepter")
+	player.play("idle",0.)
+	player.advance(0.)
+
+
 func test_motion() -> void:
 	for sq in [0,1,2,3,4,8]:
 		var model: Node3D = table.stage.pieces[sq]
 		var player: AnimationPlayer = model.get_node("AnimationPlayer")
+		if sq==8:
+			verify(is_equal_approx(model.scale.x,.94),"smaller foot soldier")
+			verify(is_equal_approx(Stage.SWORD_REACH,.965*model.scale.x),"scaled sword reach")
+		if sq==3:
+			test_greatsword(model,player)
+		if sq==4:
+			test_king(model,player)
+		if sq==0:
+			var ram := model.find_child("Battering_ram",true,false) as MeshInstance3D
+			verify(ram!=null and ram.material_override==table.stage.siege_materials[1],"rook ironwork")
+			verify(model.get_meta("siege",[]).size()==4,"four carriage wheels")
+			player.play("attack",0.)
+			player.seek(14./30.,true)
+			var draw := model.to_local(ram.global_position)
+			player.seek(Stage.RAM_IMPACT/30.,true)
+			var hit := model.to_local(ram.global_position)
+			verify(draw.z-hit.z>.446 and absf(hit.y-.513)<.01,"chain suspension travel")
+			# From the forward trunnion to the center of the striking face.
+			var shoe := model.to_local(ram.to_global(Vector3(0,-.009,-.427)))
+			verify(absf(Stage.RAM_REACH+shoe.z-.059)<.01,"ram reach at impact")
+			player.play("idle",0.)
+			player.advance(0.)
 		if sq==2:
+			test_staff(model,player)
+			var face := model.find_child("BishopPortrait",true,false) as MeshInstance3D
+			var hat := model.find_child("Mitre",true,false) as MeshInstance3D
+			verify(face!=null and face.material_override==table.stage.bishop_portrait,"exposed bishop face")
+			verify(hat!=null and hat.get_parent()==face and hat.get_aabb().position.y>-.02,
+					"mitre follows the head without a visor")
 			var cloth := model.find_child("Vestments",true,false) as MeshInstance3D
 			verify(cloth!=null and cloth.material_override==table.stage.vestments[1],"bishop embroidery")
 			verify(model.find_child("*Mantle*",true,false)==null,"bishop has no cape")
 		for clip in ["idle","walk","attack","die"]:
 			verify(player.has_animation(clip),"missing "+clip)
 			var a := player.get_animation(clip)
+			if sq==4:
+				var frames: int = {"idle":120,"walk":30,"attack":48,"die":50}[clip]
+				verify(is_equal_approx(a.length,frames/30.),"king timing "+clip)
+				for prefix in ["Train_","Gown_"]:
+					var moving := false
+					for track in a.get_track_count():
+						if prefix in str(a.track_get_path(track)) and a.track_get_key_count(track)>1:
+							moving = true
+							break
+					verify(moving,"king cloth motion "+prefix+clip)
+			if sq==3:
+				var frames: int = {"idle":120,"walk":30,"attack":84,"die":46}[clip]
+				verify(is_equal_approx(a.length,frames/30.),"queen timing "+clip)
+				var hair_moves := false
+				for track in a.get_track_count():
+					if "Lock_6_" in str(a.track_get_path(track)) and a.track_get_key_count(track)>1:
+						hair_moves = true
+						break
+				verify(hair_moves,"missing queen hair motion "+clip)
+			if sq==0:
+				var frames: int = {"idle":90,"walk":30,"attack":48,"die":48}[clip]
+				verify(is_equal_approx(a.length,frames/30.),"rook timing "+clip)
 			if sq==1:
 				var frames: int = {"idle":120,"walk":24,"attack":48,"die":48}[clip]
 				verify(is_equal_approx(a.length,frames/30.),"mounted timing "+clip)
@@ -142,14 +481,23 @@ func run() -> void:
 	Engine.max_fps=90
 	table=preload("res://game/table.tscn").instantiate()
 	table.save_path=""
+	table.settings_path=""
 	table.sound=false
 	root.add_child(table)
+	table.audio.volume_db = -80
+	for player in table.piece_audio.values():
+		player.volume_db = -80
+	table.stage.piece_sound.connect(func(cue: StringName):
+		contacts.append(cue)
+		verify(table.piece_audio[cue].playing==table.sound,"sound toggle applies to "+cue)
+	)
 	await process_frame
 	verify(table.hud.modal=="new","opens on match setup")
-	table._action("local")
-	table._action("confirm")
+	test_music()
 	await table.stage.rotating.finished
 	Engine.time_scale=1
+	await test_playlist()
+	await test_debug_mode()
 	await test_panel()
 	Engine.time_scale=6
 	test_motion()
@@ -172,8 +520,14 @@ func run() -> void:
 	verify(table.selected==12 and not table.busy,"single-click body selection")
 	table.select(-1)
 	await play(12,28,true)
+	verify(contacts.size()==5 and contacts.count(&"boot")==5,"five footfalls over two squares")
+	table.sound = true
 	await play(51,35)
+	table._action("sound")
+	verify(not table.piece_audio.boot.playing,"mute stops the step tail")
+	table._action("sound")
 	await play(28,35)
+	verify(contacts.front()==&"boot" and contacts.back()==&"boot","footfalls before and after contact")
 	verify(table.game.history.back().san=="exd5","capture notation")
 	table._action("undo")
 	verify(table.stage.pieces.size()==32 and table.game.turn==1,"undo capture")
@@ -182,25 +536,66 @@ func run() -> void:
 	var rider := Stage.center(1)+Vector3.UP*1.28
 	verify(table.stage.pick(table.stage.project(rider),[])==1,"select mounted rider")
 	await play(1,18)
+	verify(contacts.front()==&"hoof" and contacts.back()==&"hoof" and not contacts.has(&"boot"),
+		"trot up to the victim and onto its square")
 	verify(table.game.board[18]==2 and table.stage.pieces[18].has_meta("mounted"),"mounted capture")
 	await play(27,18)
 	verify(table.game.board[18]==-1,"foot soldier takes rider")
 	await setup({4:6,60:-6,2:3,29:-3,38:-1})
 	var mitre := Stage.center(2)+Vector3.UP*1.06
 	verify(table.stage.pick(table.stage.project(mitre),[])==2,"select bishop by mitre")
+	var staff: Node3D = table.stage.pieces[2].get_meta("bishop")
+	var staff_head: Vector2 = table.stage.project(staff.to_global(Vector3.UP*.705))
+	verify(table.stage.pick(staff_head,[])==2,"select bishop by staff")
 	await play(2,29)
 	verify(table.game.board[29]==3 and table.stage.pieces[29].has_meta("bishop"),"bishop captures")
 	await play(38,29)
 	verify(table.game.board[29]==-1,"foot soldier takes bishop")
+	await setup({4:6,60:-6,3:5,35:-5,44:-1})
+	var crown := Stage.center(3)+Vector3.UP*1.06
+	verify(table.stage.pick(table.stage.project(crown),[])==3,"select queen by crown")
+	await play(3,35)
+	verify(table.game.board[35]==5 and table.stage.pieces[35].has_meta("queen"),"queen captures")
+	await play(44,35)
+	verify(table.game.board[35]==-1,"foot soldier takes queen")
+	await setup({4:6,60:-6,0:4,32:-4,41:-1})
+	var gallery := Stage.center(0)+Vector3.UP*1.28
+	verify(table.stage.pick(table.stage.project(gallery),[])==0,"select rook by battlements")
+	await play(0,32)
+	verify(contacts.count(&"wheel")>=3 and not contacts.has(&"boot"),"wheel creaks follow the ram")
+	verify(table.game.board[32]==4 and table.stage.pieces[32].has_meta("siege"),"rook attacks rook")
+	await play(41,32)
+	verify(table.game.board[32]==-1,"foot soldier takes tower")
+	await setup({4:6,60:-6,0:4,8:-1})
+	await play(0,8)
+	verify(table.game.board[8]==4,"adjacent ram strike")
+	for wheel: Node3D in table.stage.pieces[8].get_meta("siege"):
+		var phase := wrapf(wheel.rotation.x+1./Stage.WHEEL_RADIUS,-PI,PI)
+		verify(absf(phase)<.01,"wheel preserves rotation after one square")
+	await setup({4:6,60:-6,12:-1,56:-4})
+	var cross := Stage.center(4)+Vector3.UP*1.18
+	verify(table.stage.pick(table.stage.project(cross),[])==4,"select king by crown")
+	await play(4,12)
+	verify(table.game.board[12]==6 and table.stage.pieces[12].has_meta("king"),"king capture")
 	await setup({4:6,60:-6,7:4})
 	await play(4,6)
+	verify(contacts.has(&"king_step") and contacts.has(&"wheel"),"castling has both movement sounds")
 	verify(table.stage.pieces.has(5),"rook castled")
+	await setup({4:6,60:-6,56:-4})
+	table.game.turn=-1
+	table.game.refresh()
+	await play(60,58)
+	verify(table.stage.pieces.has(59),"black rook castled queenside")
 	await setup({4:6,60:-6,36:1,51:-1})
 	table.game.turn=-1
 	table.game.refresh()
 	await play(51,35)
 	await play(36,43)
 	verify(not table.stage.pieces.has(35),"en passant victim")
+	press_key(KEY_LEFT)
+	verify(table.stage.pieces.has(35) and table.stage.pieces.has(36),"review restores both en passant pawns")
+	press_key(KEY_RIGHT)
+	verify(not table.stage.pieces.has(35) and table.stage.pieces.has(43),"review shows en passant capture")
 	await setup({4:6,60:-6,48:1})
 	click(48,true)
 	click(56,false)
@@ -208,14 +603,53 @@ func run() -> void:
 	table._action("2")
 	await until_idle()
 	verify(table.game.board[56]==2,"underpromotion")
+	press_key(KEY_LEFT)
+	verify(table.stage.pieces[48].has_meta("foot_soldier"),"review before promotion")
+	press_key(KEY_RIGHT)
+	verify(table.stage.pieces[56].has_meta("mounted"),"review restores promoted knight")
+	await setup({42:6,50:5,56:-6})
+	await play(50,58)
+	verify(table.game.check and table.audio.stream==table.effects.check,"ordinary check keeps its cue")
+	table._action("undo")
+	await play(50,41)
+	var banner = table.hud.banner
+	verify(banner.visible and banner.outcome==banner.Outcome.DRAW and banner.heading=="Draw"
+		and banner.subtitle=="Stalemate","neutral stalemate banner")
+	verify(table.audio.playing and table.audio.stream==preload("res://assets/draw.ogg"),"stalemate chime")
+	table._action("sound")
+	verify(not table.audio.playing and banner.visible,"mute stops the cue without hiding the result")
+	await create_timer(4.).timeout
+	verify(not banner.visible and table.game.result=="Draw","banner fades without clearing the result")
+	table._action("sound")
 	table._action("confirm")
 	await play(13,21)
 	await play(52,36)
 	await play(14,30)
 	await play(59,31)
 	verify(table.game.result=="Black wins","finished match")
+	verify(banner.visible and banner.outcome==banner.Outcome.VICTORY and banner.heading=="Checkmate"
+		and banner.subtitle=="Black wins","celebrate the local winner")
+	verify(table.audio.playing and table.audio.stream==preload("res://assets/victory.ogg"),"fanfare replaces check")
+	press_key(KEY_LEFT)
+	verify(not banner.visible and table.stage.pieces.has(59) and not table.view_check,"review before checkmate")
+	press_key(KEY_RIGHT)
+	verify(table.game.result=="Black wins" and table.view_check and not banner.visible,"return to mate without replay")
 	table._action("undo")
-	verify(table.game.result.is_empty(),"resume after undo")
+	verify(not table.audio.playing,"undo stops the fanfare")
+	verify(table.game.result.is_empty() and not banner.visible,"undo removes the banner")
+	# Replay the same move as the opponent, without starting an engine search.
+	table.computer_side = -1
+	table.execute(table.game.find_uci("d8h4"))
+	await until_idle()
+	verify(banner.visible and banner.outcome==banner.Outcome.DEFEAT and banner.subtitle=="Black wins",
+		"dark banner when the computer wins")
+	verify(table.audio.playing and table.audio.stream==preload("res://assets/defeat.ogg"),"defeat cue")
+	table._action("cancel")
+	verify(not table.audio.playing,"dismissing the banner stops the cue")
+	table.sound = false
+	verify(not banner.visible and table.game.result=="Black wins","dismiss the banner")
+	table.computer_side = 0
+	table._action("undo")
 	table._action("panel")
 	await create_timer(table.hud.SLIDE_SECONDS).timeout
 	table._action("new")
@@ -231,6 +665,7 @@ func run() -> void:
 	await table.stage.rotating.finished
 	verify(table.stage.flipped and cos(table.stage.yaw)<-.99,"flip board")
 	await play(6,21)
+	await test_history()
 	print("Chess scene: ",failures," failures")
 	quit(failures)
 

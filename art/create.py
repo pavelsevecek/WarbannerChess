@@ -13,7 +13,18 @@ for name in targets or ["paint","soldier_maps","board","pawn","rook","knight","b
             continue
     if name=="bishop":
         from vestments import paint as weave
+        from bishop_portrait import paint as paint_bishop
         weave()
+        paint_bishop()
+    if name=="rook":
+        from siege_surfaces import paint_siege
+        paint_siege()
+    if name=="queen":
+        from queen_surfaces import paint_queen
+        paint_queen()
+    if name=="king":
+        from king_surfaces import paint_king
+        paint_king()
     if name=="paint":
         paint()
         continue

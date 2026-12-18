@@ -30,7 +30,22 @@ var result := ""
 var reason := ""
 
 
-func _init() -> void:
+func _init(source = null) -> void:
+	if source:
+		# Playing a move replaces the board and legal moves. Only the history
+		# and repetition counts are updated in place and need their own copies.
+		board = source.board
+		turn = source.turn
+		rights = source.rights
+		ep = source.ep
+		halfmove = source.halfmove
+		history = source.history.duplicate()
+		repetitions = source.repetitions.duplicate()
+		moves = source.moves
+		check = source.check
+		result = source.result
+		reason = source.reason
+		return
 	board.resize(64)
 	for file in 8:
 		board[file] = RANK[file]
@@ -238,7 +253,7 @@ func _notation(m: Dictionary) -> String:
 func play(move: Dictionary) -> bool:
 	if result != "" or not moves.has(move):
 		return false
-	history.append({"board":board,"ep":ep,"rights":rights,"clock":halfmove,
+	history.append({"board":board,"turn":turn,"check":check,"ep":ep,"rights":rights,"clock":halfmove,
 		"move":move,"san":_notation(move)})
 	advance(move)
 	refresh()
@@ -273,7 +288,7 @@ func refresh() -> void:
 	if moves.is_empty():
 		result = side(-turn)+" wins" if check else "Draw"
 		reason = "Checkmate" if check else "Stalemate"
-	elif _insufficient():
+	elif not _has_mating_material(1) and not _has_mating_material(-1):
 		result = "Draw"
 		reason = "Insufficient material"
 	elif halfmove >= 100:
@@ -284,7 +299,7 @@ func refresh() -> void:
 func timeout() -> void:
 	if not result.is_empty():
 		return
-	if _can_mate(-turn):
+	if _has_mating_material(-turn):
 		result = side(-turn)+" wins"
 		reason = "Time expired"
 	else:
@@ -292,7 +307,7 @@ func timeout() -> void:
 		reason = "Time · No mating material"
 
 
-func _can_mate(team: int) -> bool:
+func _has_mating_material(team: int) -> bool:
 	for piece in [PAWN,ROOK,QUEEN]:
 		if board.has(team*piece):
 			return true
@@ -309,18 +324,4 @@ func _can_mate(team: int) -> bool:
 		if absi(board[i])==BISHOP:
 			colors |= 1 << ((i+(i>>3))%2)
 	return colors==3
-
-
-func _insufficient() -> bool:
-	var bishops := 0
-	var knights := 0
-	for i in 64:
-		match absi(board[i]):
-			PAWN, ROOK, QUEEN:
-				return false
-			KNIGHT:
-				knights += 1
-			BISHOP:
-				bishops |= 1 << ((i+(i>>3))%2)
-	return (knights==0 and bishops!=3) or (knights==1 and bishops==0)
 

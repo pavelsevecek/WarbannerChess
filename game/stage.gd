@@ -1,17 +1,29 @@
 extends Node3D
 ## The camera, light rig and all imported Blender models.
 
+signal piece_sound(cue: StringName)
+
 const Chess = preload("res://game/chess.gd")
 const MODEL = [null, preload("res://assets/pawn.glb"), preload("res://assets/knight.glb"),
 	preload("res://assets/bishop.glb"), preload("res://assets/rook.glb"),
 	preload("res://assets/queen.glb"), preload("res://assets/king.glb")]
-const SIZE = [0., 1., .95, 1., 1., 1.145, 1.21]
+const SIZE = [0., .94, .95, 1., 1., 1.10, 1.08]
 const REST_ELEVATION := 49.0
-const SWORD_REACH := .965
+const SWORD_REACH := .965*SIZE[Chess.PAWN]
 const GUARD_TURN := -.57
 const IMPACT_FRAME := 17.
-const MACE_IMPACT := 18.
-const MACE_REACH := .9
+const STAFF_IMPACT := 18.
+const STAFF_REACH := 1.16
+const STAFF_GUARD := .55
+const GREATSWORD_IMPACT := 38.
+const GREATSWORD_REACH := 1.11
+const SCEPTER_IMPACT := 22.
+const SCEPTER_REACH := .926
+# One wheel revolution in the 30-frame roll. The iron shoe reaches .857 at impact.
+const WHEEL_RADIUS := .144
+const RAM_IMPACT := 21.
+const RAM_REACH := .916
+const TOWER_CLEARANCE := .18
 # Mount distances are authored in the local space of the Blender rig.
 const TROT_STRIDE := 1.28
 const MOUNTED_REACH := .94
@@ -29,12 +41,24 @@ var flipped := false
 var materials := {}
 var soldier_materials := {}
 var vestments := {}
+var bishop_portrait := StandardMaterial3D.new()
+var siege_materials := {}
+var regalia := {}
+var portraits := {}
+var sovereign := {}
+var king_portraits := {}
 var earth := ShaderMaterial.new()
 var view_height: float
 var rotating: Tween
 
 
 func _ready() -> void:
+	bishop_portrait.albedo_texture = preload("res://assets/bishop_portrait.png")
+	bishop_portrait.roughness = .59
+	bishop_portrait.emission_enabled = true
+	bishop_portrait.emission = Color.BLACK
+	bishop_portrait.emission_texture = bishop_portrait.albedo_texture
+	bishop_portrait.emission_energy_multiplier = .17
 	for color in [1,-1]:
 		var m := StandardMaterial3D.new()
 		m.albedo_texture = preload("res://assets/ivory.png") if color==1 else preload("res://assets/obsidian.png")
@@ -59,22 +83,38 @@ func _ready() -> void:
 		robe.metallic_texture = robe.roughness_texture
 		robe.normal_texture = preload("res://assets/brocade_normal.png")
 		vestments[color] = robe
-	var board := preload("res://assets/board.glb").instantiate()
-	add_child(board)
-	_paint(board,1)
-	earth.shader = preload("res://game/field.gdshader")
-	earth.set_shader_parameter("soil",preload("res://assets/field.png"))
-	earth.set_shader_parameter("relief",preload("res://assets/field_normal.png"))
-	for mesh in board.find_children("*","MeshInstance3D",true,false):
-		if mesh.name == "Field":
-			mesh.material_override = earth
-		elif mesh.name.begins_with("Standard") or mesh.name == "Grasses":
-			var mat := ShaderMaterial.new()
-			mat.shader = preload("res://game/wind.gdshader")
-			var team := -1 if mesh.name.begins_with("Standard_N") else 1
-			mat.set_shader_parameter("atlas",materials[team].albedo_texture)
-			mat.set_shader_parameter("banner",mesh.name.begins_with("Standard"))
-			mesh.material_override = mat
+		var timber: StandardMaterial3D = steel.duplicate()
+		timber.albedo_texture = preload("res://assets/siege_light.png") if color==1 else preload("res://assets/siege_dark.png")
+		timber.roughness_texture = preload("res://assets/siege_finish.png")
+		timber.metallic_texture = timber.roughness_texture
+		timber.normal_texture = preload("res://assets/siege_normal.png")
+		siege_materials[color] = timber
+		var royal: StandardMaterial3D = steel.duplicate()
+		royal.albedo_texture = preload("res://assets/regalia_light.png") if color==1 else preload("res://assets/regalia_dark.png")
+		royal.roughness_texture = preload("res://assets/regalia_finish.png")
+		royal.metallic_texture = royal.roughness_texture
+		royal.normal_texture = preload("res://assets/regalia_normal.png")
+		regalia[color] = royal
+		# A little warm fill keeps the eyelids and nose readable under the crown.
+		var skin: StandardMaterial3D = royal.duplicate()
+		skin.emission_enabled = true
+		skin.emission = Color.BLACK
+		skin.emission_texture = royal.albedo_texture
+		skin.emission_energy_multiplier = .17
+		portraits[color] = skin
+		var velvet: StandardMaterial3D = steel.duplicate()
+		velvet.albedo_texture = preload("res://assets/sovereign_light.png") if color==1 else preload("res://assets/sovereign_dark.png")
+		velvet.roughness_texture = preload("res://assets/sovereign_finish.png")
+		velvet.metallic_texture = velvet.roughness_texture
+		velvet.normal_texture = preload("res://assets/sovereign_normal.png")
+		sovereign[color] = velvet
+		var face: StandardMaterial3D = velvet.duplicate()
+		face.emission_enabled = true
+		face.emission = Color.BLACK
+		face.emission_texture = velvet.albedo_texture
+		face.emission_energy_multiplier = .17
+		king_portraits[color] = face
+	_battlefield()
 	add_child(camera)
 	camera.current=true
 	camera.near=.2
@@ -82,6 +122,45 @@ func _ready() -> void:
 	_lights()
 	get_viewport().size_changed.connect(frame)
 	frame()
+
+
+func _battlefield() -> void:
+	var board := preload("res://assets/board.glb").instantiate()
+	add_child(board)
+	_paint(board,1)
+	earth.shader = preload("res://game/field.gdshader")
+	earth.set_shader_parameter("soil",preload("res://assets/field.png"))
+	earth.set_shader_parameter("relief",preload("res://assets/field_normal.png"))
+	earth.set_shader_parameter("wear",preload("res://assets/field_surface.png"))
+	var grain := preload("res://assets/field_grain.png")
+	earth.set_shader_parameter("grain",grain)
+	for mesh in board.find_children("*","MeshInstance3D",true,false):
+		if mesh.name == "Field":
+			mesh.material_override = earth
+		elif mesh.name == "Scree":
+			var stone := ShaderMaterial.new()
+			stone.shader = preload("res://game/flint.gdshader")
+			stone.set_shader_parameter("grain",grain)
+			mesh.material_override = stone
+		elif mesh.name in ["Outworks","Brushwood"]:
+			mesh.material_override = siege_materials[1]
+		elif mesh.name.begins_with("Standard") or mesh.name == "Meadow":
+			var mat := ShaderMaterial.new()
+			mat.shader = preload("res://game/wind.gdshader")
+			var team := -1 if mesh.name.begins_with("Standard_N") else 1
+			mat.set_shader_parameter("atlas",materials[team].albedo_texture)
+			mat.set_shader_parameter("banner",mesh.name.begins_with("Standard"))
+			mesh.material_override = mat
+			mesh.custom_aabb = mesh.get_aabb().grow(.12)
+		elif mesh.name in ["Canopy","Grove","Camp_N","Camp_S"]:
+			var backdrop := ShaderMaterial.new()
+			backdrop.shader = preload("res://game/backdrop.gdshader")
+			var atlas: Texture2D = materials[-1 if mesh.name=="Camp_N" else 1].albedo_texture
+			if mesh.name=="Canopy":
+				atlas = preload("res://assets/canopy.png")
+				backdrop.set_shader_parameter("foliage",true)
+			backdrop.set_shader_parameter("atlas",atlas)
+			mesh.material_override = backdrop
 
 
 func _lights() -> void:
@@ -147,14 +226,25 @@ func frame() -> void:
 	camera.set_frustum(near_h,Vector2(near_h*.5*panel_width/size.y,0),camera.near,camera.far)
 
 
-static func _armored(model: Node) -> bool:
-	return model.has_meta("foot_soldier") or model.has_meta("mounted") or model.has_meta("bishop")
-
-
 func _paint(model: Node, team: int) -> void:
-	var surface_material: Material = soldier_materials[team] if _armored(model) else materials[team]
+	var surface_material: Material = soldier_materials[team] if model.has_node("AnimationPlayer") else materials[team]
+	if model.has_meta("siege"):
+		surface_material = siege_materials[team]
+	elif model.has_meta("queen"):
+		surface_material = regalia[team]
+	elif model.has_meta("king"):
+		surface_material = sovereign[team]
 	for mesh in model.find_children("*","MeshInstance3D",true,false):
-		mesh.material_override = vestments[team] if mesh.name == "Vestments" else surface_material
+		if mesh.name == "Vestments":
+			mesh.material_override = vestments[team]
+		elif model.has_meta("bishop") and (mesh.name == "BishopPortrait" or mesh.name.ends_with("Eyelid")):
+			mesh.material_override = bishop_portrait
+		elif model.has_meta("king") and (mesh.name == "KingPortrait" or mesh.name.ends_with("Eyelid") or mesh.name.ends_with("Hand")):
+			mesh.material_override = king_portraits[team]
+		elif mesh.name == "QueenPortrait" or mesh.name.ends_with("Eyelid"):
+			mesh.material_override = portraits[team]
+		else:
+			mesh.material_override = surface_material
 
 
 static func center(sq: int) -> Vector3:
@@ -169,12 +259,19 @@ static func facing(sq: int, color: int, mounted := false) -> float:
 func spawn(sq: int, piece: int) -> Node3D:
 	var model: Node3D = MODEL[absi(piece)].instantiate()
 	add_child(model)
+	model.set_meta("piece",piece)
 	if absi(piece)==Chess.PAWN:
 		model.set_meta("foot_soldier",true)
 	elif absi(piece)==Chess.BISHOP:
-		model.set_meta("bishop",true)
+		model.set_meta("bishop",model.find_child("BattleStaff",true,false))
+	elif absi(piece)==Chess.QUEEN:
+		model.set_meta("queen",true)
+	elif absi(piece)==Chess.KING:
+		model.set_meta("king",true)
 	elif absi(piece)==Chess.KNIGHT:
 		model.set_meta("mounted",true)
+	elif absi(piece)==Chess.ROOK:
+		model.set_meta("siege",model.find_children("Wheel_*","MeshInstance3D",true,false))
 	var team := signi(piece)
 	_paint(model,team)
 	model.scale = Vector3.ONE*SIZE[absi(piece)]
@@ -191,25 +288,22 @@ func spawn(sq: int, piece: int) -> Node3D:
 
 func animate(model: Node3D, clip: String, speed := 1.) -> void:
 	var player: AnimationPlayer = model.get_node("AnimationPlayer")
-	# The infantry and cavalry clips key every joint, allowing direct blends.
-	if _armored(model):
-		if clip=="idle" and player.current_animation=="idle":
-			return
-		var blend := .12 if clip!="die" else .055
-		player.play(clip,blend if player.is_playing() else 0.,speed)
-		player.advance(0)
+	# The articulated clips key every joint, allowing direct blends.
+	if clip=="idle" and player.current_animation=="idle":
 		return
-	player.play("RESET")
-	player.advance(0)
-	player.play(clip,-1,speed)
+	var blend := .12 if clip!="die" else .055
+	player.play(clip,blend if player.is_playing() else 0.,speed)
 	player.advance(0)
 
 
 func populate(board: PackedInt32Array) -> void:
-	for p in pieces.values():
-		p.queue_free()
-	pieces.clear()
+	# Keep unchanged models and their idle poses when stepping through history.
 	for sq in 64:
+		if pieces.has(sq):
+			if pieces[sq].get_meta("piece")==board[sq]:
+				continue
+			pieces[sq].queue_free()
+			pieces.erase(sq)
 		if board[sq]:
 			spawn(sq,board[sq])
 
@@ -243,14 +337,31 @@ func pick(mouse: Vector2, targets: Array) -> int:
 	# Keep exact square centers usable even on a crowded back rank.
 	if tile in targets or (tile >= 0 and surface(mouse).distance_to(center(tile)) < .055):
 		return tile
+	# The cross and upper shaft extend beyond the bishop's square in projection.
+	for sq in pieces:
+		if not pieces[sq].has_meta("bishop"):
+			continue
+		var staff: Node3D = pieces[sq].get_meta("bishop")
+		var head := staff.to_global(Vector3.UP*.705)
+		var tip := project(head)
+		var pixels := tip.distance_to(project(head+camera.basis.x*.1))
+		var shaft := Geometry2D.get_closest_point_to_segment(mouse,project(staff.global_position),tip)
+		if mouse.distance_to(tip)<pixels or mouse.distance_to(shaft)<.42*pixels:
+			return sq
 	for h in [1.28,1.06,0.,.82,.57,.32,.13]:
 		var p := surface(mouse,h)
 		var sq := Chess.square(Vector2i(floori(p.x+4),floori(4-p.z)))
 		if not pieces.has(sq):
 			continue
-		if h > 1. and not pieces[sq].has_meta("mounted") and not (h < 1.1 and pieces[sq].has_meta("bishop")):
+		var tower: bool = pieces[sq].has_meta("siege")
+		if pieces[sq].has_meta("king") and h>1. and Vector2(p.x-center(sq).x,p.z-center(sq).z).length()<.19:
+			return sq
+		var crowned: bool = pieces[sq].has_meta("bishop") or pieces[sq].has_meta("queen")
+		if h > 1. and not tower and not pieces[sq].has_meta("mounted") and not (h < 1.1 and crowned):
 			continue
 		var radius := .19 if h > 1. else (.38 if h == 0. else .30)
+		if tower:
+			radius = .35
 		if Vector2(p.x-center(sq).x,p.z-center(sq).z).length() < radius:
 			return sq
 	return tile
@@ -301,8 +412,21 @@ func reset_view(flip := false) -> void:
 	rotating.tween_method(func(_t: float): frame(),0.,1.,.55)
 
 
+func _steer(angle: float, model: Node3D) -> void:
+	var turn := wrapf(angle-model.rotation.y,-PI,PI)
+	for wheel: Node3D in model.get_meta("siege"):
+		var axle := wheel.get_parent_node_3d()
+		wheel.rotate_x(-turn*axle.position.x/WHEEL_RADIUS)
+	model.rotation.y = angle
+
+
 func _face(model: Node3D, angle: float, seconds: float) -> void:
 	var dest := model.rotation.y + wrapf(angle-model.rotation.y,-PI,PI)
+	if model.has_meta("siege"):
+		seconds = maxf(seconds,.08+.17*absf(dest-model.rotation.y))
+		var turn := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		await turn.tween_method(_steer.bind(model),model.rotation.y,dest,seconds).finished
+		return
 	if model.has_meta("mounted"):
 		seconds = maxf(seconds,.09+.13*absf(dest-model.rotation.y))
 	await create_tween().tween_property(model,"rotation:y",dest,seconds).set_trans(Tween.TRANS_SINE).finished
@@ -338,6 +462,23 @@ static func _bearing(path: Curve3D, offset: float) -> float:
 	return atan2(-forward.x,-forward.z)
 
 
+static func sound_lead() -> float:
+	# Send audio early enough to reach the speakers on the visible contact.
+	return clampf(AudioServer.get_output_latency()+AudioServer.get_time_to_next_mix(),0.,.15)
+
+
+func _contacts(travel: Tween, cue: StringName, seconds: float, count: float, first := 0.) -> void:
+	# Schedule contacts on the motion tween so they finish with this leg of the move.
+	var lead := sound_lead()
+	for i in ceili(count-first):
+		var progress := (i+first)/count
+		if cue==&"wheel":
+			# Invert the roll's sine easing to follow actual wheel revolutions.
+			progress = acos(1.-2.*progress)/PI
+		var delay := maxf(0.,seconds*progress-lead)
+		travel.parallel().tween_callback(func(): piece_sound.emit(cue)).set_delay(delay)
+
+
 func _ride(model: Node3D, path: Curve3D, dst: Vector3) -> void:
 	var start := path.get_closest_offset(model.position)
 	var end := path.get_closest_offset(dst)
@@ -351,46 +492,93 @@ func _ride(model: Node3D, path: Curve3D, dst: Vector3) -> void:
 		model.position = path.sample_baked(offset)
 		model.rotation.y = _bearing(path,offset)
 	,start,end,seconds)
+	# Two diagonal pairs strike per trot cycle.
+	_contacts(travel,&"hoof",seconds,2.*(end-start)/stride)
 	await travel.finished
 	model.position = dst
 	animate(model,"idle")
 
 
-func _march(model: Node3D, dst: Vector3, seconds: float, path: Curve3D = null, arc := Vector3.ZERO) -> void:
+func _roll(model: Node3D, path: Curve3D, seconds: float) -> void:
+	var distance := path.get_baked_length()
+	var stride := TAU*WHEEL_RADIUS*model.scale.x
+	# Drive the baked wheel rotation by distance, including acceleration,
+	# braking and the longer curved route around the king.
+	var player: AnimationPlayer = model.get_node("AnimationPlayer")
+	player.play("walk",0.)
+	player.pause()
+	var travel := create_tween()
+	travel.tween_method(func(offset: float):
+		model.position = path.sample_baked(offset)
+		_steer(_bearing(path,offset),model)
+		player.seek(fposmod(offset/stride,1.),true)
+	,0.,distance,seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_contacts(travel,&"wheel",seconds,distance/stride,.16)
+	await travel.finished
+	# Transfer the final bearing angle to the wheel before idling.
+	for wheel: Node3D in model.get_meta("siege"):
+		wheel.rotate_x(-TAU*distance/stride)
+	player.seek(0.,true)
+	model.position = path.get_point_position(path.point_count-1)
+	animate(model,"idle")
+
+
+func _march(model: Node3D, dst: Vector3, seconds: float, path: Curve3D = null) -> void:
 	if path:
 		await _ride(model,path,dst)
 		return
 	var src := model.position
-	var stride_rate := clampf(.8*src.distance_to(dst)/seconds,1.5,3.6)
-	if model.has_meta("foot_soldier") or model.has_meta("bishop"):
-		# The baked walk plants each foot over a 0.40-square step.
-		var distance := src.distance_to(dst)
-		seconds = .12+distance*.71
-		if model.has_meta("bishop"):
-			seconds -= maxf(0.,distance-2.)*.24
-		stride_rate = distance / (.80*seconds)
+	if model.has_meta("siege"):
+		var road := Curve3D.new()
+		road.add_point(src)
+		road.add_point(dst)
+		await _roll(model,road,.18+.47*src.distance_to(dst))
+		return
+	# All walkers plant each foot over .40 model units at frames 10 and 25.
+	var distance := src.distance_to(dst)
+	seconds = .12+distance*.71
+	if model.has_meta("bishop") or model.has_meta("queen"):
+		seconds -= maxf(0.,distance-2.)*.24
+	elif model.has_meta("king"):
+		# Finish the two-square castle before the tower finishes its arc.
+		seconds = minf(1.08,seconds+.08)
+	var stride_rate := distance / (.80*model.scale.x*seconds)
 	animate(model,"walk",stride_rate)
-	var track := create_tween()
-	track.tween_method(func(t: float):
-		model.position = src.lerp(dst,t) + arc*sin(PI*t)
-	,0.,1.,seconds)
-	await track.finished
+	var travel := create_tween()
+	travel.tween_property(model,"position",dst,seconds)
+	var step := &"boot"
+	if model.has_meta("bishop"):
+		step = &"robe"
+	elif model.has_meta("queen"):
+		step = &"queen_step"
+	elif model.has_meta("king"):
+		step = &"king_step"
+	_contacts(travel,step,seconds,seconds*stride_rate*2.,10./15.)
+	await travel.finished
 	model.position = dst
 	animate(model,"idle")
 
 
-func _castle(move: Dictionary) -> void:
+func _castle(move: Dictionary, king: Node3D, heading: float) -> void:
 	var tower: Node3D = pieces[move.rook]
 	var dst: int = (move.src+move.to)>>1
 	var color := signi(move.piece)
 	pieces.erase(move.rook)
 	pieces[dst] = tower
-	await _face(tower,signf(move.rook-dst)*PI*.5,.12)
-	await _march(tower,center(dst),.65,null,Vector3.BACK*.85*color)
+	var path := Curve3D.new()
+	var chord := center(dst)-tower.position
+	var clearance := Vector3.BACK*1.16*color
+	path.bake_interval = .025
+	path.add_point(tower.position,Vector3.ZERO,chord/3.+clearance)
+	path.add_point(center(dst),-chord/3.+clearance)
+	_face(king,heading,.17)
+	await _face(tower,_bearing(path,0.),.31)
+	_march(king,center(move.to),.88)
+	await _roll(tower,path,1.08)
 	await _face(tower,facing(dst,color),.15)
 
 
-func perform(move: Dictionary, impact: Callable) -> void:
+func perform(move: Dictionary) -> void:
 	var model: Node3D = pieces[move.src]
 	var dx := center(move.to)-model.position
 	var distance := dx.length()
@@ -399,67 +587,82 @@ func perform(move: Dictionary, impact: Callable) -> void:
 	var mounted := model.has_meta("mounted")
 	var path := _knight_path(move.src,move.to) if mounted else null
 	var duration := .24 + .166*distance
-	if move.rook >= 0:
-		_castle(move)
-		duration = .66
 	pieces.erase(move.src)
-	if not mounted:
+	if not mounted and move.rook < 0:
 		await _face(model,heading,.13)
-	if move.captured:
+	if move.rook >= 0:
+		await _castle(move,model,heading)
+	elif move.captured:
 		var victim: Node3D = pieces[move.capture]
 		var dest := center(move.capture)
 		var swordsman := model.has_meta("foot_soldier")
-		var reach := SWORD_REACH if swordsman else .86
-		var contact := IMPACT_FRAME/30. if swordsman else .41
+		var reach := SWORD_REACH if swordsman else SCEPTER_REACH*model.scale.x
+		var contact := IMPACT_FRAME/30. if swordsman else SCEPTER_IMPACT/30.
+		var attack := &"slash" if swordsman else &"scepter"
 		if mounted:
+			attack = &"mounted_cut"
 			reach = MOUNTED_REACH*model.scale.x
 			contact = MOUNTED_IMPACT/30.
 		elif model.has_meta("bishop"):
-			reach = MACE_REACH
-			contact = MACE_IMPACT/30.
+			attack = &"staff"
+			reach = STAFF_REACH*model.scale.x
+			contact = STAFF_IMPACT/30.
+		elif model.has_meta("queen"):
+			attack = &"greatsword"
+			reach = GREATSWORD_REACH*model.scale.x
+			contact = GREATSWORD_IMPACT/30.
+		elif model.has_meta("siege"):
+			attack = &"ram"
+			reach = RAM_REACH
+			contact = RAM_IMPACT/30.
 		if victim.has_meta("mounted"):
 			reach += .085
+		elif victim.has_meta("siege"):
+			reach += TOWER_CLEARANCE
+		reach = minf(reach,distance)
 		var stop := dest - model.position.direction_to(dest)*reach
 		if mounted:
 			stop = path.sample_baked(path.get_baked_length()-reach)
 		elif move.capture != move.to:
 			stop = center(move.to)
-		var falling_soldier := _armored(victim)
-		if falling_soldier:
-			# Turn a horse broadside so its head clears the attacking blade.
-			var guard := GUARD_TURN if swordsman else 0.
-			if victim.has_meta("mounted"):
-				guard = PI*.5
-			_face(victim,atan2(dest.x-stop.x,dest.z-stop.z)+guard,.29)
-		if model.position.distance_to(stop) > .2:
+		# A broadside strike keeps the horse's head or the defender's ram clear.
+		var guard := GUARD_TURN if swordsman else 0.
+		if victim.has_meta("bishop"):
+			guard = STAFF_GUARD
+		if victim.has_meta("mounted") or victim.has_meta("siege"):
+			guard = PI*.5
+		_face(victim,atan2(dest.x-stop.x,dest.z-stop.z)+guard,.29)
+		if model.position.distance_to(stop) > (.02 if model.has_meta("siege") else .2):
 			await _march(model,stop,duration,path)
 		var strike := dest-model.position
 		var aim := atan2(-strike.x,-strike.z) + (MOUNTED_TURN if mounted else 0.)
 		await _face(model,aim,.08)
-		animate(model,"attack",1. if _armored(model) else 1.32)
+		animate(model,"attack")
+		# The clip includes the wind-up. Its strike is at the contact time above.
+		piece_sound.emit(attack)
 		await get_tree().create_timer(contact).timeout
-		impact.call()
-		animate(victim,"die",1. if falling_soldier else 1.65)
+		animate(victim,"die")
 		var fall := create_tween()
-		if falling_soldier:
-			# Let the shoulders and helmet settle before removing the casualty.
-			fall.tween_interval(1.12 if victim.has_meta("foot_soldier") else 1.4)
-			var meshes := victim.find_children("*","MeshInstance3D",true,false)
-			fall.tween_method(func(fade: float):
-				for mesh in meshes:
-					mesh.transparency = fade
-			,0.,1.,.23)
-		else:
-			fall.tween_interval(.52 if mounted or model.has_meta("bishop") else .4)
-			fall.tween_property(victim,"position:y",-.5,.28).set_trans(Tween.TRANS_QUAD)
+		# Give the collapse time to settle on the ground before fading.
+		var settle := 1.12 if victim.has_meta("foot_soldier") else 1.4
+		fall.tween_interval(1.5 if victim.has_meta("siege") or victim.has_meta("queen") else settle)
+		var meshes := victim.find_children("*","MeshInstance3D",true,false)
+		fall.tween_method(func(fade: float):
+			for mesh in meshes:
+				mesh.transparency = fade
+		,0.,1.,.23)
 		await fall.finished
 		victim.queue_free()
 		pieces.erase(move.capture)
+		if model.has_meta("queen"):
+			# Finish returning the blade to its scabbard before moving on.
+			var player: AnimationPlayer = model.get_node("AnimationPlayer")
+			if player.is_playing() and player.current_animation == "attack":
+				await player.animation_finished
 		if model.position.distance_to(center(move.to)) > .02:
 			await _march(model,center(move.to),.29,path)
 	else:
 		await _march(model,center(move.to),duration,path)
-		impact.call()
 	pieces[move.to] = model
 	animate(model,"idle",randf_range(.76,1.18))
 	await _face(model,facing(move.to,color,mounted),.14)

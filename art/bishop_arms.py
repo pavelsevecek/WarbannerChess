@@ -1,167 +1,168 @@
-"""A gilt pastoral staff and a flanged field mace for the armored bishop."""
-from math import cos, sin, radians, tau
-from forge import V, GOLD, TRIM, IRON, SILVER, PLATE, WOOD, HIDE
-from soldier import tube, stud
+"""Two-handed bishop's battle staff. Modelled relative to the grip center."""
+from math import cos, sin, tau
+from forge import V, GOLD, TRIM, IRON, SILVER, PLATE, WOOD, HIDE, PLUME
+from soldier import tube
 
 
-def _turn(p, origin, axis, mat, profile, n=14, smooth=True):
-    """Turn successive radii about a local shaft, keeping the wood grain axial."""
-    x = V((1,0,0))
-    y = axis.cross(x)
-    ring = [x*cos(i*tau/n)+y*sin(i*tau/n) for i in range(n)]
-    rows = [[origin+h*axis+r*v for v in ring] for h,r in profile]
-    uv = None
-    if mat == WOOD:
-        uv = lambda v: (.045+.97*v.z,.50+(v-origin).x*6+(v-origin).y*8)
-    p.rings(rows, mat, smooth, planar=uv)
+def _turn(p,mat,*levels,n=16,smooth=True):
+    rows=[[p.pivot+V((r*cos(tau*i/n),r*sin(tau*i/n),z)) for i in range(n)]
+          for z,r in levels]
+    uv=None
+    if mat==WOOD:
+        def uv(v):
+            u=v-p.pivot
+            return .5+.72*u.z,.48+u.x*8+u.y*7
+    p.rings(rows,mat,smooth,planar=uv)
 
 
-def _volute(p, base):
-    """The crook sweeps out of the socket, circles inward and ends in a lily."""
-    along = V((cos(.18),sin(.18),0))
-    axis = V((0,0,1))
-    front = axis.cross(along)
-
-    def at(x,z):
-        return base+x*along+z*axis
-
-    # Centerline of the flattened scroll, drawn as tangent cubic arcs.
-    path = []
-    last = at(0,.967)
-    for a,b,c in [
-        ((0,1.004),(-.024,1.013),(-.024,1.060)),
-        ((-.024,1.094),(.001,1.121),(.037,1.121)),
-        ((.074,1.121),(.096,1.092),(.096,1.061)),
-        ((.096,1.036),(.078,1.014),(.051,1.014)),
-        ((.03,1.014),(.016,1.03),(.016,1.047)),
-        ((.016,1.061),(.027,1.07),(.037,1.07))]:
-        u,v,w = at(*a),at(*b),at(*c)
-        for i in range(8):
-            t = i/8
-            path.append(last*(1-t)**3+u*(3*t*(1-t)**2)+v*(3*t*t*(1-t))+w*t**3)
-        last = w
-    path.append(last)
-    rows = []
-    last_index = len(path)-1
-    for i,a in enumerate(path):
-        direction = (path[min(i+1,last_index)]-path[max(i-1,0)]).normalized()
-        edge = direction.cross(front)
-        width = .010-.006*i/last_index
-        rows.append([a+width*(.74*front*cos(tau*k/12)+edge*sin(tau*k/12))
-                     for k in range(12)])
-    p.rings(rows, TRIM)
-    for k in (0,6):
-        tube(p,GOLD,[row[k] for row in rows],.00155)
-    for k in (3,9):
-        tube(p,GOLD,[row[k] for row in rows],.0012)
-    # Small sculpted leaves along the outside of the curve.
-    for i in (6,9,12,15,18,21,24,27,30):
-        start = rows[i][3]
-        tangent = (path[i+1]-path[i-1]).normalized()
-        out = tangent.cross(front)
-        relief = .003 if i>11 else .006
-        tip = start+relief*out+tangent*.006
-        p.rod(GOLD,start-out*.002,tip,.004,.001,7)
-        stud(p,tip,.0018,GOLD)
-    # The three petals are pointed and carry a raised central rib.
-    start = path[-1]
-    for side in (-1,0,1):
-        end = at(.077-.012*abs(side),1.07+side*.022)
-        direction = (end-start).normalized()
-        width = direction.cross(front)*(.008-.003*abs(side))
-        leaf = []
-        for t,w in [(0,.38),(.27,.65),(.63,1),(.85,.49),(1,.033)]:
-            center = start.lerp(end,t)+axis*side*.004*sin(t*tau*.5)
-            leaf.append([center+w*(width*cos(tau*i/4)-front*.005*sin(tau*i/4))
-                         for i in range(4)])
-        p.rings(leaf,GOLD,False)
-    p.rod(TRIM,start+along*.003,start+along*.008,.008,.007,10)
-    # A second, smaller curl braces the neck of the crook.
-    tube(p,GOLD,[at(*q) for q in [(0,.968),(.002,.988),(.008,1.006),
-         (.019,1.016),(.032,1.018),(.043,1.015)]],.003)
+def _band(p,z,r,h):
+    _turn(p,TRIM,(z-h,r-.0025),(z-h*.63,r),(z+h*.63,r),(z+h,r-.0025))
+    _turn(p,GOLD,(z-.0018,r+.00045),(z+.0018,r+.00045))
 
 
-def crozier(p):
-    base = V((-.162,.181,0))
-    axis = V((0,0,1))
+def _haft(p):
+    # Tapered oak, an iron-shod butt and an octagonal counterweight.
+    _turn(p,WOOD,(-.597,.0117),(-.212,.0108),(.200,.0111),(.558,.0133))
+    _turn(p,IRON,(-.645,.009),(-.642,.011),(-.631,.011),(-.624,.015),
+          (-.592,.016),(-.58,.013),(-.556,.0125),n=12,smooth=False)
+    _turn(p,TRIM,(-.635,.011),(-.628,.015),(-.615,.021),(-.605,.021),
+          (-.591,.016),n=10,smooth=False)
+    _band(p,-.611,.022,.005)
+    _band(p,-.574,.015,.006)
+    for z in (-.435,-.304,.305,.439):
+        _band(p,z,.0148,.006)
+    # Low spiral seams on the hide. The grip is unobstructed under both hands.
+    _turn(p,HIDE,(-.199,.0118),(.199,.0118))
+    for i in range(40):
+        z=-.194+i*.0097
+        rows=[]
+        for dz,r in [(0,.0117),(.0014,.012),(.0097,.0118)]:
+            rows.append([p.pivot+V((r*cos(tau*k/12),r*sin(tau*k/12),
+                                   z+dz+.0027*cos(tau*k/12))) for k in range(12)])
+        p.rings(rows,HIDE,True,False)
+    for s in (-1,1):
+        _band(p,s*.199,.0155,.008)
+        _band(p,s*.216,.0138,.004)
 
-    def collar(mat,*profile,n=14):
-        _turn(p,base,axis,mat,profile,n)
-
-    collar(WOOD,(.038,.0074),(.26,.008),(.56,.0093),(.883,.009))
-    collar(IRON,(.018,.004),(.028,.008),(.064,.009),(.069,.008))
-    collar(TRIM,(.056,.009),(.058,.01),(.063,.01),(.065,.009))
-    collar(HIDE,(.525,.01),(.64,.01))
-    for h in (.092,.385,.522,.635,.811):
-        collar(TRIM,(h,.01),(h+.003,.011),(h+.009,.011),(h+.012,.01))
-        collar(GOLD,(h+.005,.0114),(h+.007,.0114))
-
-    # Faceted reliquary socket with open lancet windows and a fluted foot.
-    collar(TRIM,(.845,.01),(.855,.011),(.882,.015),(.888,.021),(.892,.021))
-    collar(IRON,(.89,.017),(.901,.01),(.954,.01),(.96,.016),n=8)
-    for h in (.886,.895,.95,.958):
-        collar(GOLD,(h,.018),(h+.002,.022),(h+.005,.022),(h+.007,.018))
-    for k in range(8):
-        a = k*tau/8
-        def at(h,r,f=0):
-            b = a+f*tau/8
-            return base+V((r*cos(b),r*sin(b),h))
-        p.rod(GOLD,at(.852,.01),at(.887,.019),.001,.0025,5)
-        p.rod(TRIM,at(.899,.018),at(.95,.018),.0026,n=7)
-        for side in (-1,1):
-            tube(p,GOLD,[at(.922,.018),at(.933,.019,.09*side),
-                         at(.94,.02,.32*side),at(.944,.02,.5*side)],.0016,5)
-        stud(p,at(.943,.02,.5),.0027)
-    collar(TRIM,(.961,.02),(.968,.015),(.974,.01),(.98,.01))
-    collar(GOLD,(.974,.012),(.978,.012))
-    _volute(p,base)
+    # Long riveted langets carry blows from the head down into the oak.
+    for s in (-1,1):
+        rows=[]
+        for z,w in [(.326,.001),(.351,.005),(.381,.0035),(.473,.005),(.506,.011)]:
+            x=s*(.0111+.006*(z-.2))
+            rows.append([p.pivot+V((x+s*u*.0015,w*v,z)) for u,v in
+                         [(1,-.7),(1,.7),(-.7,1),(-.7,-1)]][::s])
+        p.rings(rows,IRON,False)
+        for z in (.353,.417,.468):
+            a=p.pivot+V((s*.0133,0,z))
+            p.rod(GOLD,a,a+V((s*.0027,0,0)),.0029,.0019,7)
 
 
-def mace(p):
-    """Seven pierced, bevelled iron flanges forged around a hollow steel haft."""
-    grip = V((.162,.181,.584))
-    tilt = radians(19)
-    axis = V((0,sin(tilt),cos(tilt)))
+def _socket(p):
+    _turn(p,IRON,(.485,.014),(.498,.018),(.524,.019),(.544,.025),
+          (.566,.025),(.588,.021),(.628,.016),n=12,smooth=False)
+    for z,r,h in [(.495,.018,.006),(.518,.021,.006),(.548,.029,.008),
+                  (.569,.03,.006),(.609,.024,.007)]:
+        _band(p,z,r,h)
+    _turn(p,PLUME,(.551,.026),(.566,.026),n=12,smooth=False)
+    # Arched ribs on the gilt socket echo the trim of the mitre.
+    for i in range(8):
+        def at(z,r,t=0):
+            a=tau*(i+t)/8
+            return p.pivot+V((r*cos(a),r*sin(a),z))
+        p.rod(GOLD,at(.518,.019),at(.545,.027),.0015,.0032,6)
+        p.rod(TRIM,at(.558,.024),at(.558,.028),.004,.0024,7)
+        p.rod(GOLD,at(.569,.028),at(.592,.027),.0021,n=7)
+        for s in (-1,1):
+            tube(p,TRIM,[at(.590,.027),at(.596,.026,s*.08),
+                         at(.601,.025,s*.27),at(.606,.023,s*.50)],.0016,6)
 
-    def collar(mat,*profile,n=14,smooth=True):
-        _turn(p,grip,axis,mat,profile,n,smooth)
 
-    collar(IRON,(-.097,.005),(-.094,.011),(-.083,.017),(-.07,.013),
-           (-.063,.011),(-.058,.009),n=12,smooth=False)
-    collar(TRIM,(-.086,.016),(-.083,.0178),(-.081,.0178),(-.08,.016))
-    collar(HIDE,(-.06,.009),(.064,.009))
-    for i in range(18):
-        h = -.059+.0067*i
-        collar(HIDE,(h,.0093),(h+.0058,.0101),n=10)
-    for h in (-.064,.053):
-        collar(TRIM,(h,.011),(h+.004,.012),(h+.009,.011))
-    collar(SILVER,(.06,.011),(.064,.021),(.069,.021),(.072,.013))
-    collar(IRON,(.071,.013),(.087,.0105),(.246,.009),(.295,.013),
-           (.306,.014),(.398,.012),(.408,.013),n=14,smooth=False)
-    for h in (.081,.256,.287,.399):
-        collar(TRIM,(h,.011),(h+.004,.014),(h+.008,.014),(h+.011,.011))
-    collar(SILVER,(.407,.011),(.41,.014),(.414,.012),(.42,.003))
-
-    # Trace each flange in the radial plane. Turning the perimeter back on
-    # itself around the opening creates a real pierced web and cutting bevel.
-    outline = [(.009,.3),(.009,.339),(.009,.37),(.009,.396),
-               (.019,.396),(.025,.389),(.032,.388),(.043,.376),
-               (.047,.364),(.041,.352),(.037,.346),(.033,.341),
-               (.029,.328),(.024,.324),(.02,.311),(.016,.3)]
-    for k in range(7):
-        a = tau*k/7
-        radial = V((cos(a),sin(a)*cos(tilt),-sin(a)*sin(tilt)))
-        side = axis.cross(radial)
-        center = grip+.025*radial+.362*axis
-        outer = [grip+r*radial+z*axis for r,z in outline]
-        hole = []
-        for vertex in outer:
-            offset = vertex-center
-            u,v = offset.dot(radial)/.005,offset.dot(axis)/.009
-            hole.append(center+offset/(u*u+v*v)**.5)
-        rows = [[a.lerp(b,w)+d*side for a,b in zip(outer,hole)] for w,d in [
-            (1,-.0029),(.21,-.0032),(0,-.0008),(0,.0008),(.21,.0032),
-            (1,.0029),(1,-.0029)]]
+def _wings(p):
+    """Four forged webs, with a pointed negative space through each flange."""
+    profile=[(.013,.592),(.014,.613),(.015,.635),(.015,.657),(.012,.683),
+             (.026,.693),(.046,.689),(.053,.683),(.060,.666),(.052,.661),
+             (.039,.636),(.033,.622),(.028,.608),(.023,.595)]
+    for i in range(4):
+        angle=tau*(i+.5)/4
+        radial=V((cos(angle),sin(angle),0))
+        side=V((-sin(angle),cos(angle),0))
+        up=V((0,0,1))
+        rim=[p.pivot+r*radial+z*up for r,z in profile]
+        center=p.pivot+.029*radial+.653*up
+        opening=[]
+        for v in rim:
+            q=v-center
+            along=q.dot(up)
+            width=(q.dot(radial)-.22*along)/.0095
+            rise=along/.024
+            opening.append(center+q/(abs(width)**1.45+abs(rise)**1.45)**(1/1.45))
+        rows=[[a.lerp(b,f)+d*side for a,b in zip(rim,opening)]
+              for f,d in [(1,-.003),(.22,-.005),(0,-.0012),
+                          (0,.0012),(.22,.005),(1,.003),(1,-.003)]]
         p.rings(rows[:2],PLATE,False,False)
         p.rings(rows[1:5],SILVER,False,False)
-        p.rings(rows[4:],PLATE,False,False)
+        p.rings(rows[4:6],PLATE,False,False)
+        p.rings(rows[5:],IRON,False,False)
+        for s in (-1,1):
+            tube(p,GOLD,[v+s*.003*side for v in opening],.00112,5,True)
+
+
+def _cross(p):
+    center=p.pivot+V((0,0,.705))
+    face=V((0,1,0))
+    for i in range(4):
+        a=tau*i/4
+        axis=V((cos(a),0,sin(a)))
+        tangent=axis.cross(face)
+        # Deep octagonal arms flare into the silver striking surfaces.
+        def arm(mat,profile):
+            rows=[]
+            for r,w,d in profile:
+                rows.append([center+r*axis+w*u*tangent+d*v*face for v,u in
+                             [(1,-.68),(1,.68),(.67,1),(-.67,1),
+                              (-1,.68),(-1,-.68),(-.67,-1),(.67,-1)]])
+            p.rings(rows,mat,False)
+        arm(TRIM,[(.004,.023,.017),(.029,.0158,.016),(.043,.014,.015),
+                  (.061,.018,.014),(.076,.027,.012),(.082,.027,.010)])
+        arm(GOLD,[(.073,.026,.012),(.076,.029,.0135),(.081,.029,.0124)])
+        arm(SILVER,[(.080,.028,.012),(.085,.028,.009),(.090,.019,.0025)])
+        for s in (-1,1):
+            # Recessed crimson or blue enamel panels framed by gold wire.
+            rows=[]
+            profile=[(.021,.0078,.017),(.040,.0065,.016),
+                     (.059,.009,.0147),(.073,.016,.0132)]
+            for r,w,d in profile:
+                c=center+r*axis+s*d*face
+                rows.append([c+w*u*tangent+s*v*face for v,u in
+                             [(.0005,-1),(.0005,1),(-.002,1),(-.002,-1)]][::s])
+            p.rings(rows,PLUME,False)
+            for side in (-1,1):
+                tube(p,GOLD,[center+r*axis+side*w*tangent+s*d*face
+                             for r,w,d in profile],.00148,6)
+            pin=center+.064*axis+s*.014*face
+            p.rod(GOLD,pin,pin+s*.002*face,.0045,.0026,8)
+    # A large stepped reliquary boss on both faces, with a faceted cabochon.
+    p.rod(IRON,center-.018*face,center+.018*face,.028,n=12,smooth=False)
+    for s in (-1,1):
+        def disk(mat,start,end,r1,r2,n=16):
+            p.rod(mat,center+s*start*face,center+s*end*face,r1,r2,n,False)
+        disk(GOLD,.017,.021,.029,.026)
+        disk(TRIM,.021,.023,.026,.019)
+        disk(GOLD,.022,.025,.020,.018)
+        disk(PLUME,.0249,.029,.016,.015,10)
+        disk(PLUME,.029,.032,.015,.009,10)
+        for k in range(12):
+            t=tau*k/12
+            pos=center+s*.022*face+.023*V((cos(t),0,sin(t)))
+            p.rod(SILVER,pos,pos+s*.002*face,.00205,.0013,6)
+    # Narrow cap spike above the cross.
+    _turn(p,TRIM,(.782,.010),(.791,.011),(.796,.007),n=8,smooth=False)
+    _turn(p,SILVER,(.795,.007),(.799,.008),(.82,.0006),n=8,smooth=False)
+    _turn(p,TRIM,(.603,.019),(.617,.022),(.632,.016),n=12,smooth=False)
+
+
+def staff(p):
+    _haft(p)
+    _socket(p)
+    _wings(p)
+    _cross(p)

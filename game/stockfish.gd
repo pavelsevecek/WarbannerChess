@@ -1,5 +1,5 @@
 extends RefCounted
-## One non-blocking UCI session for opponent moves and player hints.
+## One non-blocking UCI session for opponent moves, player hints and move reviews.
 
 const Chess = preload("res://game/chess.gd")
 const MatchClock = preload("res://game/match_clock.gd")
@@ -9,6 +9,9 @@ const ENGINE_SHA256 = "45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd98543949
 const CACHE = "user://stockfish-19/"
 const MIN_ELO = 1320
 const HINT = {"ms":1000}
+const REVIEW = {"ms":300}
+const MATE_SCORE = 100000
+const GRADES = ["Good move", "Mistake", "Blunder"]
 const LEVELS = [
 	{"name":"Easy", "elo":800, "candidates":48},
 	{"name":"Normal", "elo":1200, "candidates":5},
@@ -19,6 +22,7 @@ enum State { OFF, UCI, READY, IDLE, SEARCHING }
 
 var error := ""
 var path := ""
+var score: Variant = null
 var _state := State.OFF
 var _level := {}
 var _process_info := {}
@@ -100,24 +104,48 @@ func _configure(level: Dictionary) -> void:
 	_state = State.READY
 
 
-func _search(game: Chess, level: Dictionary, clock: MatchClock) -> void:
+static func grade(best: int, played: int) -> String:
+	# Both searches start on the player's turn. Scores are in centipawns.
+	var loss := best-played
+	return GRADES[2] if loss>=200 else (GRADES[1] if loss>=100 else GRADES[0])
+
+
+static func parse_score(line: String) -> Variant:
+	# Keep the last exact score when the next iteration reports a bound.
+	if " score " not in line or "lowerbound" in line or "upperbound" in line:
+		return null
+	var fields := line.get_slice(" score ",1).split(" ",false,2)
+	if fields.size()<2 or not fields[1].is_valid_int():
+		return null
+	var value := fields[1].to_int()
+	if fields[0]=="cp":
+		return value
+	if fields[0]=="mate":
+		return MATE_SCORE if value>0 else -MATE_SCORE
+	return null
+
+
+func _search(game: Chess, clock: MatchClock, only_move: String) -> void:
+	score = null
 	# Replaying the full line also restores repetitions and special moves after undo.
 	var moves := game.uci_history()
 	_send("position startpos" if moves.is_empty() else "position startpos moves "+" ".join(moves))
 	# At its minimum Elo Stockfish 19 picks its move at depth one.
-	if level.has("candidates"):
+	if not _level.has("ms"):
 		_send("go depth 1")
 	else:
-		var budget: int = level.ms
-		if clock.preset!=MatchClock.UNLIMITED:
+		var budget: int = _level.ms
+		if clock and clock.preset!=MatchClock.UNLIMITED:
 			# Preserve the difficulty cap and leave time to receive a reply in short games.
 			var left: int = clock.remaining[game.turn]
-			budget = clampi(floori(left/30.+clock.increment_ms*.8),1,mini(budget,maxi(1,left-100)))
-		_send("go movetime %d" % budget)
+			var target := floori(left/30.+clock.increment_ms*.8)
+			budget = clampi(mini(target,left-100),1,budget)
+		var restrict := " searchmoves "+only_move if not only_move.is_empty() else ""
+		_send("go movetime %d" % budget+restrict)
 	_state = State.SEARCHING
 
 
-func poll_move(game: Chess, level: Dictionary, clock: MatchClock) -> Dictionary:
+func poll_move(game: Chess, level: Dictionary, clock: MatchClock, only_move := "") -> Dictionary:
 	if _state==State.OFF:
 		if not path.is_empty():
 			_process_info = OS.execute_with_pipe(path,[],false)
@@ -131,7 +159,7 @@ func poll_move(game: Chess, level: Dictionary, clock: MatchClock) -> Dictionary:
 		if level!=_level:
 			_configure(level)
 		else:
-			_search(game,level,clock)
+			_search(game,clock,only_move)
 
 	# A read can end halfway through a line, including the bestmove itself.
 	var available := _pipe.get_length()
@@ -144,7 +172,11 @@ func poll_move(game: Chess, level: Dictionary, clock: MatchClock) -> Dictionary:
 			if _state==State.UCI and line=="uciok":
 				_configure(level)
 			elif _state==State.READY and line=="readyok":
-				_search(game,level,clock)
+				_search(game,clock,only_move)
+			elif _state==State.SEARCHING and _level==REVIEW and line.begins_with("info depth "):
+				var value: Variant = parse_score(line)
+				if value!=null:
+					score = value
 			elif _state==State.SEARCHING and line.begins_with("bestmove "):
 				_state = State.IDLE
 				var move := game.find_uci(line.get_slice(" ",1))

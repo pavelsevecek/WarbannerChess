@@ -87,7 +87,8 @@ func sequence() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://.preview/motion"))
 	first.rotation.y = -PI*.5
 	second.rotation.y = PI*.5+Stage.GUARD_TURN
-	first.position = Vector3(-2.05,0,.45)
+	var stride := .8*first.scale.x
+	first.position = Vector3(-.45-2.*stride,0,.45)
 	second.position = Vector3(Stage.SWORD_REACH-.45,0,.45)
 	stage.animate(first,"idle")
 	stage.animate(second,"idle")
@@ -111,7 +112,7 @@ func sequence() -> void:
 			var u := t/2.7
 			look(first.position+Vector3(0,.72-.18*u,.025),1.27+.32*u,.15+.095*u,.70+.52*u)
 		else:
-			first.position.x = -2.05+clampf((t-2.7)*.8,0.,1.6)
+			first.position.x = -.45+clampf(t-4.7,-2.,0.)*stride
 			var u := smoothstep(2.7,4.95,t)
 			var fall := smoothstep(5.9,7.6,t)
 			var center := first.position+Vector3(.23+.25*u+.17*fall,.56-.12*fall,0)

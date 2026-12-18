@@ -124,10 +124,10 @@ def paint_soldier():
     image_file("soldier_normal",normal,True)
 
 
-def armor_material():
+def armor_material(atlas="soldier", label="Man at arms • harness"):
     """Use the light army maps for the editable Blender file."""
     mat=forge.material
-    mat.name="Man at arms • harness"
+    mat.name=label
     nodes=mat.node_tree.nodes
     bs=nodes.get("Principled BSDF")
     for tex in list(nodes):
@@ -135,14 +135,14 @@ def armor_material():
             continue
         is_color=tex.location.y>0
         img=tex.image
-        name='soldier_light' if is_color else 'soldier_finish'
+        name=atlas+('_light' if is_color else '_finish')
         img.filepath="//../assets/"+name+".png"
         img.name=name
     tex=nodes.new("ShaderNodeTexImage")
     tex.location=(-740,-428)
-    tex.image=bpy.data.images.load(str(OUT/"soldier_normal.png"))
+    tex.image=bpy.data.images.load(str(OUT/(atlas+"_normal.png")))
     tex.image.colorspace_settings.name='Non-Color'
-    tex.image.filepath="//../assets/soldier_normal.png"
+    tex.image.filepath="//../assets/"+atlas+"_normal.png"
     bump=nodes.new("ShaderNodeNormalMap")
     bump.location=(-400,-400)
     mat.node_tree.links.new(tex.outputs[0],bump.inputs[1])

@@ -25,8 +25,9 @@ func capture() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://.preview"))
 	table = preload("res://game/table.tscn").instantiate()
 	table.save_path = ""
+	table.settings_path = ""
 	root.add_child(table)
-	table.audio.volume_db = -80
+	table.sound = false
 	await snapshot("menu")
 	table._action("local")
 	await snapshot("local")
@@ -78,12 +79,14 @@ func capture() -> void:
 	await move(52,36)
 	await move(14,30)
 	await move(59,31)
-	await snapshot("mate")
+	await create_timer(1.8).timeout
+	await snapshot("mate",0)
 	if not table.engine.executable().is_empty():
 		table._action("new")
 		table._action("computer")
 		table._action("black")
 		table._action("level2")
+		table._action("evaluate")
 		await create_timer(table.hud.SLIDE_SECONDS).timeout
 		await snapshot("setup")
 		table._action("confirm")
@@ -99,6 +102,12 @@ func capture() -> void:
 		while table.hint_pending and table.hud.modal=="":
 			await process_frame
 		await snapshot("hint")
+		if not table.hint_move.is_empty():
+			await move(table.hint_move.src,table.hint_move.to)
+			await snapshot("evaluation")
+			table._action("panel")
+			await create_timer(table.hud.SLIDE_SECONDS).timeout
+			await snapshot("evaluation_panel")
 	quit()
 
 

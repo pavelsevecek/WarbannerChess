@@ -343,10 +343,18 @@ def pose(j,action,t):
                 elif action=='attack':
                     wave=sin(pi*t/42)*sin(TAU*t/21-.35*k)
                     point.y+=.012*wave*along
+                    if s<0:
+                        # The leading knee lifts the brocade on the first step.
+                        lift=smooth(5,10,t)*(1-smooth(10,15,t))
+                        point.x-=.011*lift
+                        point.y+=.015*lift
                 if action=="die":
                     # As the knees turn out, the lower folds fan over the
                     # outside of the bent shin before settling on the field.
                     point.x+=s*.027*along*smooth(11,19,t)
+                    if s>0:
+                        throw=smooth(9,14,t)*(1-.68*smooth(19,26,t))
+                        point+=V((.034,-.042,0))*along*throw
                     point.z=max(point.z,.091+.016*smooth(.16,.35,z))
                 else:
                     point.x+=s*.007*wave*along

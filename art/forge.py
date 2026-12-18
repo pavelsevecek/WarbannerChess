@@ -3,7 +3,7 @@ from pathlib import Path
 from math import pi, cos, sin, radians, atan2, sqrt
 import bpy
 import numpy as np
-from mathutils import Vector, Euler
+from mathutils import Vector, Euler, Matrix
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets"
@@ -133,9 +133,59 @@ def export(name):
     # Maps are shared between all the runtime meshes. Godot applies the chosen livery.
     bpy.ops.export_scene.gltf(filepath=str(OUT/(name+".glb")), export_format='GLB',
         export_animations=name!="board", export_animation_mode='NLA_TRACKS',
-        export_frame_step=1 if name in ("pawn","knight","bishop") else 2, export_force_sampling=True, export_image_format='NONE',
-        export_vertex_color='ACTIVE' if name=='knight' else 'MATERIAL',
+        export_frame_step=1, export_force_sampling=True, export_image_format='NONE',
+        export_vertex_color='ACTIVE' if name in ('knight','board') else 'MATERIAL',
         export_materials='EXPORT', export_optimize_animation_size=True, export_yup=True)
+
+
+def bind_layers(label,j,samples,pivots,layers,pose):
+    """Skin flowing meshes in root space and sample the same clips as the body."""
+    data=bpy.data.armatures.new(label)
+    rig=bpy.data.objects.new(label,data)
+    bpy.context.collection.objects.link(rig)
+    rig.parent=j['hips'].obj.parent
+    bpy.context.view_layer.objects.active=rig
+    rig.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT')
+    for name,point in pivots.items():
+        bone=data.edit_bones.new(name)
+        bone.head=point
+        bone.tail=point+V((0,.023,0))
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for part,weights in layers.items():
+        obj=j[part].obj
+        obj.parent=rig
+        groups={k:obj.vertex_groups.new(name=k) for k in pivots}
+        for v in obj.data.vertices:
+            for k,w in weights(v.co):
+                groups[k].add([v.index],w,'REPLACE')
+        obj.modifiers.new('Flow','ARMATURE').object=rig
+    for action,frames in samples.items():
+        last={}
+        for t,(angles,offsets) in enumerate(frames):
+            for k,(pt,q) in pose(j,action,t,angles,offsets).items():
+                bone=rig.pose.bones[k]
+                if k in last and q.dot(last[k])<0:
+                    q=-q
+                last[k]=q
+                bone.location=pt-pivots[k]
+                bone.rotation_quaternion=q
+                bone.keyframe_insert('location',frame=t)
+                bone.keyframe_insert('rotation_quaternion',frame=t)
+        anim=rig.animation_data
+        curves=anim.action
+        curves.name=label+'_'+action
+        slot=anim.action_slot
+        anim.action=None
+        track=anim.nla_tracks.new()
+        track.name=action
+        strip=track.strips.new(action,0,curves)
+        strip.action_slot=slot
+        strip.extrapolation='NOTHING'
+        track.mute=True
+        for bone in rig.pose.bones:
+            bone.matrix_basis=Matrix.Identity(4)
+    rig.select_set(False)
 
 
 class Part:

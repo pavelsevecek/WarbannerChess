@@ -3,21 +3,14 @@ extends RefCounted
 
 const Chess = preload("res://game/chess.gd")
 const MatchClock = preload("res://game/match_clock.gd")
+const SaveFile = preload("res://game/save_file.gd")
 const Stockfish = preload("res://game/stockfish.gd")
 const VERSION = 1
 
 
 static func read(path: String) -> Dictionary:
-	if path.is_empty() or not FileAccess.file_exists(path):
-		return {}
-	var file := FileAccess.open(path,FileAccess.READ)
-	if not file or file.get_length()>256*1024:
-		return {}
-	var json := JSON.new()
-	if json.parse(file.get_as_text())!=OK:
-		return {}
-	var data = json.data
-	if not data is Dictionary or not data.get("version") is float or data.version!=VERSION:
+	var data := SaveFile.read(path)
+	if not data.get("version") is float or data.version!=VERSION:
 		return {}
 	# Godot parses JSON numbers as floats. Reject fractional or out-of-range settings.
 	if data.get("computer_side") not in [-1.,0.,1.]:
@@ -37,32 +30,37 @@ static func read(path: String) -> Dictionary:
 	elif data.has("spent"):
 		return {}
 	var game := Chess.new()
+	var computer_side := int(data.computer_side)
+	var evaluate_moves: bool = computer_side!=0 and data.get("evaluate_moves") is bool and data.evaluate_moves
+	var grades = data.get("grades",{})
 	for text in data.moves:
 		if not text is String or not game.play(game.find_uci(text)):
 			return {}
+		if game.turn==computer_side and grades is Dictionary:
+			var grade = grades.get(str(game.history.size()))
+			if grade in Stockfish.GRADES:
+				game.history.back().grade = grade
 	if not game.result.is_empty():
 		return {}
-	return {"game":game, "clock":clock, "computer_side":int(data.computer_side), "difficulty":int(level)}
+	return {"game":game, "clock":clock, "computer_side":computer_side, "difficulty":int(level),
+		"evaluate_moves":evaluate_moves}
 
 
 static func write(path: String, moves: PackedStringArray, computer_side: int, difficulty: int,
-		clock: MatchClock = null) -> bool:
+		clock: MatchClock = null, evaluate_moves := false, history: Array = []) -> bool:
 	if moves.is_empty():
 		return not FileAccess.file_exists(path) or DirAccess.remove_absolute(path)==OK
 	var data := {"version":VERSION, "moves":moves, "computer_side":computer_side, "difficulty":difficulty}
+	if computer_side!=0:
+		if evaluate_moves:
+			data.evaluate_moves = true
+		var grades := {}
+		for i in history.size():
+			if history[i].get("grade") in Stockfish.GRADES:
+				grades[str(i+1)] = history[i].grade
+		if not grades.is_empty():
+			data.grades = grades
 	if clock and clock.preset!=MatchClock.UNLIMITED:
 		data.time_control = clock.preset
 		data.spent = Array(clock.spent)
-	# Finish writing beside the previous save before replacing it.
-	var temp := path+".%d.tmp" % OS.get_process_id()
-	var file := FileAccess.open(temp,FileAccess.WRITE)
-	if not file:
-		return false
-	var written := file.store_string(JSON.stringify(data))
-	file.flush()
-	var error := file.get_error()
-	file.close()
-	if written and error==OK and DirAccess.rename_absolute(temp,path)==OK:
-		return true
-	DirAccess.remove_absolute(temp)
-	return false
+	return SaveFile.write(path,data)

@@ -45,8 +45,11 @@ func run() -> void:
 	await process_frame
 	stage.populate(Chess.new().board)
 	await shot("opening")
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
+	for light in stage.find_children("*","DirectionalLight3D",true,false):
+		light.light_angular_distance = minf(light.light_angular_distance,1.25)
 	for k in stage.pieces.keys():
-		if k not in [2,61]:
+		if k not in [2,61,10]:
 			stage.pieces[k].queue_free()
 			stage.pieces.erase(k)
 	first = stage.pieces[2]
@@ -55,34 +58,57 @@ func run() -> void:
 		await sequence()
 		quit()
 		return
-	first.position = Vector3(-.5,0,-.04)
-	second.position = Vector3(.5,0,.04)
+	var pawn: Node3D = stage.pieces[10]
+	pawn.position = Vector3(0,0,.03)
+	pawn.rotation.y = PI-.08
+	pose(pawn,"idle",14)
+	first.position = Vector3(-.83,0,-.035)
+	second.position = Vector3(.83,0,.035)
 	first.rotation.y = PI+.39
 	second.rotation.y = PI-.51
 	pose(first,"idle",9)
 	pose(second,"idle",63)
-	look(Vector3(0,.57,0),-.06,.165,1.37)
+	look(Vector3(0,.714,0),-.06,.143,1.68)
+	await shot("compare")
+	pawn.queue_free()
+	first.position = Vector3(-.5,0,-.04)
+	second.position = Vector3(.5,0,.04)
+	look(Vector3(-.04,.705,0),-.06,.165,1.61)
 	await shot("pair")
+	first.position = Vector3(-.224,0,-.01)
+	second.position = Vector3(.218,0,.01)
+	first.rotation.y = PI+.19
+	second.rotation.y = PI-.26
+	look(Vector3(-.025,.878,0),-.06,.079,.596)
+	await shot("mitres")
+	first.position = Vector3(-.5,0,-.04)
 	second.position.x = 8.
 	first.rotation.y = PI
-	look(first.position+Vector3(0,.84,0),-.41,.11,.71)
+	look(first.position+Vector3(0,.922,0),.36,.043,.439)
+	await shot("portrait")
+	look(first.position+Vector3(0,.923,0),-1.56,.062,.444)
+	await shot("profile")
+	look(first.position+Vector3(0,.914,0),2.72,.115,.468)
+	await shot("nape")
+	look(first.position+Vector3(-.063,.963,0),-.41,.11,1.11)
 	await shot("armor")
-	look(first.position+Vector3(0,.56,0),2.91,.23,1.34)
+	look(first.position+Vector3(0,.7,0),2.91,.23,1.62)
 	await shot("back")
 	for frame in [1,11,18,25]:
 		pose(first,"walk",frame)
-		look(first.position+Vector3(0,.56,0),-1.14 if frame%2 else .25,.19,1.3)
+		look(first.position+Vector3(0,.7,0),-1.14 if frame%2 else .25,.19,1.66)
 		await shot("walk"+str(frame))
 	first.rotation.y = -PI*.5
-	second.rotation.y = PI*.5
-	second.position = first.position+Vector3(Stage.MACE_REACH,0,0)
-	look(Vector3(-.05,.61,0),-.03,.235,1.46)
-	pose(first,"attack",Stage.MACE_IMPACT)
-	pose(second,"die",0)
-	await shot("contact")
+	second.rotation.y = PI*.5+Stage.STAFF_GUARD
+	second.position = first.position+Vector3(Stage.STAFF_REACH,0,0)
+	look(Vector3(.08,.682,0),2.81,.292,1.79)
+	for frame in [11,15,18,21,27,31]:
+		pose(first,"attack",frame)
+		pose(second,"die",maxi(0,frame-18))
+		await shot("contact" if frame==18 else "swing"+str(frame))
 	pose(first,"attack",37)
 	pose(second,"die",41)
-	look(Vector3(.14,.46,0),.35,.56,1.55)
+	look(Vector3(.14,.60,0),.35,.56,1.98)
 	await shot("fall")
 	quit()
 
@@ -90,12 +116,13 @@ func run() -> void:
 # Fixed-step recording of the four imported clips. The overhead swing and
 # release are slowed equally on both sides of the impact for inspection.
 func sequence() -> void:
+	stage.pieces[10].queue_free()
 	var out := "res://.preview/bishop_frames"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(out))
 	first.rotation.y = -PI*.5
-	second.rotation.y = PI*.5
+	second.rotation.y = PI*.5+Stage.STAFF_GUARD
 	first.position = Vector3(-2.85,0,.32)
-	second.position = first.position+Vector3.RIGHT*(2.4+Stage.MACE_REACH)
+	second.position = first.position+Vector3.RIGHT*(2.4+Stage.STAFF_REACH)
 	for model in [first,second]:
 		var player := model.get_node("AnimationPlayer") as AnimationPlayer
 		player.play("idle",0.,1.)
@@ -117,19 +144,19 @@ func sequence() -> void:
 		if frame<81:
 			var u := frame/81.
 			var widen := smoothstep(.18,1.,u)
-			look(first.position+Vector3(.03,.833-.253*widen,0),
-					1.20+.65*u,.12+.088*u,.70+.656*widen)
+			look(first.position+Vector3(.03,.923-.225*widen,0),
+					1.20+.65*u,.072+.136*u,.526+1.127*widen)
 		elif frame<116:
 			var u := (frame-81.)/35.
-			look(first.position+Vector3(0,.577,0),-1.067+.56*u,.225-.05*u,1.36)
+			look(first.position+Vector3(0,.69,0),-1.067+.56*u,.225-.05*u,1.69)
 		else:
 			var approach := smoothstep(134.,175.,frame)
 			var swing := smoothstep(182.,201.,frame)-smoothstep(203.,226.,frame)
 			var fall := smoothstep(206.,265.,frame)
-			var center := first.position+Vector3(.095+.355*approach+.18*fall,
-					.58+.061*swing-.122*fall,0)
-			look(center,.42-.22*approach+.15*fall,.134+.108*approach+.38*fall,
-					1.36+.096*approach+.114*swing+.35*fall)
+			var center := first.position+Vector3(.095+.485*approach+.18*fall,
+					.702+.029*swing-.102*fall,0)
+			look(center,2.46+.34*approach+.64*fall,.134+.151*approach+.33*fall,
+					1.68+.091*approach+.09*swing+.27*fall)
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_jpg(out+"/%04d.jpg"%frame,.976)
 		await process_frame

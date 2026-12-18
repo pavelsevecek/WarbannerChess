@@ -14,19 +14,23 @@ void vertex() {
 		VERTEX.z += tip*(.057*gust+.026*sin(p.x*19.+TIME*3.));
 		VERTEX.x += tip*.018*gust;
 	} else {
-		float bank = clamp((max(abs(p.x),abs(p.z))-4.14)*.41,0.,1.);
-		float base = bank*(.26*sin(1.5*p.x-.9*p.z)+.17*cos(-2.4*p.z-.4*p.x)+.14*sin(-1.6*p.z+1.3*p.x));
-		float tip = clamp(p.y-base,0.,.16);
-		VERTEX.x += .154*tip*gust;
-		VERTEX.z += .064*tip*sin(phase+TIME*2.1);
+		float bank = smoothstep(4.2,4.82,max(abs(p.x),abs(p.z)));
+		float tip = UV.y*UV.y*mix(.004,.025,bank);
+		VERTEX.x += tip*gust;
+		VERTEX.z += .37*tip*sin(phase+TIME*2.1);
 	}
 }
 
 void fragment() {
-	ALBEDO = texture(atlas,UV).rgb;
 	ROUGHNESS = .88;
-	if (!banner) {
-		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(0.,1.55,0.,0.)).xyz);
+	if (banner) {
+		ALBEDO = texture(atlas,UV).rgb;
+		if (!FRONT_FACING) NORMAL = -NORMAL;
+		EMISSION = ALBEDO*.13;
+	} else {
+		ALBEDO = COLOR.rgb*(.91+.09*sin(UV.x*3.14159));
+		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(0.,1.98,0.,0.)).xyz);
+		BACKLIGHT = ALBEDO*.39;
 	}
 }
 

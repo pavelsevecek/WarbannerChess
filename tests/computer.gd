@@ -2,9 +2,11 @@ extends SceneTree
 ## Exercise the actual menu, Stockfish process and animated turns together.
 
 const Chess = preload("res://game/chess.gd")
+const HUD = preload("res://game/hud.gd")
 const Stockfish = preload("res://game/stockfish.gd")
 var table
 var save_path := "user://computer-test-%d.json" % OS.get_process_id()
+var settings_path := "user://computer-settings-test-%d.json" % OS.get_process_id()
 var failures := 0
 
 
@@ -46,21 +48,71 @@ func wait_for_turn(plies: int) -> void:
 		await process_frame
 	verify(table.game.history.size()==plies,"exactly %d plies" % plies)
 	for sq in 64:
-		verify(table.stage.pieces.has(sq)==(table.game.board[sq]!=0),"board sync %d" % sq)
+		verify(table.stage.pieces.has(sq)==(table.view_board[sq]!=0),"board sync %d" % sq)
 
 
-func request_hint() -> void:
-	var position: String = table.game.position_key()
-	var history: PackedStringArray = table.game.uci_history()
-	var selection: int = table.selected
-	await click("hint")
-	verify(table.hint_pending and not table.busy,"player can still move during analysis")
+func test_hint_path() -> void:
+	var game := Chess.new()
+	var pawn := HUD.hint_path(game.find_uci("e2e4"))
+	verify(pawn==PackedInt32Array([12,20,28]),"pawn crosses e3")
+	verify(HUD.hint_path(game.find_uci("g1f3"))==PackedInt32Array([6,14,22,21]),"knight traces an L")
+	verify(HUD.hint_path({"src":35,"to":45,"piece":-Chess.KNIGHT})==PackedInt32Array([35,36,37,45]),
+		"knight crosses two files")
+	verify(HUD.hint_path({"src":4,"to":2,"piece":Chess.KING})==PackedInt32Array([4,3,2]),"queenside castle")
+	verify(HUD.hint_path({"src":59,"to":31,"piece":-Chess.QUEEN})==PackedInt32Array([59,52,45,38,31]),
+		"Black queen travels down the diagonal")
+	for i in pawn.size():
+		var lights := HUD.hint_lights(pawn,.0375+i*.095)
+		verify(lights.find(1.)==pawn[i],"pulse reaches square %d" % pawn[i])
+	var arrival := HUD.hint_lights(pawn,.305)
+	verify(arrival[28]>.95 and arrival[20]==0.,"hold destination after trail fades")
+	verify(HUD.hint_lights(pawn,.515)[12]>.95,"restart at the source")
+
+
+func wait_for_hint() -> void:
 	var deadline := Time.get_ticks_msec()+15000
 	while table.hint_pending and table.hud.modal=="" and Time.get_ticks_msec()<deadline:
 		await process_frame
+	verify(not table.hint_pending and table.hud.modal=="","hint search finishes without interrupting play")
+
+
+func request_hint(early := false) -> void:
+	var position: String = table.game.position_key()
+	var history: PackedStringArray = table.game.uci_history()
+	var selection: int = table.selected
+	var deadline := Time.get_ticks_msec()+15000
+	if not early:
+		while table._cached_hint.is_empty() and table.hud.modal=="" and Time.get_ticks_msec()<deadline:
+			await process_frame
+		verify(table.game.moves.has(table._cached_hint),"legal suggestion prepared before clicking")
+	verify(not table.hint_pending and table.hint_move.is_empty(),"background hint stays hidden")
+	var search = table._hint_position
+	await click("hint")
+	if early:
+		verify(search!=null and search==table._hint_position and table.hint_pending,
+			"early click follows the existing search")
+	else:
+		verify(not table.hint_pending and table.hint_move==table._cached_hint,"instant cached hint")
+	verify(not table.busy,"player can still move during analysis")
+	await wait_for_hint()
 	verify(table.game.moves.has(table.hint_move),"legal hint for current player")
 	verify(table.game.position_key()==position and table.game.uci_history()==history,"hint leaves game intact")
 	verify(table.selected==selection,"hint preserves selection")
+
+
+func check_reply(level: int) -> void:
+	var deadline := Time.get_ticks_msec()+15000
+	while not table.busy and table.hud.modal=="" and Time.get_ticks_msec()<deadline:
+		await process_frame
+	verify(table.computer_turn() and table.engine._level==Stockfish.LEVELS[level],
+		"computer uses "+Stockfish.LEVELS[level].name)
+	var next = table._hint_position
+	verify(next!=null and next.turn!=table.game.turn and next.history.size()==table.game.history.size()+1,
+		"hint starts from the incoming position during the reply animation")
+	await process_frame
+	verify(table.busy and table.engine._level==Stockfish.HINT,"search overlaps the animation")
+	await wait_for_turn(table.game.history.size()+1)
+	verify(next!=null and next.uci_history()==table.game.uci_history(),"hint matches the actual reply")
 
 
 func open_table() -> void:
@@ -68,11 +120,18 @@ func open_table() -> void:
 		table.free()
 	table = preload("res://game/table.tscn").instantiate()
 	table.save_path = save_path
+	table.settings_path = settings_path
 	table.sound = false
 	root.add_child(table)
 
 
 func run() -> void:
+	test_hint_path()
+	verify(Stockfish.parse_score("info depth 14 score cp -25 nodes 123")==-25,"signed centipawns")
+	verify(Stockfish.parse_score("info depth 10 score cp 150 lowerbound")==null,"skip search bounds")
+	verify(Stockfish.parse_score("info depth 11 score mate -2")==-Stockfish.MATE_SCORE,"forced loss")
+	verify(Stockfish.grade(40,-59)=="Good move" and Stockfish.grade(40,-60)=="Mistake"
+		and Stockfish.grade(40,-159)=="Mistake" and Stockfish.grade(40,-160)=="Blunder","grade thresholds")
 	if Stockfish.executable().is_empty():
 		printerr("Stockfish is required for this test. See README.md.")
 		quit(1)
@@ -84,6 +143,7 @@ func run() -> void:
 	table.select(12)
 	verify(table.hud.modal=="new" and table.selected==-1,"setup blocks play")
 	await click("computer")
+	verify(not table.menu_evaluate and table.hud.hits.has("evaluate"),"review defaults off")
 	for i in 4:
 		await click("level"+str(i))
 		verify(Stockfish.LEVELS[table.menu_level].elo==800+i*400,"Elo for button %d" % i)
@@ -103,43 +163,86 @@ func run() -> void:
 	verify(table.computer_side==1 and table.difficulty==0 and table.stage.flipped,"resume Black on Easy")
 	await click("resume")
 	table.select(52)
-	await request_hint()
+	await request_hint(true)
 	table.destination(36)
-	verify(table.hint_move.is_empty() and not table.can_hint(),"moving clears the hint")
-	await wait_for_turn(3)
-	verify(table.engine._level==Stockfish.LEVELS[0],"restore Easy after hint")
+	verify(table.hint_move.is_empty() and table._cached_hint.is_empty() and not table.can_hint(),
+		"moving clears the hint")
+	await wait_for_turn(2)
+	await check_reply(0)
+	await request_hint()
+	verify(not table.game.history[1].has("grade"),"disabled review leaves moves ungraded")
 	await click("panel")
 	await click("undo")
 	verify(table.game.board==opening and table.game.turn==-1,"undo Black and reply")
+	# A failed speculative search should leave play available and allow a retry.
+	var path: String = table.engine.path
+	table.engine.close()
+	table.engine.path = ""
+	await process_frame
+	verify(table.can_hint() and table._hint_position==null,"background failure leaves play available")
+	table.engine.path = path
+	await click("hint")
+	verify(table.hint_pending and table._hint_position!=null,"Hint retries a failed search")
+	await click("hint")
+	await request_hint()
 
 	await click("new")
 	await click("white")
 	await click("level3")
+	await click("evaluate")
 	await click("cancel")
+	verify(not table.evaluate_moves,"cancel leaves move review off")
 	verify(table.computer_side==1 and table.difficulty==0 and table.game.board==opening,"cancel preserves match")
 	await click("new")
 	await click("white")
 	await click("level3")
 	await click("time_3+2")
+	await click("evaluate")
 	await click("confirm")
 	verify(table.difficulty==3 and table.computer_side==-1 and not table.stage.flipped,"White on Expert")
+	verify(table._hint_position==table.game and not table.hint_pending,"opening hint runs silently")
 	table.select(12)
 	table.destination(28)
+	verify(table.reviewing and not table.clock.is_running(),"evaluate during animation with clocks paused")
 	await wait_for_turn(1)
+	verify(table.game.history[0].get("grade")=="Good move","White's opening gets a good grade")
 	open_table()
 	await create_timer(.2,true,false,true).timeout
 	verify(table.hud.modal=="resume" and table.computer_turn() and table.engine.path.is_empty(),"wait before searching")
 	verify(table.difficulty==3 and table.game.history.size()==1,"restore White on Expert before reply")
 	verify(table.clock.preset=="3+2","restore timed computer game")
+	verify(table.evaluate_moves and table.game.history[0].get("grade")=="Good move","restore review")
 	await click("resume")
+	table._view_history(0)
+	var deadline := Time.get_ticks_msec()+10000
+	while table.engine._state!=Stockfish.State.SEARCHING and table.computer_turn() and Time.get_ticks_msec()<deadline:
+		await process_frame
+	verify(table.engine._level==Stockfish.LEVELS[3],"opponent keeps Expert strength")
+	verify(table.hint_move.is_empty() and not table.hint_pending,"no suggestion until requested in history")
+	await click("hint")
 	await wait_for_turn(2)
+	await wait_for_hint()
+	verify(table.view_ply==0 and table.view_board==Chess.new().board and Chess.new().moves.has(table.hint_move),
+		"Stockfish replies without changing the reviewed position")
+	verify(table._hint_position!=null or not table._cached_hint.is_empty(),
+		"prepare the live hint while reviewing history")
+	await click("latest")
+	verify(table.view_board==table.game.board and table.can_hint() and table.hint_move.is_empty(),
+		"return to the live reply without the historical suggestion")
+	verify(not table.game.history[1].has("grade"),"opponent receives no grade")
 	verify(table.game.turn==1 and table.can_undo(),"Stockfish replies to White")
 	verify(table.clock.spent[1]>0 and table.clock.remaining[-1]==182000-table.clock.spent[1],
 		"charge Stockfish thinking time and add increment")
 	await click("panel")
+	await click("evaluate")
+	verify(not table.evaluate_moves,"disable review mid-game")
+	var before_hint: Dictionary = table.clock.remaining.duplicate()
 	await request_hint()
+	verify(table.clock.remaining[1]<before_hint[1] and table.clock.remaining[-1]==before_hint[-1],
+		"only the player's clock runs during a hint")
 	await click("undo")
-	verify(table.hint_move.is_empty(),"undo clears White's hint")
+	verify(table.hint_move.is_empty() and table._cached_hint.is_empty() and table._hint_position==table.game,
+		"undo replaces White's hint search")
 	verify(table.game.history.is_empty() and table.game.board==Chess.new().board,"undo White and reply")
 	verify(table.clock.remaining=={1:180000,-1:180000},"undo restores both clocks")
 	await click("hint")
@@ -147,14 +250,18 @@ func run() -> void:
 	verify(table.hint_pending,"search in progress")
 	table.select(11)
 	table.destination(27)
-	verify(not table.hint_pending,"moving cancels analysis")
+	verify(not table.hint_pending and table._hint_position==null,"moving cancels analysis")
 	await wait_for_turn(1)
 	await click("undo")
 	verify(table.game.history.is_empty() and not table.computer_turn(),"undo during search")
 	verify(not FileAccess.file_exists(save_path),"undo to opening clears save")
+	open_table()
+	verify(table.hud.modal=="new" and not table.menu_evaluate and table.menu_time=="3+2"
+		and table.menu_level==3 and table.menu_color==1,"sidebar preference survives undo and restart")
 
 	for i in [1,2]:
-		await click("new")
+		if table.started:
+			await click("new")
 		await click("black")
 		await click("level"+str(i))
 		await click("confirm")
@@ -164,11 +271,16 @@ func run() -> void:
 
 	await click("new")
 	await click("local")
+	await process_frame
+	await process_frame
+	verify(not table.hud.hits.has("evaluate"),"no review in local setup")
 	await click("confirm")
 	await create_timer(1.5,true,false,true).timeout
 	verify(table.computer_side==0 and table.game.history.is_empty(),"no late move in local game")
-	verify(not table.hud.hits.has("hint") and not table.can_hint(),"no hints in local play")
+	verify(not table.hud.hits.has("hint") and not table.can_hint() and table._hint_position==null
+		and table._cached_hint.is_empty(),"no hints in local play")
 	await click("panel")
+	verify(not table.hud.hits.has("evaluate"),"no review in local game")
 	await click("new")
 	await click("computer")
 	var original_path := OS.get_environment("STOCKFISH_PATH")
@@ -177,21 +289,7 @@ func run() -> void:
 	verify(table.hud.modal=="new" and table.engine_missing,"missing engine keeps setup open")
 	await click("cancel")
 	verify(table.computer_side==0,"missing engine preserves local play")
-	OS.set_environment("STOCKFISH_PATH",original_path)
 
-	# A full-strength hint must find mate even against the weakest opponent.
-	table.Autosave.write(save_path,["f2f3","e7e5","g2g4"],1,0)
-	open_table()
-	await click("resume")
-	await request_hint()
-	verify(table.hint_move==table.game.find_uci("d8h4"),"Black mate in one on Easy")
-	await click("hint")
-	verify(table.hint_move.is_empty() and not table.hint_pending,"dismiss hint")
-	table.execute(table.game.find_uci("d8h4"))
-	await wait_for_turn(4)
-	verify(table.game.reason=="Checkmate" and not table.can_hint(),"no hints after checkmate")
-
-	OS.set_environment("STOCKFISH_PATH","res://.preview/no-such-engine")
 	table.Autosave.write(save_path,["e2e4"],-1,2)
 	open_table()
 	await click("resume")
@@ -199,7 +297,78 @@ func run() -> void:
 	await click("continue_local")
 	open_table()
 	verify(table.computer_side==0 and table.game.history.size()==1,"local fallback persists")
+	await click("resume")
+	table._view_history(0)
+	await click("hint")
+	await wait_for_hint()
+	verify(table.history_hint.failed and table.in_history(),"missing Stockfish leaves local history usable")
 	OS.set_environment("STOCKFISH_PATH",original_path)
+	await click("hint")
+	await wait_for_hint()
+	verify(Chess.new().moves.has(table.hint_move),"retry a history hint in a local game")
+	await click("latest")
+	verify(not table.can_hint() and table.hint_move.is_empty(),"local play stays unassisted")
+
+	# Grade the move itself, regardless of whether Easy will see the mate.
+	table.Autosave.write(save_path,["f2f3","e7e5"],-1,0)
+	open_table()
+	await click("resume")
+	await click("panel")
+	await click("evaluate")
+	table.execute(table.game.find_uci("g2g4"))
+	await wait_for_turn(3)
+	verify(table.game.history[2].get("grade")=="Blunder","allowing mate is a blunder")
+	await wait_for_turn(4)
+	await click("undo")
+	verify(table.game.history.size()==2 and not table.game.history[0].has("grade"),"undo removes grade")
+
+	# A full-strength hint must find mate even against the weakest opponent.
+	table.Autosave.write(save_path,["f2f3","e7e5","g2g4"],1,0)
+	open_table()
+	await click("resume")
+	await request_hint()
+	verify(table.hint_move==table.game.find_uci("d8h4"),"Black mate in one on Easy")
+	await process_frame
+	verify(table.stage.earth.get_shader_parameter("hint_destination")==31,"hint lands on h4 on flipped board")
+	await click("hint")
+	verify(table.hint_move.is_empty() and not table.hint_pending,"dismiss hint")
+	await process_frame
+	await process_frame
+	verify(table.stage.earth.get_shader_parameter("hint_glow").count(0.)==64,"dismissal clears all pulses")
+	await click("hint")
+	verify(not table.hint_pending and table.hint_move==table.game.find_uci("d8h4"),
+		"reopening a hint reuses the cached move")
+	table._action("cancel")
+	verify(table.hint_move.is_empty() and not table._cached_hint.is_empty(),"Esc hides the cached hint")
+	await click("panel")
+	await click("evaluate")
+	table.execute(table.game.find_uci("d8h4"))
+	await wait_for_turn(4)
+	verify(table.game.reason=="Checkmate" and not table.can_hint(),"no hints after checkmate")
+	verify(table.hud.banner.visible and table.hud.banner.outcome==table.hud.banner.Outcome.VICTORY,
+		"player wins as Black with the panel open")
+	verify(table.game.history.back().get("grade")=="Good move","Black mate receives a good grade")
+
+	await click("history_2")
+	await click("hint")
+	verify(table.hint_pending and table.view_turn==table.computer_side,"request a hint for the opponent")
+	await click("history_3")
+	verify(not table.hint_pending and table.hint_move.is_empty(),"moving through history cancels the old search")
+	await click("hint")
+	await wait_for_hint()
+	await process_frame
+	verify(table.hint_move==table.game.history[3].move and table.stage.earth.get_shader_parameter("hint_destination")==31,
+		"hint finds and highlights Qh4 mate from the position before checkmate")
+	verify(not table.hud.hits.hint.intersects(table.hud.hits.latest),"hint and latest have separate buttons")
+	await click("hint")
+	verify(table.hint_move.is_empty() and table.view_ply==3,"dismiss a hint without leaving review")
+	await click("hint")
+	verify(not table.hint_pending and table.hint_move==table.game.history[3].move,"reuse the reviewed hint")
+	await click("latest")
+	verify(table.game.reason=="Checkmate" and table.game.history.size()==4 and table.hint_move.is_empty(),
+		"analysis preserves the completed game")
+
 	DirAccess.remove_absolute(save_path)
+	DirAccess.remove_absolute(settings_path)
 	print("Stockfish integration: ",failures," failures")
 	quit(failures)

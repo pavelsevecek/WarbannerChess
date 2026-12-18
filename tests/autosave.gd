@@ -2,7 +2,9 @@ extends SceneTree
 
 const Autosave = preload("res://game/autosave.gd")
 const Chess = preload("res://game/chess.gd")
+const SaveFile = preload("res://game/save_file.gd")
 var save_path := "user://autosave-test-%d.json" % OS.get_process_id()
+var settings_path := "user://settings-test-%d.json" % OS.get_process_id()
 var table
 var failures := 0
 
@@ -22,10 +24,41 @@ func open_table() -> void:
 		table.free()
 	table = preload("res://game/table.tscn").instantiate()
 	table.save_path = save_path
-	table.sound = false
+	table.settings_path = settings_path
 	root.add_child(table)
 	await process_frame
 	await process_frame
+
+
+func test_migration() -> void:
+	if OS.has_feature("windows"):
+		var roaming := OS.get_environment("APPDATA").replace("\\","/")
+		verify(SaveFile.directory()==roaming.path_join("Crownfall"),"Windows save directory")
+	var legacy := "user://legacy-test-%d" % OS.get_process_id()
+	var folder := ProjectSettings.globalize_path("user://profile-test-%d" % OS.get_process_id())
+	DirAccess.make_dir_recursive_absolute(legacy)
+	var old_save := legacy.path_join("autosave.json")
+	var old_settings := legacy.path_join("settings.json")
+	var new_save := folder.path_join("autosave.json")
+	var new_settings := folder.path_join("settings.json")
+	Autosave.write(old_save,["e2e4"],-1,2)
+	SaveFile.write(old_settings,{"time_control":"5+3"})
+	SaveFile.prepare_directory(folder,legacy)
+	verify(Autosave.read(new_save).get("difficulty")==2,"migrate unfinished game")
+	verify(SaveFile.read(new_settings).get("time_control")=="5+3","migrate settings")
+	verify(not FileAccess.file_exists(old_save) and not FileAccess.file_exists(old_settings),
+		"retire old save paths")
+	Autosave.write(old_save,["d2d4"],0,1)
+	SaveFile.prepare_directory(folder,legacy)
+	verify(Autosave.read(new_save).get("difficulty")==2 and Autosave.read(old_save+".bak").get("difficulty")==1,
+		"keep current game and back up conflicting legacy save")
+	Autosave.write(new_save,[],0,1)
+	SaveFile.prepare_directory(folder,legacy)
+	verify(not FileAccess.file_exists(new_save),"cleared autosave stays cleared")
+	DirAccess.remove_absolute(old_save+".bak")
+	DirAccess.remove_absolute(new_settings)
+	DirAccess.remove_absolute(legacy)
+	DirAccess.remove_absolute(folder)
 
 
 func test_replay() -> void:
@@ -51,12 +84,91 @@ func test_replay() -> void:
 		verify(Autosave.read(save_path).is_empty(),"reject invalid save "+invalid)
 
 
+func test_settings() -> void:
+	await open_table()
+	verify(table.sound and table.menu_computer and table.menu_color==1 and table.menu_level==1
+		and table.menu_time=="Unlimited" and not table.menu_evaluate,"first launch defaults")
+	verify(table.music_volume==80 and table.effects_volume==80,"original mix without a settings file")
+	var volume: Rect2 = table.hud.hits.volume
+	var mute: Rect2 = table.hud.hits.sound
+	verify(volume.position.y>=table.hud.hits.confirm.end.y and mute.position.y==volume.position.y,
+		"audio controls share the row below Start game")
+	table._action("volume")
+	await process_frame
+	await process_frame
+	verify(table.hud.volume_box.end.y<=volume.position.y and table.hud.hits.volume==volume
+		and table.hud.hits.sound==mute,"sliders open above the stationary audio controls")
+	var bar: Rect2 = table.hud.hits.music_volume
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.position = bar.position+Vector2(0,bar.size.y*.5)
+	mouse.pressed = true
+	table._input(mouse)
+	mouse.pressed = false
+	table._input(mouse)
+	await open_table()
+	verify(table.music_volume==0 and table.effects_volume==80 and table.sound,
+		"slider release alone saves the new mix")
+	table._set_volume("effects_volume",47)
+	for action in ["black","level3","time_5+3","evaluate","sound"]:
+		table._action(action)
+	await open_table()
+	verify(not table.sound and not table.menu_music.playing,"restore mute before menu music starts")
+	verify(table.music_volume==0 and table.effects_volume==47,"master mute preserves both levels")
+	verify(table.menu_computer and table.menu_color==-1 and table.menu_level==3
+		and table.menu_time=="5+3" and table.menu_evaluate,"remember choices before starting")
+	table._action("local")
+	table._action("confirm")
+	await open_table()
+	verify(table.hud.modal=="new" and not table.menu_computer and table.menu_time=="5+3",
+		"local preferences survive without any moves")
+	table._action("computer")
+	verify(table.menu_color==-1 and table.menu_level==3 and table.menu_evaluate,
+		"local play keeps computer choices")
+
+	# An unfinished game owns its rules, even if the next game's setup differs.
+	verify(Autosave.write(save_path,["e2e4"],0,1),"create separate local match")
+	await open_table()
+	verify(table.hud.modal=="resume" and table.computer_side==0 and table.clock.preset=="Unlimited",
+		"preferences leave the saved match intact")
+	var new_game: Rect2 = table.hud.hits.new
+	verify(new_game.size.x==table.hud.hits.resume.size.x and new_game.end.y<=volume.position.y
+		and table.hud.hits.volume==volume and table.hud.hits.sound==mute,
+		"audio controls sit below the full-width New game button")
+	table._action("new")
+	await process_frame
+	await process_frame
+	verify(table.hud.hits.cancel==new_game and table.hud.hits.volume.position.y>=new_game.end.y,
+		"Back to saved game uses the same full-width row above volume")
+	verify(table.menu_computer and table.menu_time=="5+3","new game uses preferences")
+	table._set_volume("music_volume",62)
+	for action in ["local","time_1+1","sound","cancel"]:
+		table._action(action)
+	await open_table()
+	verify(table.menu_computer and table.menu_time=="5+3" and table.sound,
+		"cancel restores setup but keeps the sound change")
+	verify(table.music_volume==62 and table.effects_volume==47,"volume survives cancel and reopening")
+	DirAccess.remove_absolute(save_path)
+
+	SaveFile.write(settings_path,{"computer":"false","color":0,"difficulty":1.5,
+		"time_control":"obsolete","evaluate_moves":1,"sound":false,"music_volume":"quiet","effects_volume":120})
+	await open_table()
+	verify(table.menu_computer and table.menu_color==1 and table.menu_level==1
+		and table.menu_time=="Unlimited" and not table.menu_evaluate and not table.sound,
+		"ignore invalid choices independently")
+	verify(table.music_volume==80 and table.effects_volume==80,"invalid volumes fall back safely")
+	DirAccess.remove_absolute(settings_path)
+
+
 func run() -> void:
 	Engine.time_scale = 6
 	Engine.max_fps = 90
+	test_migration()
+	await test_settings()
 	test_replay()
 	await open_table()
 	verify(table.hud.modal=="new","broken save falls back to setup")
+	table._action("sound")
 	table._action("local")
 	table._action("confirm")
 	for move in ["e2e4","d7d5","e4d5"]:
@@ -83,5 +195,6 @@ func run() -> void:
 	verify(not FileAccess.file_exists(save_path) and table.game.history.is_empty(),"confirmed restart retires save")
 	await open_table()
 	verify(table.hud.modal=="new","no stale game at next launch")
+	DirAccess.remove_absolute(settings_path)
 	print("Autosave: ",failures," failures")
 	quit(failures)
