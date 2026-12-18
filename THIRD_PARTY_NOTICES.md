@@ -4,7 +4,7 @@
 
 Copyright © 2004–2026 The Stockfish developers. [Stockfish](https://stockfishchess.org/) is a UCI chess engine derived from Glaurung 2.1. See the [full list of authors](https://github.com/official-stockfish/Stockfish/blob/sf_19/AUTHORS).
 
-Castlemate runs Stockfish as a separate process. The Windows release includes the unmodified [Stockfish 19 Windows x64 archive](https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-windows-x86-64-universal.zip), including the executable, source, build scripts, authors and license. The [source at tag sf_19](https://github.com/official-stockfish/Stockfish/tree/sf_19) is also pinned in `third_party/stockfish`.
+Warbanner Chess runs Stockfish as a separate process. The Windows release includes the unmodified [Stockfish 19 Windows x64 archive](https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-windows-x86-64-universal.zip), including the executable, source, build scripts, authors and license. The [source at tag sf_19](https://github.com/official-stockfish/Stockfish/tree/sf_19) is also pinned in `third_party/stockfish`.
 
 Stockfish is distributed without warranty under the [GNU General Public License, version 3 or any later version](LICENSE). You may copy, modify and redistribute it under those terms.
 
@@ -12,7 +12,7 @@ Stockfish credits the [Leela Chess Zero project](https://storage.lczero.org/file
 
 ## Chess openings
 
-The [Lichess chess-openings dataset](https://github.com/lichess-org/chess-openings/tree/48a8c0e733facfdc9a3723fe882e51ec28014074) is available under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). Castlemate's [offline opening list](game/openings.json) maps each position to its English name. To refresh it, use the `epd` and `name` columns of the project's `dist/all.tsv` as JSON keys and values.
+The [Lichess chess-openings dataset](https://github.com/lichess-org/chess-openings/tree/48a8c0e733facfdc9a3723fe882e51ec28014074) is available under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). The [offline opening list](game/openings.json) in Warbanner Chess maps each position to its English name. To refresh it, use the `epd` and `name` columns of the project's `dist/all.tsv` as JSON keys and values.
 
 ## Godot Engine
 
@@ -22,4 +22,4 @@ Copyright © 2014–present Godot Engine contributors. Copyright © 2007–2014 
 
 ## Kenney audio
 
-Castlemate's movement and attack sounds mix samples from [Impact Sounds](https://kenney.nl/assets/impact-sounds) and [RPG Audio](https://kenney.nl/assets/rpg-audio) by Kenney. The original samples remain available under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). The [asset license](LICENSE-ASSETS) covers Castlemate's original contributions to the mixes.
+The movement and attack sounds in Warbanner Chess mix samples from [Impact Sounds](https://kenney.nl/assets/impact-sounds) and [RPG Audio](https://kenney.nl/assets/rpg-audio) by Kenney. The original samples remain available under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). The [asset license](LICENSE-ASSETS) covers our original contributions to the mixes.

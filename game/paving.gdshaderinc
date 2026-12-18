@@ -49,6 +49,10 @@ vec3 paving(vec2 xy, vec3 micro, out vec2 slope) {
 	if (!board) {
 		// Stagger the courses of smaller paving blocks beyond the board.
 		size = garden ? vec2(.59,.59) : (coast ? vec2(.78,.52) : vec2(.58,.32));
+		if (coast && edge>6.46) {
+			size = vec2(.47,.34);
+			uv = mat2(vec2(.7071,.7071),vec2(-.7071,.7071))*uv;
+		}
 		uv /= size;
 		uv.x += .5*mod(floor(uv.y),2.);
 	}
@@ -75,6 +79,14 @@ vec3 paving(vec2 xy, vec3 micro, out vec2 slope) {
 	} else {
 		base = coast ? mix(vec3(.48,.384,.259),vec3(.67,.621,.506),tone)
 		             : mix(vec3(.142,.123,.11),vec3(.32,.273,.217),tone);
+		if (coast && edge>6.46) {
+			// Dark volcanic paving with pale marble approaches to the porticoes.
+			float along = min(abs(xy.x),abs(xy.y));
+			base = mix(vec3(.118,.103,.09),vec3(.27,.25,.23),tone);
+			if (along<1.33) base *= vec3(1.75,1.6,1.38);
+			if (abs(along-1.33)<.087) base = vec3(.41,.205,.116);
+			if (abs(abs(along-1.33)-.09)<.025) base = vec3(.65,.515,.336);
+		}
 	}
 	if (!garden) {
 		float fissure = texture(drifts,xy*.31+chip).b;
@@ -90,11 +102,9 @@ vec3 paving(vec2 xy, vec3 micro, out vec2 slope) {
 		base = inlay(along,edge-4.)*(.78+.46*vein+.52*grit);
 		slope = (micro.xy-.5)*.36;
 	}
-	if (coast && edge>5.25) {
-		float shore = coastline(vec2(xy.x,-xy.y));
-		float broken = smoothstep(-.91,-.24,shore+.44*grit+.31*vein);
-		base = mix(base,vec3(.25,.235,.194)*(.27+vein+.77*micro.b),broken);
-		base *= 1.-.68*smoothstep(-.24,.02,shore);
+	if (coast && abs(edge-6.34)<.12) {
+		float band = abs(edge-6.34);
+		base = (band<.075 ? vec3(.226,.093,.06) : vec3(.6,.481,.34))*(.7+.42*vein+.21*grit);
 	}
 	return base;
 }

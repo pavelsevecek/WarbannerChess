@@ -4,7 +4,6 @@ uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool outcrop = false;
 uniform bool snow = false;
 uniform bool sandstone = false;
-uniform bool basalt = false;
 varying vec3 position;
 varying float foreground;
 varying float up;
@@ -16,14 +15,13 @@ void vertex() {
 }
 
 void fragment() {
-	if (outcrop && foreground>0.) discard;
+	if (outcrop && cutaway_pixel(FRAGCOORD.xy,smoothstep(-.68,0.,foreground))) discard;
 	// Project the grain across the rock faces, including the sloping sides.
 	vec2 p = position.xz + position.y*vec2(.42,-.72);
 	vec3 silica = texture(grain,2.36*p).rgb;
 	vec3 grit = texture(grain,6.4*p.yx).rgb;
 	float bands = sin(position.y*127. + position.x*31. + silica.b*5.);
 	vec3 tint = sandstone ? vec3(.39,.16,.078) : vec3(.191,.176,.151);
-	if (basalt) tint = vec3(.075,.078,.088);
 	if (outcrop) {
 		// Sedimentary bands follow the same strata across broken slabs.
 		float erosion = texture(grain,p*.21).b;

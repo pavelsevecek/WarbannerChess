@@ -5,9 +5,11 @@ signal piece_sound(cue: StringName)
 
 const Chess = preload("res://game/chess.gd")
 const Torches = preload("res://game/torches.gd")
+const BoardOccluder = preload("res://game/board_occluder.gd")
+# Keep the original "coast" and "volcanic" keys in saved matches and settings.
 const ENVIRONMENTS := {
 	"forest":"Forest", "desert":"Desert", "tundra":"Snowy tundra",
-	"coast":"Coastal ruins", "castle":"Castle courtyard", "volcanic":"Volcanic mountains",
+	"coast":"Roman forum", "castle":"Castle courtyard", "volcanic":"Japanese temple garden",
 	"garden":"Persian palace garden",
 }
 const ARMIES = {
@@ -72,6 +74,7 @@ const MOUNTED_IMPACT := 24.
 const BOW_TURN := -22.*PI/180.
 const BOW_REACH := 1.20
 const DIST := 27.
+const CUTAWAY_SECONDS := .18
 var panel_width := 0.
 var pieces := {}
 var _piece_sets: Dictionary[int,String] = {1:"knights", -1:"knights"}
@@ -94,7 +97,12 @@ var sovereign := {}
 var king_portraits := {}
 var earth := ShaderMaterial.new()
 var _scree := ShaderMaterial.new()
+var _temple := ShaderMaterial.new()
 var _scenery: Dictionary[MeshInstance3D,Array] = {}
+var _occluders: Dictionary[MeshInstance3D,BoardOccluder] = {}
+var _buildings: Dictionary[MeshInstance3D,Vector3] = {}
+var _cutaway: Dictionary[MeshInstance3D,float] = {}
+var _fading: Dictionary[MeshInstance3D,bool] = {}
 var environment := "forest":
 	set(value):
 		if value not in ENVIRONMENTS or value==environment:
@@ -189,6 +197,7 @@ func _ready() -> void:
 	add_child(camera)
 	camera.current=true
 	camera.near=.2
+	camera.far=85.
 	_lights()
 	get_window().size_changed.connect(_resize)
 	_resize()
@@ -205,6 +214,15 @@ func _resize() -> void:
 	frame()
 
 
+func _foliage(atlas: Texture2D, grain: Texture2D, cherry := false) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://game/sakura.gdshader")
+	mat.set_shader_parameter("grain",grain)
+	mat.set_shader_parameter("atlas",atlas)
+	mat.set_shader_parameter("cherry",cherry)
+	return mat
+
+
 func _battlefield() -> void:
 	var board := preload("res://assets/board.glb").instantiate()
 	add_child(board)
@@ -217,8 +235,18 @@ func _battlefield() -> void:
 	earth.set_shader_parameter("drifts",preload("res://assets/drifts.png"))
 	var grain := preload("res://assets/field_grain.png")
 	earth.set_shader_parameter("grain",grain)
-	_sea(grain)
+	_temple.shader = preload("res://game/masonry.gdshader")
+	_temple.set_shader_parameter("grain",grain)
+	var blossoms := _foliage(preload("res://assets/blossoms.png"),grain,true)
+	var cedars := _foliage(preload("res://assets/cedars.png"),grain)
+	var azaleas := _foliage(preload("res://assets/canopy.png"),grain)
 	for mesh: MeshInstance3D in board.find_children("*","MeshInstance3D",true,false):
+		var ruin := mesh.name.begins_with("Arch") or mesh.name.begins_with("Pillar")
+		var cypress := mesh.name.begins_with("Cypress")
+		var street := mesh.name in ["ForumNorth","ForumWest","ForumSouth","ForumEast"]
+		var hall := mesh.name in ["TempleNorth","TempleWest","TempleSouth","TempleEast"]
+		var grove := mesh.name.begins_with("Cedars")
+		var cherry := mesh.name.begins_with("Sakura")
 		match mesh.name:
 			"Meadow","Canopy","Grove":
 				_scenery[mesh] = ["forest"]
@@ -226,35 +254,71 @@ func _battlefield() -> void:
 				_scenery[mesh] = ["desert"]
 			"Slate","Sedge":
 				_scenery[mesh] = ["tundra"]
-			"Ruins","Debris","Seagrass":
+			"Debris","ForumWeeds":
 				_scenery[mesh] = ["coast"]
+			_ when ruin or cypress or cherry:
+				_scenery[mesh] = ["volcanic" if cherry else "coast"]
+				_occluders[mesh] = BoardOccluder.new(mesh.mesh)
+			_ when street or hall or grove:
+				_scenery[mesh] = ["coast" if street else "volcanic"]
+				var center := mesh.get_aabb().get_center()
+				# Each grove follows the wall in front of it, even with asymmetric trees.
+				var direction := Vector3(center.x,0,center.z).normalized()
+				_buildings[mesh] = direction.snapped(Vector3.ONE) if grove else direction
 			"Fortress","Court":
 				_scenery[mesh] = ["castle"]
-			"Basalt","Peaks":
+			"TemplePaths","GardenStones","Irises","Azaleas","KoiPonds","CherryPetals":
 				_scenery[mesh] = ["volcanic"]
-			"Palace","PoolEdges","GardenWater","Fountains","GardenBeds","GardenTrees":
+			"Palace","PoolEdges","GardenWater","Fountains","FountainJets","GardenBeds","GardenTrees":
 				_scenery[mesh] = ["garden"]
 			"Markers","Scree":
-				_scenery[mesh] = ["forest","desert","tundra","volcanic"]
+				_scenery[mesh] = ["forest","desert","tundra"]
 			_ when mesh.name in ["Outworks","Brushwood","Camp_N","Camp_S"] or mesh.name.begins_with("Standard"):
 				_scenery[mesh] = ["forest","desert","tundra"]
 		if mesh.name == "Field":
 			mesh.material_override = earth
-		elif mesh.name=="GardenWater":
+		elif hall or mesh.name=="TemplePaths":
+			mesh.material_override = _temple
+		elif cherry or grove or mesh.name=="Azaleas":
+			mesh.material_override = blossoms if cherry else (cedars if grove else azaleas)
+			mesh.custom_aabb = mesh.get_aabb().grow(.1)
+		elif mesh.name=="GardenStones":
+			var granite := ShaderMaterial.new()
+			granite.shader = preload("res://game/garden_stone.gdshader")
+			granite.set_shader_parameter("grain",grain)
+			mesh.material_override = granite
+		elif mesh.name=="CherryPetals":
+			var petals := ShaderMaterial.new()
+			petals.shader = preload("res://game/petals.gdshader")
+			mesh.material_override = petals
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mesh.custom_aabb = mesh.get_aabb().grow(.46)
+		elif mesh.name=="KoiPonds":
+			var pond := ShaderMaterial.new()
+			pond.shader = preload("res://game/pond.gdshader")
+			pond.set_shader_parameter("grain",grain)
+			mesh.material_override = pond
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif mesh.name in ["GardenWater","FountainJets"]:
 			var water := ShaderMaterial.new()
-			water.shader = preload("res://game/fountain.gdshader")
+			if mesh.name=="FountainJets":
+				water.shader = preload("res://game/fountain_jets.gdshader")
+				mesh.custom_aabb = mesh.get_aabb().grow(.12)
+				# Keep the small spray quads intact until they recede from view.
+				mesh.lod_bias = 6.
+			else:
+				water.shader = preload("res://game/fountain.gdshader")
 			water.set_shader_parameter("grain",grain)
 			mesh.material_override = water
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		elif mesh.name in ["Ruins","Debris","Fortress","Court","Basalt","Peaks",
+		elif ruin or street or mesh.name in ["Debris","Fortress","Court",
 				"Palace","PoolEdges","Fountains","GardenBeds"]:
 			var masonry := ShaderMaterial.new()
 			masonry.shader = preload("res://game/masonry.gdshader")
 			masonry.set_shader_parameter("grain",grain)
-			masonry.set_shader_parameter("basalt",mesh.name in ["Basalt","Peaks"])
 			masonry.set_shader_parameter("fountain",mesh.name=="Fountains")
-			if mesh.name in ["Fortress","Ruins","Peaks","Palace"]:
-				masonry.set_shader_parameter("cutaway",7. if mesh.name=="Peaks" else 3.6)
+			if mesh.name in ["Fortress","Palace"]:
+				masonry.set_shader_parameter("cutaway",3.6)
 			mesh.material_override = masonry
 		elif mesh.name in ["Scree","Sandstone","Slate"]:
 			var stone := _scree if mesh.name=="Scree" else ShaderMaterial.new()
@@ -265,7 +329,7 @@ func _battlefield() -> void:
 			mesh.material_override = stone
 		elif mesh.name in ["Outworks","Brushwood"]:
 			mesh.material_override = siege_materials[1]
-		elif mesh.name.begins_with("Standard") or mesh.name in ["Meadow","Scrub","Sedge","Seagrass"]:
+		elif mesh.name.begins_with("Standard") or mesh.name in ["Meadow","Scrub","Sedge","ForumWeeds","Irises"]:
 			var mat := ShaderMaterial.new()
 			mat.shader = preload("res://game/wind.gdshader")
 			var team := -1 if mesh.name.begins_with("Standard_N") else 1
@@ -273,49 +337,76 @@ func _battlefield() -> void:
 			mat.set_shader_parameter("banner",mesh.name.begins_with("Standard"))
 			mesh.material_override = mat
 			mesh.custom_aabb = mesh.get_aabb().grow(.12)
-		elif mesh.name in ["Canopy","Grove","Camp_N","Camp_S","Palms","GardenTrees"]:
+		elif cypress or mesh.name in ["Canopy","Grove","Camp_N","Camp_S","Palms","GardenTrees"]:
 			var backdrop := ShaderMaterial.new()
 			backdrop.shader = preload("res://game/backdrop.gdshader")
 			var atlas: Texture2D = materials[-1 if mesh.name=="Camp_N" else 1].albedo_texture
 			if mesh.name=="Canopy":
 				atlas = preload("res://assets/canopy.png")
 				backdrop.set_shader_parameter("foliage",true)
-			elif mesh.name in ["Palms","GardenTrees"]:
+			elif cypress or mesh.name in ["Palms","GardenTrees"]:
 				backdrop.set_shader_parameter("palms",true)
+				backdrop.set_shader_parameter("cutaway",not cypress)
 			backdrop.set_shader_parameter("atlas",atlas)
 			mesh.material_override = backdrop
 	_apply_environment()
 
 
-func _sea(grain: Texture2D) -> void:
-	var sea := MeshInstance3D.new()
-	sea.name = "Sea"
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(900,900)
-	sea.mesh = plane
-	sea.position.y = -.34
-	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var water := ShaderMaterial.new()
-	water.shader = preload("res://game/sea.gdshader")
-	water.set_shader_parameter("grain",grain)
-	sea.material_override = water
-	add_child(sea)
-	_scenery[sea] = ["coast"]
+func _set_cutaway(mesh: MeshInstance3D, amount: float) -> void:
+	_cutaway[mesh] = amount
+	mesh.visible = amount<1.
+	mesh.set_instance_shader_parameter(&"cutaway_fade",smoothstep(0.,1.,amount))
+
+
+func _target_cutaway(mesh: MeshInstance3D, hidden: bool, immediate: bool) -> void:
+	if immediate:
+		_set_cutaway(mesh,float(hidden))
+	elif _cutaway[mesh]==float(hidden):
+		_fading.erase(mesh)
+	else:
+		_fading[mesh] = hidden
+
+
+func _process(delta: float) -> void:
+	# Keep fading after the orbit stops. Reversals continue from the current
+	# opacity, even if several camera updates arrive in a single frame.
+	if _fading.is_empty():
+		return
+	for mesh: MeshInstance3D in _fading.keys():
+		var target := float(_fading[mesh])
+		var amount := move_toward(_cutaway[mesh],target,delta/CUTAWAY_SECONDS)
+		_set_cutaway(mesh,amount)
+		if amount==target:
+			_fading.erase(mesh)
+
+
+func _frame_scenery(immediate := false) -> void:
+	if environment not in ["coast","volcanic"]:
+		return
+	var eye := camera.position
+	for mesh in _buildings:
+		if environment in _scenery[mesh]:
+			# Look through the near buildings once outside the courtyard.
+			var hidden := _buildings[mesh].dot(eye)>=(9. if environment=="volcanic" else 11.5)
+			_target_cutaway(mesh,hidden,immediate)
+	for mesh in _occluders:
+		if environment in _scenery[mesh]:
+			_target_cutaway(mesh,_occluders[mesh].obstructs_board(eye),immediate)
 
 
 func _apply_environment() -> void:
-	# Keep the water visible to the horizon even at the lowest camera angle.
-	camera.far = 400. if environment=="coast" else 85.
-	env.ssr_enabled = environment=="garden"
+	env.ssr_enabled = environment in ["garden","volcanic"]
 	# Keep the same Field and its move, hover and hint uniforms across changes.
+	_fading.clear()
+	_cutaway.clear()
 	for mesh in _scenery:
 		mesh.visible = environment in _scenery[mesh]
+	_frame_scenery(true)
 	for landscape in ENVIRONMENTS:
 		if landscape!="forest":
 			earth.set_shader_parameter(landscape,landscape==environment)
 	_scree.set_shader_parameter("snow",environment=="tundra")
 	_scree.set_shader_parameter("sandstone",environment=="desert")
-	_scree.set_shader_parameter("basalt",environment=="volcanic")
 
 
 func _lights() -> void:
@@ -329,8 +420,6 @@ func _lights() -> void:
 	env.tonemap_white = 4.
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 32.
-	env.fog_depth_end = 47.
 	env.fog_density = .92
 	env.fog_sky_affect = .05
 	env.ssao_enabled = true
@@ -361,6 +450,8 @@ func _apply_lighting() -> void:
 	sky.ground_horizon_color = Color("354972") if night else Color("ceb495")
 	sky.ground_bottom_color = Color("14172c") if night else Color("36303a")
 	env.fog_light_color = Color("243758") if night else Color("b4b4a4")
+	env.fog_depth_begin = 32.
+	env.fog_depth_end = 47.
 	env.ambient_light_energy = .54 if night else .38
 	env.glow_enabled = night
 	key.rotation_degrees = Vector3(-51,-56,0) if night else Vector3(-38,-56,0)
@@ -388,8 +479,9 @@ func _apply_lighting() -> void:
 			key.light_energy = 2.
 			key.shadow_blur = 1.4
 	elif environment=="coast":
-		env.fog_light_color = Color("1a4260") if night else Color("a1d5dc")
-		sky.sky_horizon_color = Color("234e70") if night else Color("c3e7ec")
+		env.fog_depth_end = 55.
+		env.fog_light_color = Color("243050") if night else Color("c9b6a6")
+		sky.sky_horizon_color = Color("253556") if night else Color("ffdfbc")
 		sky.ground_horizon_color = sky.sky_horizon_color
 		if not night:
 			sky.sky_top_color = Color("457fae")
@@ -401,13 +493,14 @@ func _apply_lighting() -> void:
 			key.light_color = Color("ffdcaa")
 			key.rotation_degrees.x = -54.
 	elif environment=="volcanic":
-		env.fog_light_color = Color("34334c") if night else Color("99a2b0")
+		env.fog_light_color = Color("323152") if night else Color("ebcbd0")
+		env.fog_depth_end = 57.
+		sky.sky_horizon_color = Color("514776") if night else Color("ffe2db")
 		if not night:
-			sky.sky_top_color = Color("576d8c")
-			sky.sky_horizon_color = Color("fbc49a")
-			key.light_color = Color("ffd4a9")
-			key.rotation_degrees.x = -33.
-			rim.light_energy = 1.05
+			sky.sky_top_color = Color("6496c8")
+			key.light_color = Color("fff1de")
+			key.rotation_degrees = Vector3(-58,-37,0)
+			key.shadow_blur = 1.3
 	elif environment=="garden":
 		env.fog_light_color = Color("243859") if night else Color("efceac")
 		sky.sky_horizon_color = Color("587abc") if night else Color("c3e5f8")
@@ -418,12 +511,13 @@ func _apply_lighting() -> void:
 			key.light_color = Color("ffe8be")
 			key.rotation_degrees = Vector3(-55,-34,0)
 			key.shadow_blur = 1.25
+	_temple.set_shader_parameter("lit",night)
 	if night and not torches:
 		torches = Torches.new()
 		add_child(torches)
 		torches.setup(siege_materials[1])
 	if torches:
-		torches.set_lanterns(environment=="garden")
+		torches.set_environment(environment)
 		torches.visible = night
 		torches.set_process(night)
 
@@ -439,6 +533,7 @@ func frame() -> void:
 	camera.look_at(target)
 	var near_h := view_height*camera.near/DIST
 	camera.set_frustum(near_h,Vector2(near_h*.5*panel_width/size.y,0),camera.near,camera.far)
+	_frame_scenery()
 	if night:
 		torches.frame(camera.position)
 

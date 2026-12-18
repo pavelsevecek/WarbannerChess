@@ -8,7 +8,7 @@ const SETTINGS = "settings.json"
 
 static func directory() -> String:
 	# On Windows the OS data directory is %APPDATA%. Keep engine caches in user://.
-	return OS.get_data_dir().path_join("Castlemate") if OS.has_feature("windows") else "user://"
+	return OS.get_data_dir().path_join("Warbanner Chess") if OS.has_feature("windows") else "user://"
 
 
 static func prepare_directory(folder: String, legacy: String) -> void:

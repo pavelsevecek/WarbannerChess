@@ -1,4 +1,4 @@
-"""Mix Castlemate's moves and attacks. See README for the two Kenney CC0 packs."""
+"""Mix movement and attack sounds for Warbanner Chess. See README for the two Kenney CC0 packs."""
 
 from functools import lru_cache
 from pathlib import Path

@@ -107,6 +107,19 @@ func check_no_undo() -> void:
 		"Ctrl+Z and the undo action preserve campaign moves and position")
 
 
+func check_challenge_buttons(wins: int, active := false) -> void:
+	var screen := Rect2(Vector2.ZERO,table.hud.size)
+	for section in 21:
+		var index := section*10
+		var key := "challenge_"+str(index)
+		var enabled := index>wins and not active
+		verify(table.hud.hits.has(key)==enabled,"challenge availability for game %d" % (index+1))
+		if table.hud.hits.has(key):
+			var box: Rect2 = table.hud.hits[key]
+			verify(screen.encloses(box) and table.hud.action_at(box.get_center())==key,
+				"visible and clickable "+key)
+
+
 func test_setup_and_resume() -> void:
 	await open_table()
 	verify(table.hud.hits.has("campaign"),"new game offers campaign")
@@ -120,6 +133,13 @@ func test_setup_and_resume() -> void:
 	await process_frame
 	verify(table.hud.modal=="campaign_setup","saved game offers campaign setup")
 	verify(table.hud.ARMY_LABELS.knights=="English","castle army uses the English label")
+	verify(Campaign.TIERS==["Easy","Medium","Hard"] and Campaign.TOTAL==210,"three tiers of 70 games")
+	var opponents := ["celts","egyptians","vikings","romans","knights","eastern","japanese"]
+	for section in 21:
+		var target := Campaign.step(section*10)
+		verify(target.elo==400+100*section and target.army==opponents[section%7] and target.tier==section/7,
+			"tier, army and Elo at the start of section %d" % (section+1))
+	check_challenge_buttons(0)
 	for army: String in Stage.ARMIES:
 		verify(table.hud.hits.has("army_"+army),"player can choose "+army)
 	for preset: String in MatchClock.PRESETS:
@@ -128,7 +148,7 @@ func test_setup_and_resume() -> void:
 	await click("time_3+2")
 	await click("campaign_play")
 	verify(table.campaign_index==0 and table.computer_side==-1 and table.clock.preset=="3+2"
-		and table.clock.is_running(),"campaign starts as White on the chosen clock")
+		and table.clock.is_running() and table.campaign_level.elo==400,"start at 400 Elo on the chosen clock")
 	var saved := Campaign.read(campaign_path)
 	verify(saved and saved.army=="eastern","army saved before the first move")
 	await table.execute(table.game.find_uci("e2e4"))
@@ -153,6 +173,7 @@ func test_setup_and_resume() -> void:
 	verify(table.hud.modal=="campaign" and not table.clock.is_running()
 		and not table.hud.hits.has("army_eastern") and not table.hud.hits.has("time_3+2"),
 		"progress pauses the game without reopening setup")
+	check_challenge_buttons(0)
 	await click("cancel")
 	verify(table.clock.is_running(),"return to the current game restarts the clock")
 	var board: PackedInt32Array = table.game.board
@@ -188,6 +209,7 @@ func check_result(wins: int, resumed := false) -> void:
 	await process_frame
 	verify(table.hud.modal=="campaign" and table.hud.hits.has("campaign_play")==(wins<Campaign.TOTAL),
 		"result opens progress with the appropriate next action")
+	check_challenge_buttons(wins)
 	verify(table._ungraded.is_empty() and table._review_position==null
 		and table.game.history.all(func(entry): return not entry.has("grade")),
 		"campaign analysis waits for Review game")
@@ -281,16 +303,16 @@ func test_challenge() -> void:
 	await click("campaign")
 	var original: PackedInt32Array = table.game.board
 	var remaining: Dictionary = table.clock.remaining.duplicate()
-	await click("challenge_50")
+	await click("challenge_90")
 	verify(table.hud.modal=="challenge" and table.campaign.challenge==-1,"confirm before skipping ahead")
 	await click("cancel")
 	verify(table.hud.modal=="campaign" and table.game.board==original,"cancel keeps the current match")
-	await click("challenge_50")
+	await click("challenge_90")
 	await click("campaign_play")
-	verify(table.campaign_index==50 and table.campaign.challenge==50 and table.campaign.wins==1
-		and table.clock.preset=="3+2" and table.stage.environment=="tundra"
+	verify(table.campaign_index==90 and table.campaign.challenge==90 and table.campaign.wins==1
+		and table.clock.preset=="3+2" and table.stage.environment=="tundra" and table.campaign_level.elo==1300
 		and table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="vikings",
-		"challenge game 51 without awarding progress")
+		"challenge the Medium Vikings in game 91 without awarding progress")
 	await table.execute(table.game.find_uci("e2e4"))
 	await wait_for_opponent(2)
 	await check_no_undo()
@@ -306,10 +328,10 @@ func test_challenge() -> void:
 	await click("campaign")
 	await process_frame
 	await process_frame
-	verify(not table.hud.hits.has("challenge_150"),"no nested challenge")
+	check_challenge_buttons(1,true)
 	await check_archive(0,"Checkmate",true)
 	await click("campaign_play")
-	verify(table.campaign_index==50 and table.game.board==challenge,"resume the challenge after restarting")
+	verify(table.campaign_index==90 and table.game.board==challenge,"resume the challenge after restarting")
 	table._action("resign")
 	table._action("confirm_resign")
 	await check_result(1,true)
@@ -326,46 +348,46 @@ func test_challenge() -> void:
 	verify(table.campaign_index==1 and table.game.board==original and table.clock.is_running()
 		and table.computer_side==1 and table.stage.environment=="forest","return to the interrupted game")
 	table._action("campaign")
-	await click("challenge_50")
+	await click("challenge_90")
 	await click("campaign_play")
 	for move in "e2e4 f7f6 d2d4 g7g5 d1h5".split(" "):
 		await table.execute(table.game.find_uci(move))
-	await check_result(51)
-	verify(not table.hud.hits.has("challenge_25") and table.hud.hits.has("challenge_75"),
-		"only later chapters can be challenged")
-	verify(table.hud.hits.has("review_50") and not table.hud.hits.has("review_1")
-		and not table.hud.hits.has("review_49"),"archive the challenge win without inventing skipped games")
+	await check_result(91)
+	verify(table.hud.hits.has("review_90") and not table.hud.hits.has("review_1")
+		and not table.hud.hits.has("review_89"),"archive the challenge win without inventing skipped games")
 	await check_archive(0)
 	await click("cancel")
-	verify(table.campaign_index==50 and table.stage.environment=="tundra" and table.move_grade(0)=="Analyzing…",
+	verify(table.campaign_index==90 and table.stage.environment=="tundra" and table.move_grade(0)=="Analyzing…",
 		"Review game still analyzes the latest victory after opening an earlier win")
 	table._action("campaign")
 	await click("campaign_play")
-	verify(table.campaign_index==51 and table.campaign.challenge==-1 and table.computer_side==1
-		and table.stage.piece_set(1)=="vikings","continue with game 52 as Black")
+	verify(table.campaign_index==91 and table.campaign.challenge==-1 and table.computer_side==1
+		and table.stage.piece_set(1)=="vikings","continue with game 92 as Black")
 
 
-func test_chapter_change() -> void:
+func test_tier_change() -> void:
 	table.free()
 	table = null
 	var campaign := Campaign.new("knights","5+3")
-	campaign.wins = Campaign.PER_CHAPTER-1
-	verify(campaign.save(campaign_path),"save before the last game in the forest")
+	campaign.wins = 69
+	verify(campaign.save(campaign_path),"save before the last Easy game")
 	await open_table()
 	await click("campaign")
 	await click("campaign_play")
-	await table.execute(table.game.find_uci("e2e4"))
-	table.clock.remaining[-1] = 0
-	verify(table._tick_clock() and table.game.winner==1,"Stockfish flags in game 25")
-	await check_result(25)
+	await wait_for_opponent(1)
+	verify(table.stage.piece_set(1)=="japanese" and not table.stage.night,"finish Easy as Black by day")
+	await table.execute(table.game.moves[0])
+	table.clock.remaining[1] = 0
+	verify(table._tick_clock() and table.game.winner==-1,"Stockfish flags in game 70")
+	await check_result(70)
 	await open_table()
 	await click("campaign")
-	await check_archive(24,"Time expired")
+	await check_archive(69,"Time expired")
 	await click("campaign_play")
-	verify(table.campaign_index==25 and table.computer_side==1 and table.clock.preset=="5+3"
-		and table.stage.environment=="desert" and not table.stage.night
-		and table.stage.piece_set(-1)=="knights" and table.stage.piece_set(1)=="egyptians",
-		"game 26 changes opponent, environment and color while keeping daylight")
+	verify(table.campaign_index==70 and table.computer_side==-1 and table.clock.preset=="5+3"
+		and table.stage.environment=="forest" and table.stage.night and table.campaign_level.elo==1100
+		and table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="celts",
+		"game 71 starts Medium against the Celts as White at night")
 
 
 func open_endgame(wins: int, moves: Array) -> void:
@@ -383,25 +405,26 @@ func open_endgame(wins: int, moves: Array) -> void:
 
 
 func test_final_games() -> void:
-	await open_endgame(149,["f2f3","e7e5","g2g4"])
-	verify(table.stage.environment=="garden" and not table.stage.night and table.stage.piece_set(1)=="eastern"
-		and table.stage.piece_set(-1)=="romans" and table.computer_side==1,"game 150 in the garden by day")
+	await open_endgame(199,["f2f3","e7e5","g2g4"])
+	verify(table.stage.environment=="garden" and table.stage.night and table.stage.piece_set(1)=="eastern"
+		and table.stage.piece_set(-1)=="romans" and table.computer_side==1,"game 200 in the garden at night")
 	await table.execute(table.game.find_uci("d8h4"))
-	await check_result(150)
+	await check_result(200)
 	await click("campaign_play")
-	verify(table.campaign_index==150 and table.stage.environment=="volcanic" and table.stage.night
-		and table.stage.piece_set(-1)=="japanese" and table.computer_side==-1,"start the last chapter as White at night")
-	await open_endgame(Campaign.TOTAL-1,["e2e4","f7f6","d2d4","g7g5"])
-	verify(table.stage.environment=="volcanic" and table.stage.night and table.stage.piece_set(-1)=="japanese"
-		and table.stage.piece_set(1)=="romans" and table.campaign_level.elo==2500,"final game targets 2500 Elo")
-	await table.execute(table.game.find_uci("d1h5"))
+	verify(table.campaign_index==200 and table.stage.environment=="volcanic" and not table.stage.night
+		and table.stage.piece_set(-1)=="japanese" and table.computer_side==-1
+		and table.campaign_level.elo==2400,"start the last area as White at 2400 Elo")
+	await open_endgame(209,["f2f3","e7e5","g2g4"])
+	verify(table.stage.environment=="volcanic" and not table.stage.night and table.stage.piece_set(1)=="japanese"
+		and table.stage.piece_set(-1)=="romans" and table.campaign_level.elo==2500,"final game targets 2500 Elo")
+	await table.execute(table.game.find_uci("d8h4"))
 	await check_result(Campaign.TOTAL)
 	await open_table()
 	await click("campaign")
 	await process_frame
 	await process_frame
 	verify(table.campaign.wins==Campaign.TOTAL and not table.hud.hits.has("campaign_play"),
-		"completed campaign has no game 176 after reopening")
+		"completed campaign has no game 211 after reopening")
 	await check_archive(Campaign.TOTAL-1)
 
 
@@ -409,18 +432,51 @@ func test_challenge_from_setup() -> void:
 	await click("new_campaign")
 	await click("army_japanese")
 	await click("time_1+1")
-	await click("challenge_50")
+	await click("challenge_140")
 	await click("campaign_play")
-	verify(table.campaign_index==50 and table.campaign.wins==0 and table.campaign.challenge==50
+	verify(table.campaign_index==140 and table.campaign.wins==0 and table.campaign.challenge==140
+		and table.stage.piece_set(-1)=="celts" and table.campaign_level.elo==1800
 		and table.stage.piece_set(1)=="japanese" and table.clock.preset=="1+1",
-		"start a fresh campaign directly at a later challenge")
+		"start a fresh campaign by challenging the Hard Celts")
 	table._action("resign")
 	table._action("confirm_resign")
 	await check_result(0)
 	await click("campaign_play")
-	verify(table.campaign_index==0 and table.game.history.is_empty() and table.clock.preset=="1+1"
-		and table.stage.piece_set(1)=="japanese" and table.stage.piece_set(-1)=="celts",
+	verify(table.campaign_index==0 and table.campaign_level.elo==400 and table.game.history.is_empty()
+		and table.clock.preset=="1+1" and table.stage.piece_set(1)=="japanese" and table.stage.piece_set(-1)=="celts",
 		"losing the opening challenge leads to game 1 with the chosen settings")
+
+
+func check_opening(expected: String) -> void:
+	await process_frame
+	await process_frame
+	verify(table.hud._opening_text==expected and table.hud._opening_fade==0.,
+		"campaign shows %s at ply %d" % [expected,table.view_ply])
+
+
+func test_openings() -> void:
+	# Play both sides so the opening doesn't depend on the opponent's random replies.
+	for move in ["d2d4","h7h6","g1f3","g8f6"]:
+		await table.execute(table.game.find_uci(move))
+	await check_opening("Queen's Pawn Game")
+	await table.execute(table.game.find_uci("c1f4"))
+	await table.execute(table.game.find_uci("c7c6"))
+	await create_timer(table.hud.OPENING_FADE_SECONDS+.1).timeout
+	verify(table.hud._opening_fade==table.hud.OPENING_FADE_SECONDS,"off-book campaign line fades out")
+	table._action("resign")
+	table._action("confirm_resign")
+	await check_result(0)
+	await click("campaign_play")
+	await table.execute(table.game.find_uci("d2d4"))
+	await table.execute(table.game.find_uci("d7d5"))
+	await check_opening("Queen's Pawn Game")
+	await table.execute(table.game.find_uci("c2c4"))
+	await table.execute(table.game.find_uci("c7c6"))
+	await check_opening("Slav Defense")
+	table._view_history(3)
+	await check_opening("Queen's Gambit")
+	table._action("latest")
+	await check_opening("Slav Defense")
 
 
 func run() -> void:
@@ -433,9 +489,10 @@ func run() -> void:
 	await test_setup_and_resume()
 	await test_results()
 	await test_challenge()
-	await test_chapter_change()
+	await test_tier_change()
 	await test_final_games()
 	await test_challenge_from_setup()
+	await test_openings()
 	table.free()
 	for path in [save_path,settings_path,campaign_path]:
 		DirAccess.remove_absolute(path)

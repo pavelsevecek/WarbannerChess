@@ -8,9 +8,10 @@ from forge import field, image_file
 from terrain import clay_cells, elevation, paths, ramp
 from undergrowth import Meadow, linear
 import oasis
-import coast
+import ruins
+import forum
 import courtyard
-import volcanic
+import temple_garden
 import garden
 
 
@@ -120,7 +121,8 @@ def build():
     crags(True)
     sedge()
     oasis.build()
-    coast.build()
+    ruins.build()
+    forum.build()
     courtyard.build()
-    volcanic.build()
+    temple_garden.build()
     garden.build()

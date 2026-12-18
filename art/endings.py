@@ -1,4 +1,4 @@
-"""Render Castlemate's check and result cues with NumPy and FFmpeg."""
+"""Render the check and result cues for Warbanner Chess with NumPy and FFmpeg."""
 
 from pathlib import Path
 import subprocess

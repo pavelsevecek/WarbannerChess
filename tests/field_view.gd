@@ -9,6 +9,8 @@ func angle(yaw: float, pitch: float, zoom: float, focus: Vector3, label: String)
 	stage.zoom = zoom
 	stage.focus = focus
 	stage.frame()
+	if not stage._fading.is_empty():
+		await create_timer(stage.CUTAWAY_SECONDS).timeout
 	await snapshot("field_"+label)
 
 
@@ -35,17 +37,28 @@ func capture() -> void:
 			if landscape=="garden":
 				table._action("white_eastern")
 				table._action("black_eastern")
+			elif landscape=="volcanic":
+				table._action("white_japanese")
+				table._action("black_japanese")
 			await angle(0.,49.,1.,Vector3.ZERO,landscape)
 			table.select(12)
 			await snapshot("field_"+landscape+"_select")
 			table.select(-1)
 			table._action("night")
 			await snapshot("field_"+landscape+"_night")
+			if landscape=="coast":
+				await angle(-.336,45.25,1.,Vector3.ZERO,"forum_west")
 			if landscape=="garden":
 				await angle(.26,14.,1.,Vector3.ZERO,"garden_lanterns")
 			table._action("day")
 			await angle(0.,14.,1.,Vector3.ZERO,landscape+"_low")
 			await angle(.78,14.,1.,Vector3.ZERO,landscape+"_diagonal")
+			if landscape=="coast":
+				await angle(-1.31,14.,1.,Vector3.ZERO,"forum_west_low")
+			if landscape=="castle":
+				await angle(.06,14.,2.6,Vector3(0,0,-3.8),"castle_gate")
+			if landscape=="volcanic":
+				await angle(PI*.5,14.,1.,Vector3.ZERO,"temple_pagoda")
 			if landscape=="garden":
 				table._action("panel")
 				await create_timer(table.hud.SLIDE_SECONDS).timeout

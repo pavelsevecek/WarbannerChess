@@ -466,8 +466,8 @@ func test_lighting() -> void:
 	click_button("night")
 	verify(stage.night and stage.key.light_energy<daylight,"night softens the main light")
 	var camera := stage.camera.transform
-	const SCENERY := {"desert":"Palms","tundra":"Slate","coast":"Ruins","castle":"Fortress",
-		"volcanic":"Peaks","garden":"Palace","forest":"Meadow"}
+	const SCENERY := {"desert":"Palms","tundra":"Slate","coast":"Debris","castle":"Fortress",
+		"volcanic":"TemplePaths","garden":"Palace","forest":"Meadow"}
 	for landscape in SCENERY:
 		click_button("environment_"+landscape)
 		verify(stage.environment==landscape and stage.night and stage.torches.visible
@@ -479,14 +479,25 @@ func test_lighting() -> void:
 			if name!="forest":
 				verify(stage.earth.get_shader_parameter(name)==(landscape==name),
 					"field material for "+landscape+" after switching")
-		verify(stage.get_node("Sea").visible==(landscape=="coast")
-			and stage.find_child("Outworks",true,false).visible==(landscape in ["desert","tundra","forest"]),
-			"coast and camp scenery in "+landscape)
-		for part in ["GardenTrees","GardenBeds","Fountains","GardenWater","PoolEdges"]:
+		verify(stage.find_child("Outworks",true,false).visible==(landscape in ["desert","tundra","forest"]),
+			"camp scenery in "+landscape)
+		for part in ["ForumWeeds","Cypress0","ArchWest","ArchEast"]:
+			verify(stage.find_child(part,true,false).visible==(landscape=="coast"),
+				"visibility of "+part+" in "+landscape)
+		for part in ["GardenTrees","GardenBeds","Fountains","FountainJets","GardenWater","PoolEdges"]:
 			verify(stage.find_child(part,true,false).visible==(landscape=="garden"),
 				"visibility of "+part+" in "+landscape)
-		verify(stage.torches.flames[0].visible==(landscape!="garden")
-			and stage.torches.fixtures[0].mesh.get_surface_count()==(2 if landscape=="garden" else 1),
+		for part in ["Sakura0","CherryPetals","Irises","Azaleas","KoiPonds","GardenStones"]:
+			verify(stage.find_child(part,true,false).visible==(landscape=="volcanic"),
+				"visibility of "+part+" in "+landscape)
+		for side in ["North","West","South","East"]:
+			var grove := stage.find_child("Cedars"+side,true,false) as MeshInstance3D
+			var hall := stage.find_child("Temple"+side,true,false) as MeshInstance3D
+			verify(grove.visible==hall.visible and (landscape=="volcanic" or not grove.visible),
+				"cedars follow the "+side+" wall in "+landscape)
+		var lanterns: bool = landscape in ["garden","volcanic"]
+		verify(stage.torches.flames[0].visible!=lanterns
+			and stage.torches.fixtures[0].mesh.get_surface_count()==(2 if lanterns else 1),
 			"swap between lanterns and fire baskets in "+landscape)
 	verify(stage.torches.visible and stage.torches.lights.size()==12,"torchlight on all four sides")
 	var armor: MeshInstance3D = pawn.find_children("*","MeshInstance3D",true,false)[0]
@@ -519,6 +530,73 @@ func test_lighting() -> void:
 	await process_frame
 	verify(table.hud.panel_open and table.hud.hits.has("visuals"),"Back returns to the open match sidebar")
 	verify(table.selected==12 and stage.pieces[12]==pawn,"lighting preserves the selected piece")
+
+
+func test_forum() -> void:
+	const ANGLES := {"West":-1.31,"South":0.,"East":PI/2,"North":PI}
+	var stage: Stage = table.stage
+	var previous := stage.environment
+	var yaw := stage.yaw
+	var elevation := stage.elevation
+	var focus := stage.focus
+	var zoom := stage.zoom
+	stage.yaw = 0.
+	stage.elevation = Stage.REST_ELEVATION
+	stage.focus = Vector3.ZERO
+	stage.zoom = 1.
+	stage.frame()
+	stage.environment = "coast"
+	verify(not stage.has_node("Sea") and stage.find_child("ForumNorth",true,false).visible,
+		"the Roman forum opens onto city buildings")
+	var west := stage.find_child("ArchWest",true,false) as MeshInstance3D
+	for pose in [Vector2(-.258,48.5),Vector2(-.336,45.25),Vector2(-1.31,45.)]:
+		stage.yaw = pose.x
+		stage.elevation = pose.y
+		stage.frame()
+		stage._process(Stage.CUTAWAY_SECONDS)
+		verify(west.visible and west.get_instance_shader_parameter("cutaway_fade")==0.,
+			"the west arch clears the board at "+str(pose))
+	stage.elevation = 14.
+	stage.frame()
+	stage._process(.5*Stage.CUTAWAY_SECONDS)
+	verify(west.visible and is_equal_approx(west.get_instance_shader_parameter("cutaway_fade"),.5),
+		"the obstructing arch fades halfway before disappearing")
+	stage.elevation = 45.
+	stage.frame()
+	stage._process(.25*Stage.CUTAWAY_SECONDS)
+	var fading: float = west.get_instance_shader_parameter("cutaway_fade")
+	verify(fading>0. and fading<.5,"reversing the camera continues from the current fade")
+	stage._process(Stage.CUTAWAY_SECONDS)
+	verify(west.visible and west.get_instance_shader_parameter("cutaway_fade")==0.,
+		"the arch finishes fading back after the camera stops")
+	stage.elevation = 14.
+	for direction in ANGLES:
+		stage.yaw = ANGLES[direction]
+		stage.frame()
+		stage._process(Stage.CUTAWAY_SECONDS)
+		for name in ANGLES:
+			verify(stage.find_child("Arch"+name,true,false).visible==(name!=direction),
+				"only the obstructing "+direction+" arch is hidden")
+	stage.zoom = 2.
+	stage.focus = Vector3(0,0,-4)
+	stage.yaw = 2.88
+	stage.frame()
+	stage._process(Stage.CUTAWAY_SECONDS)
+	verify(not stage.find_child("ArchNorth",true,false).visible,
+		"panning past the crown still cuts away the arch spanning the board")
+	stage.elevation = Stage.REST_ELEVATION
+	stage.frame()
+	stage._process(.5*Stage.CUTAWAY_SECONDS)
+	stage.environment = "volcanic"
+	stage._process(Stage.CUTAWAY_SECONDS)
+	verify(not stage.find_child("ArchNorth",true,false).visible,
+		"changing scenery cancels an unfinished fade")
+	stage.yaw = yaw
+	stage.elevation = elevation
+	stage.focus = focus
+	stage.zoom = zoom
+	stage.frame()
+	stage.environment = previous
 
 
 func test_panel() -> void:
@@ -1096,6 +1174,7 @@ func run() -> void:
 	await test_playlist()
 	await test_debug_mode()
 	await test_panel()
+	test_forum()
 	Engine.time_scale=6
 	test_motion()
 	for angle in [0.,1.,PI,4.3]:

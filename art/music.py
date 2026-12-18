@@ -564,7 +564,7 @@ def room(ambient):
 def write(track, path, title, codec):
     subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-f", "f32le", "-ar", str(SR),
                     "-ac", "2", "-i", "-", "-metadata", "title="+title,
-                    "-metadata", "album=Castlemate", *codec, str(path)],
+                    "-metadata", "album=Warbanner Chess", *codec, str(path)],
                    input=track.astype("<f4").tobytes(), check=True)
 
 

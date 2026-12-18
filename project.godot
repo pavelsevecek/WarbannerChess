@@ -1,12 +1,12 @@
-; Castlemate • local chess
+; Warbanner Chess • local chess
 config_version=5
 
 [application]
 
-config/name="Castlemate"
+config/name="Warbanner Chess"
 run/main_scene="res://game/table.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
-config/icon="res://assets/castlemate.svg"
+config/icon="res://assets/warbanner_chess.svg"
 boot_splash/bg_color=Color(0.0196, 0.043, 0.055, 1)
 boot_splash/show_image=false
 

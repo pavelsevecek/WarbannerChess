@@ -46,7 +46,7 @@ class Masonry(Meadow):
         bpy.data.meshes[name].polygons.foreach_set("use_smooth",[False]*len(self.faces))
 
 
-def wall(p,x,w,y,h):
+def wall(p,x,w,y,h,opening=0):
     p.box(x,y+.28,-.04,w,.56,h,MORTAR)
     for j in range(round(h/.24)):
         a=x-w/2
@@ -56,8 +56,12 @@ def wall(p,x,w,y,h):
                 b=x+w/2
             p.box((a+b)/2,y,j*.24,b-a-.011,p.rng.uniform(.089,.127),.227,p.rng.choice(ASHLAR))
             a=b
-    p.box(x,y+.16,.0,w,.64,.26,"706659")
-    p.box(x,y+.17,.26,w,.61,.09,TRIM)
+    # Stop the plinth and its trim at the jambs, clear of the oak leaves.
+    width=(w-opening)/2 if opening else w
+    for side in (-1,1) if opening else (0,):
+        center=x+side*(opening+width)/2
+        p.box(center,y+.16,.0,width,.64,.26,"706659")
+        p.box(center,y+.17,.26,width,.61,.09,TRIM)
     p.box(x,y+.15,h-.16,w,.78,.17,TRIM)
     pitch=w/round(w/.72)
     for i in range(round(w/.72)):
@@ -69,8 +73,10 @@ def wall(p,x,w,y,h):
 
 
 def gate(p):
-    wall(p,0,4.2,7.23,2.64)
+    wall(p,0,4.2,7.23,2.64,opening=1.8)
     # An arched pair of oak doors with wrought iron cross straps.
+    p.front([(-.89,0),(.89,0)]+[(.89*cos(i*pi/16),1.2+.89*sin(i*pi/16))
+                              for i in range(17)],7.18,.04,"30211c")
     for i in range(-7,7):
         a,b=i*.125+.005,(i+1)*.125-.005
         top=lambda x:1.2+sqrt(.89**2-x*x)

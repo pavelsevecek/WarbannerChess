@@ -15,6 +15,7 @@ var flames: Array[MeshInstance3D] = []
 var elapsed := 0.
 var _post: ArrayMesh
 var _lantern: ArrayMesh
+var _toro: ArrayMesh
 var _lanterns := false
 
 
@@ -65,15 +66,22 @@ func setup(timber: Material) -> void:
 			lights.append(light)
 
 
-func set_lanterns(enabled: bool) -> void:
-	if _lanterns==enabled:
+func set_environment(environment: String) -> void:
+	var model := _post
+	if environment=="volcanic":
+		if not _toro:
+			_toro = _toro_mesh()
+		model = _toro
+	elif environment=="garden":
+		if not _lantern:
+			_lantern = _lantern_mesh(_post.surface_get_material(0))
+		model = _lantern
+	if fixtures[0].mesh==model:
 		return
-	_lanterns = enabled
-	if not _lantern:
-		_lantern = _lantern_mesh(_post.surface_get_material(0))
+	_lanterns = model!=_post
 	for i in fixtures.size():
-		fixtures[i].mesh = _lantern if enabled else _post
-		flames[i].visible = not enabled
+		fixtures[i].mesh = model
+		flames[i].visible = not _lanterns
 		lights[i].position = fixtures[i].position+Vector3.UP*1.1
 
 
@@ -171,6 +179,82 @@ static func _lantern_mesh(metal: Material) -> ArrayMesh:
 			shoulder+side,center+Vector3.UP*.269,shoulder-side]))
 	panes.generate_normals()
 	return panes.commit(lantern)
+
+
+static func _toro_mesh() -> ArrayMesh:
+	# A stone garden lantern with a round shaft and square, upswept eaves.
+	var granite := StandardMaterial3D.new()
+	granite.vertex_color_use_as_albedo = true
+	granite.roughness = .92
+	var stone := SurfaceTool.new()
+	stone.begin(Mesh.PRIMITIVE_TRIANGLES)
+	stone.set_material(granite)
+	stone.set_uv(Vector2.ZERO)
+	var pale := Color("cec8b6").srgb_to_linear()
+	var grey := Color("95968b").srgb_to_linear()
+	var moss := Color("737950").srgb_to_linear()
+	stone.set_color(grey)
+	_square_band(stone,-.06,.158,.065,.158)
+	stone.set_color(moss)
+	_square_band(stone,.065,.158,.116,.103)
+	_square_band(stone,.116,.103,.116,.065)
+	stone.set_color(pale)
+	_band(stone,IRON,.11,.103,.16,.082)
+	_band(stone,IRON,.16,.082,.65,.061)
+	_band(stone,IRON,.65,.061,.73,.102)
+	_square_band(stone,.705,.093,.804,.157)
+	stone.set_color(grey)
+	_square_band(stone,.804,.157,.851,.157)
+	_square_band(stone,.851,.157,.851,.124)
+	# The darker stone between the glowing panes forms the window lattice.
+	stone.set_color(Color("625d51").srgb_to_linear())
+	_square_band(stone,.851,.124,1.143,.124)
+	stone.set_color(grey)
+	_square_band(stone,1.143,.124,1.154,.213,0.,.042)
+	_square_band(stone,1.154,.213,1.206,.213,.042,.042)
+	stone.set_color(moss)
+	_square_band(stone,1.206,.213,1.224,.167,.042,.015)
+	stone.set_color(pale)
+	_square_band(stone,1.224,.167,1.266,.098,.015,0.)
+	_square_band(stone,1.266,.098,1.33,.041)
+	_band(stone,IRON,1.317,.059,1.348,.059)
+	_band(stone,IRON,1.348,.059,1.367,.033)
+	_band(stone,IRON,1.367,.033,1.401,.054)
+	_band(stone,IRON,1.401,.054,1.47,.001)
+	stone.generate_normals()
+	var lantern := stone.commit()
+
+	var paper := StandardMaterial3D.new()
+	paper.emission_enabled = true
+	paper.emission = Color("ffad48")
+	paper.emission_energy_multiplier = 4.
+	var panes := SurfaceTool.new()
+	panes.begin(Mesh.PRIMITIVE_TRIANGLES)
+	panes.set_material(paper)
+	for face in [Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD]:
+		var along: Vector3 = face.cross(Vector3.UP)
+		for column in [-1,0,1]:
+			for row in 2:
+				var base: Vector3 = face*.126+along*(.071*column)+Vector3.UP*(.877+row*.126)
+				var side := along*.03
+				var top := base+Vector3.UP*.113
+				panes.add_triangle_fan(PackedVector3Array([base-side,base+side,top+side,top-side]))
+	panes.generate_normals()
+	return panes.commit(lantern)
+
+
+static func _square_band(mesh: SurfaceTool, y0: float, r0: float, y1: float, r1: float,
+		lift0 := 0., lift1 := 0.) -> void:
+	# Curve the roof up at its four corners while keeping the shaft straight.
+	var steps := 6 if lift0>0. or lift1>0. else 1
+	for face in [Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD]:
+		var along: Vector3 = face.cross(Vector3.UP)
+		for i in steps:
+			for corner in [0,1,2,2,1,3]:
+				var u := 2.*float(i+(corner&1))/steps-1.
+				var top: bool = corner>=2
+				var height := (y1 if top else y0)+u*u*(lift1 if top else lift0)
+				mesh.add_vertex((face+along*u)*(r1 if top else r0)+Vector3.UP*height)
 
 
 static func _band(mesh: SurfaceTool, tile: int, y0: float, r0: float, y1: float, r1: float,

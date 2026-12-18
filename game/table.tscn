@@ -2,6 +2,6 @@
 
 [ext_resource type="Script" path="res://game/table.gd" id="1"]
 
-[node name="Castlemate" type="Node3D"]
+[node name="Warbanner Chess" type="Node3D"]
 script = ExtResource("1")
 

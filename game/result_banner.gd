@@ -131,7 +131,7 @@ func _crest(win: bool) -> void:
 			for i in 16:
 				var ray := Vector2.UP.rotated(i*.093)
 				draw_line(ray*53.,ray*(70. if i%3 else 84.),Color(GOLD,.68),1.,true)
-			# Swept feathers echo the wings on the sidebar crown.
+			# Swept feathers echo the wings on the sidebar rook.
 			for i in 6:
 				var p := Vector2(55.+i*14.,0)
 				draw_polygon(PackedVector2Array([p,p+Vector2(31,-30+i*4),p+Vector2(11,0)]),

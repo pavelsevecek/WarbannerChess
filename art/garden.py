@@ -1,6 +1,7 @@
 """The four fountain courts and connecting water channels of the palace."""
 from math import cos, sin, tau
 from courtyard import Masonry, GOLD
+from undergrowth import Meadow
 import garden_plants
 import palace
 
@@ -58,7 +59,7 @@ def basin(rim,water):
     rim.box(6.8,6.8,0,1.54,1.54,.057,IVORY)
 
 
-def fountain(stone,water):
+def fountain(stone,jets):
     # A fluted foot, shallow scalloped dish and brass nozzle.
     def course(z,h,r1,r2,color,flute=0):
         rows=[]
@@ -81,38 +82,54 @@ def fountain(stone,water):
     course(.551,.063,.076,.044,TURQUOISE)
     course(.614,.028,.052,.052,GOLD)
 
-    # A jet follows a parabola under gravity. Its blue vertex flag and travel
-    # time let the pool shader move glints from the nozzle to the splash.
+    # Arc length traversed per unit time determines the local cross section.
+    # Keep the jet volume flux constant as it slows at the top and falls.
+    sides,steps=10,64
     for i in range(8):
         a=tau*i/8+tau/16
         u,v=cos(a),sin(a)
-        for j in range(17):
-            start=len(water.verts)
-            t=j/16
+        seed=jets.rng.random()
+        for j in range(steps+1):
+            start=len(jets.verts)
+            t=j/steps
             reach=.032+.45*t
-            height=.628+.99*t-1.57*t*t
-            slope=(.99-3.14*t)/.45
-            for k in range(6):
-                b=tau*k/6
-                r=.014*(1.-.43*t)
+            height=.628+.99*t-1.547*t*t
+            speed_z=.99-3.094*t
+            slope=speed_z/.45
+            r=.013*((.45**2+.99**2)/(.45**2+speed_z**2))**.25
+            for k in range(sides):
+                b=tau*k/sides
                 rise=r*sin(b)/(1+slope*slope)**.5
                 d=reach-rise*slope
-                water.point(u*d-v*r*cos(b),POOL+v*d+u*r*cos(b),height+rise,t,k/6,(0,0,1))
+                jets.point(u*d-v*r*cos(b),POOL+v*d+u*r*cos(b),height+rise,t,seed,(0,0,1))
                 if j:
-                    x,y=start+k,start+(k+1)%6
-                    water.faces.append((x-6,y-6,y,x))
+                    x,y=start+k,start+(k+1)%sides
+                    jets.faces.append((x-sides,y-sides,y,x))
+
+        # Tiny quads at the impact point become camera-facing droplets.
+        # Red distinguishes spray shed by the jet from the splash at the pool.
+        for k in range(52):
+            start=len(jets.verts)
+            tag=(.5 if k<28 else 1.,jets.rng.random(),jets.rng.random())
+            for s,t in ((0,0),(1,0),(1,1),(0,1)):
+                d=.482+.005*(2*s-1)
+                jets.point(u*d,POOL+v*d,LEVEL+.01*t,s,t,tag)
+            jets.faces.append((start,start+1,start+2,start+3))
 
 
 def build():
     palace.build()
     garden_plants.build()
     rim,stone,water=Masonry(),Masonry(),Masonry()
+    jets=Meadow()
     for _ in range(4):
         basin(rim,water)
-        fountain(stone,water)
+        fountain(stone,jets)
         rim.turn()
         stone.turn()
         water.turn()
+        jets.verts=[(-y,x,z) for x,y,z in jets.verts]
     rim.finish("PoolEdges")
     stone.finish("Fountains")
     water.finish("GardenWater")
+    jets.finish("FountainJets")

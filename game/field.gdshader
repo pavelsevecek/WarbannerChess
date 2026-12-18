@@ -1,5 +1,4 @@
 shader_type spatial;
-#include "res://game/coastline.gdshaderinc"
 // Mark the uneven earth itself so troops and grass always occlude the move hints.
 uniform sampler2D soil : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -21,22 +20,19 @@ varying vec2 field_pos;
 void vertex() {
 	vec3 pos = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
 	field_pos = vec2(pos.x,-pos.z) + vec2(4.);
-	if (coast || castle || garden) {
-		// Level the original hillside for paving. At the coast, drop the
-		// outer edge below the waterline to expose the sea and offshore ruins.
-		float bank = coast ? smoothstep(-.27,.3,coastline(pos.xz)) : 0.;
-		VERTEX.y = -.77*bank;
+	if (coast || castle || garden || volcanic) {
+		VERTEX.y = 0.;
 		// Keep the terrace below the roofline in the distance, with enough
 		// paving to fill the near corners when the front gallery is hidden.
 		if (garden) VERTEX.xz = clamp(VERTEX.xz,vec2(-18.),vec2(18.));
-		vec2 shore = sign(pos.xz)*max(abs(pos.xz)-vec2(4.85),vec2(0.));
-		NORMAL = normalize(vec3(shore.x,0.,shore.y)*bank*6.+vec3(0.,1.,0.));
+		NORMAL = vec3(0.,1.,0.);
 		TANGENT = vec3(1.,0.,0.);
 		BINORMAL = vec3(0.,0.,1.);
 	}
 }
 
 #include "res://game/paving.gdshaderinc"
+#include "res://game/temple.gdshaderinc"
 
 void fragment() {
 	// The green channel encodes roughness. Water settles in the two cart ruts.
@@ -49,13 +45,19 @@ void fragment() {
 	vec3 micro = texture(grain,xy*vec2(.93,-.93)).rgb;
 	vec3 base = texture(soil,uv).rgb;
 	vec3 large = texture(relief,uv).rgb;
-	if (coast || castle || garden) {
+	if (volcanic) {
+		vec2 slope;
+		ALBEDO = temple_garden(xy,micro,slope);
+		NORMAL_MAP = vec3(.5+slope,1.);
+		ROUGHNESS = (max(abs(xy.x),abs(xy.y))<4.42 ? .37 : .72)+.17*micro.b;
+		SPECULAR = .32;
+	} else if (coast || castle || garden) {
 		vec2 slope;
 		ALBEDO = paving(xy,micro,slope);
 		NORMAL_MAP = vec3(.5+slope,1.);
 		ROUGHNESS = (garden ? .28 : (coast ? .51 : .69))+.17*micro.b;
 		SPECULAR = .32;
-	} else if (desert || tundra || volcanic) {
+	} else if (desert || tundra) {
 		// Use the same worn square edges, cart tracks and footprints. The
 		// coverage map only defines checks inside the boundary of the board.
 		float distance_out = max(abs(xy.x),abs(xy.y));
@@ -77,16 +79,6 @@ void fragment() {
 			slope += (wind.xy-.5)*(.6+.34*verge_fade)*(1.-.57*dark)*(1.-tracks);
 			ROUGHNESS = .89;
 			SPECULAR = .21;
-		} else if (volcanic) {
-			// Pale ash settles in the rougher patches of the lava field.
-			vec3 ash = mix(vec3(.226,.213,.196),vec3(.47,.45,.42),bank);
-			vec3 rock = mix(vec3(.036,.037,.047),vec3(.109,.116,.147),bank);
-			vec3 gravel = mix(rock,vec3(.216,.159,.131),smoothstep(.52,.91,bank+grit*.5));
-			ALBEDO = mix(mix(ash,rock,dark),gravel,verge_fade);
-			ALBEDO *= (.49+.51*wear_tone+.58*grit)*(1.-.41*wind.b);
-			slope += .62*(large.xy-.5)+.25*(micro.xy-.5);
-			ROUGHNESS = .83-.21*dark;
-			SPECULAR = .28;
 		} else {
 			// Snow packs down to blue ice on the trails and dark squares.
 			float exposed = max(dark,tracks*(.98-.6*surface.g));
@@ -137,7 +129,7 @@ void fragment() {
 			float border = 1.-smoothstep(thick-aa,thick+aa,abs(edge-.462));
 			float corners = smoothstep(.25,.35,min(p.x,p.y));
 			float solid = (code==1 || code==6 ? .42 : .76) + (hot ? .24 : 0.);
-			if (desert || tundra || coast || castle || garden) {
+			if (desert || tundra || coast || castle || garden || volcanic) {
 				// Outline highlights against pale terrain and sunlit stone.
 				float ink = 1.-smoothstep(thick+.005,thick+.016+aa,abs(edge-.462));
 				ALBEDO *= 1.-.78*ink;

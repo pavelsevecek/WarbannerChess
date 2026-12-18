@@ -536,7 +536,7 @@ func _start_campaign_game() -> void:
 
 func _set_campaign_step(index: int) -> void:
 	campaign_index = index
-	var step := Campaign.step(index)
+	var step := campaign.game_step(index)
 	campaign_level = Stockfish.campaign_level(step.elo)
 	evaluate_moves = false
 	computer_side = -step.side

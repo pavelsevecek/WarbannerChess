@@ -49,7 +49,7 @@ func open_table() -> void:
 func test_migration() -> void:
 	if OS.has_feature("windows"):
 		var roaming := OS.get_environment("APPDATA").replace("\\","/")
-		verify(SaveFile.directory()==roaming.path_join("Castlemate"),"Windows save directory")
+		verify(SaveFile.directory()==roaming.path_join("Warbanner Chess"),"Windows save directory")
 	var legacy := "user://legacy-test-%d" % OS.get_process_id()
 	var folder := ProjectSettings.globalize_path("user://profile-test-%d" % OS.get_process_id())
 	DirAccess.make_dir_recursive_absolute(legacy)

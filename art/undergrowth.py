@@ -135,7 +135,7 @@ class Meadow:
                 self.point(bx+.73*wx+.42*wy,by+.73*wy-.42*wx,bz+height*.032,0,t+.032,HUSK,.84)
                 self.faces.append((n,n+1,n+2))
 
-    def finish(self,name="Meadow"):
+    def finish(self,name="Meadow",atlas=None):
         mesh=bpy.data.meshes.new(name)
         mesh.from_pydata(self.verts,[],self.faces,shade_flat=False)
         mesh.update()
@@ -154,6 +154,36 @@ class Meadow:
         surface=tree.nodes.get("Principled BSDF")
         surface.inputs["Roughness"].default_value=.87
         tree.links.new(leaf.outputs["Color"],surface.inputs["Base Color"])
+        if atlas:
+            # Match the game's cutout material in the editable scene. Vertex
+            # alpha distinguishes leafy sprays from opaque bark or flowers.
+            tex=tree.nodes.new("ShaderNodeTexImage")
+            tex.image=atlas
+            tex.location=(-800,-280)
+            mask=tree.nodes.new("ShaderNodeMath")
+            mask.operation='GREATER_THAN'
+            mask.inputs[1].default_value=.5
+            mask.location=(-515,25)
+            mix=tree.nodes.new("ShaderNodeMixRGB")
+            mix.location=(-300,185)
+            mix.inputs[2].default_value=(1,1,1,1)
+            tint=tree.nodes.new("ShaderNodeMixRGB")
+            tint.blend_type='MULTIPLY'
+            tint.inputs[0].default_value=1.
+            tint.location=(-98,324)
+            alpha=tree.nodes.new("ShaderNodeMath")
+            alpha.operation='MAXIMUM'
+            alpha.location=(-195,-235)
+            link=tree.links.new
+            link(leaf.outputs["Alpha"],mask.inputs[0])
+            link(mask.outputs[0],alpha.inputs[0])
+            link(tex.outputs["Alpha"],alpha.inputs[1])
+            link(alpha.outputs[0],surface.inputs["Alpha"])
+            link(mask.outputs[0],mix.inputs[0])
+            link(tex.outputs["Color"],mix.inputs[1])
+            link(leaf.outputs["Color"],tint.inputs[1])
+            link(mix.outputs[0],tint.inputs[2])
+            link(tint.outputs[0],surface.inputs["Base Color"])
         mesh.materials.append(mat)
         obj=bpy.data.objects.new(name,mesh)
         bpy.context.collection.objects.link(obj)
