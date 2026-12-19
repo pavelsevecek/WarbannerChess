@@ -12,6 +12,7 @@ const Puzzle = preload("res://game/puzzle.gd")
 const PuzzleBook = preload("res://game/puzzle_book.gd")
 const SaveFile = preload("res://game/save_file.gd")
 const MatchClock = preload("res://game/match_clock.gd")
+const LanMatch = preload("res://game/lan_match.gd")
 const MAX_PREMOVES := 5
 const PUZZLE_ADVANCE_SECONDS := 1.5
 const MUSIC_FADE_SECONDS := 1.6
@@ -80,6 +81,15 @@ var _campaign_review_pending := false
 var _before_archive := {}
 var in_archive: bool:
 	get: return not _before_archive.is_empty()
+var lan := LanMatch.new()
+var lan_hosting := true
+var lan_color := 1
+var lan_time := MatchClock.UNLIMITED
+var lan_addresses := PackedStringArray()
+var lan_error := ""
+var _before_lan := {}
+var in_lan: bool:
+	get: return not _before_lan.is_empty()
 var save_failed := false
 var game := Chess.new()
 # Number of moves shown on the board. The live game always owns the full line.
@@ -192,6 +202,11 @@ func _load_match(saved: Dictionary) -> void:
 
 
 func _ready() -> void:
+	lan.started.connect(_start_lan)
+	lan.move_accepted.connect(_play_move)
+	lan.turn_started.connect(_play_premove)
+	lan.finished.connect(_finish_game)
+	lan.failed.connect(_lan_failed)
 	var folder := SaveFile.directory()
 	if save_path==folder.path_join(SaveFile.AUTOSAVE) and settings_path==folder.path_join(SaveFile.SETTINGS):
 		SaveFile.prepare_directory(folder,"user://")
@@ -289,13 +304,14 @@ func _add_piece_sound(cue: StringName, stream: AudioStream, polyphony: int) -> v
 
 
 func _exit_tree() -> void:
+	lan.close()
 	if is_slider(pressed):
 		_save_settings()
 	menu_music.stop()
 	match_music.stop()
 	incoming_music.stop()
 	# During an animation the save already contains the accepted move.
-	if started and clock.preset!=MatchClock.UNLIMITED and (in_campaign or not game.history.is_empty()) \
+	if started and not in_lan and clock.preset!=MatchClock.UNLIMITED and (in_campaign or not game.history.is_empty()) \
 			and game.result.is_empty() and (not busy or _starting_game):
 		if clock.tick(game.turn):
 			game.timeout()
@@ -310,12 +326,16 @@ func computer_turn() -> bool:
 	return game.turn==computer_side and game.result.is_empty()
 
 
+func opponent_side() -> int:
+	return -lan.side if in_lan else computer_side
+
+
 func in_history() -> bool:
 	return view_ply<game.history.size()
 
 
 func allows_analysis() -> bool:
-	return not puzzle and (not in_campaign or (not game.result.is_empty() and not _campaign_review_pending))
+	return not puzzle and not in_lan and (not in_campaign or (not game.result.is_empty() and not _campaign_review_pending))
 
 
 func can_play_from_here() -> bool:
@@ -370,16 +390,18 @@ func live_turn() -> bool:
 
 
 func resigning_side() -> int:
-	return -computer_side if computer_side!=0 else game.turn
+	return -opponent_side() if opponent_side()!=0 else game.turn
 
 
 func _can_play() -> bool:
-	return live_turn() and not computer_turn()
+	return live_turn() and game.turn!=opponent_side() and (not in_lan or lan.ready)
 
 
 func _can_select() -> bool:
 	if puzzle:
 		return live_turn()
+	if in_lan and lan.pending:
+		return false
 	return started and (not busy or _after_move!=null) and not hud.board_blocked and not in_history() \
 		and input_position.result.is_empty() and premoves.size()<MAX_PREMOVES
 
@@ -409,7 +431,7 @@ func _clear_hint() -> void:
 
 
 func can_undo() -> bool:
-	if in_campaign or puzzle:
+	if in_campaign or puzzle or in_lan:
 		return false
 	# Keep the starting position and any opening move made by the computer.
 	var first_turn := clock.start_ply + (1 if computer_side==clock.start_side else 0)
@@ -424,6 +446,7 @@ func _prepare_engine() -> bool:
 func _process(delta: float) -> void:
 	_mix_music(delta)
 	_tick_clock()
+	lan.poll()
 	if puzzle and puzzle.solved and puzzle_auto_advance and puzzles.has_next(puzzle.row):
 		# Keep the result visible while a dialog is open or a button is held.
 		if not hud.board_blocked and not hud.volume_open and pressed.is_empty():
@@ -642,7 +665,7 @@ func _set_campaign_step(index: int) -> void:
 
 
 func _suspend_match() -> Dictionary:
-	# A puzzle or an archived game can temporarily take over the same 3D board.
+	# Another mode can temporarily take over the same 3D board.
 	if started and game.result.is_empty():
 		_save()
 	var previous := {"game":game, "clock":clock, "computer_side":computer_side,
@@ -709,6 +732,71 @@ func _restore_match(previous: Dictionary) -> void:
 	stage.frame()
 	if previous.analyzing:
 		_start_analysis()
+
+
+func _lan_menu(key: String) -> void:
+	if key=="cancel":
+		if lan.waiting:
+			lan.close()
+		else:
+			hud.modal = "new"
+		lan_error = ""
+		return
+	if lan.waiting:
+		return
+	lan_error = ""
+	match key:
+		"lan_host","lan_join":
+			lan_hosting = key=="lan_host"
+		"white","black":
+			lan_color = 1 if key=="white" else -1
+		"lan_connect":
+			if lan_hosting:
+				lan.host(lan_color,lan_time)
+			else:
+				lan.join(hud.lan_address.text)
+		_ when key.begins_with("time_"):
+			var preset := key.trim_prefix("time_")
+			if preset in MatchClock.PRESETS:
+				lan_time = preset
+
+
+func _start_lan() -> void:
+	_before_lan = _suspend_match()
+	_before_lan.save_failed = save_failed
+	save_failed = false
+	_load_match({"game":lan.game,"clock":lan.clock})
+	if random_visuals:
+		_randomize_visuals()
+	started = true
+	hud.game = game
+	hud.panel_open = false
+	hud.modal = ""
+	_refresh()
+	stage.flipped = lan.side<0
+	stage.reset_view()
+
+
+func _lan_failed(message: String) -> void:
+	# A peer with faster animations may have already finished the game.
+	if _after_move and not _after_move.result.is_empty():
+		return
+	lan_error = message
+	if not in_lan:
+		return
+	clock.pause()
+	_clear_premoves()
+	hud.modal = "lan_lost"
+
+
+func _leave_lan() -> void:
+	lan.close()
+	var previous := _before_lan
+	_before_lan = {}
+	lan_error = ""
+	save_failed = previous.save_failed
+	hud.modal = "new"
+	_restore_match(previous)
 
 
 func _puzzle_menu(key: String) -> void:
@@ -789,6 +877,8 @@ func _leave_campaign() -> void:
 
 
 func _tick_clock() -> bool:
+	if in_lan:
+		return lan.tick()
 	if not clock.tick(game.turn):
 		return false
 	game.timeout()
@@ -808,9 +898,11 @@ func _finish_game() -> void:
 		_refresh()
 	if game.reason=="Checkmate":
 		stage.kneel(game.turn)
-	hud.banner.play(game,computer_side)
+	hud.banner.play(game,opponent_side())
 	_play(RESULT_SOUNDS[hud.banner.outcome])
-	if in_campaign:
+	if in_lan:
+		lan.close()
+	elif in_campaign:
 		_show_progress = true
 		# Wait for Review game so advancing or retrying skips the searches.
 		_campaign_review_pending = true
@@ -860,7 +952,7 @@ func _poll_analysis() -> void:
 
 
 func _save(accepted: Chess = null) -> void:
-	if in_archive or puzzle:
+	if in_archive or puzzle or in_lan:
 		return
 	var position := accepted if accepted else game
 	if in_campaign:
@@ -927,9 +1019,10 @@ func _restore_visuals(visuals: Dictionary) -> void:
 
 
 func _save_visual_choice(key: String) -> void:
-	# Only explicit choices carry back to the match suspended by a puzzle.
-	if puzzle:
-		_before_puzzle.visuals[key] = _visuals()[key]
+	# Only explicit choices carry back to the suspended match.
+	if puzzle or in_lan:
+		var previous := _before_lan if in_lan else _before_puzzle
+		previous.visuals[key] = _visuals()[key]
 	_save_settings()
 
 
@@ -938,9 +1031,10 @@ func _save_settings() -> void:
 		return
 	var settings := _setup_values()
 	settings.merge(_regular_visuals if in_campaign else _visuals())
-	if puzzle:
+	if puzzle or in_lan:
+		var previous := _before_lan if in_lan else _before_puzzle
 		for key in ["white_piece_set","black_piece_set","environment"]:
-			settings[key] = _before_puzzle.visuals[key]
+			settings[key] = previous.visuals[key]
 	settings.puzzle_auto_advance = puzzle_auto_advance
 	settings.sound = sound
 	settings.music_volume = music_volume
@@ -1098,7 +1192,8 @@ func _update_input_position() -> void:
 		return
 	# Once the reply is known, resolve the first move against real legal moves.
 	# Its victim or en passant capture square may differ from the prediction.
-	if not premoves.is_empty() and input_position.turn!=computer_side:
+	var opponent := opponent_side()
+	if not premoves.is_empty() and input_position.turn!=opponent:
 		var first := premoves[0]
 		var actual := input_position.find_uci(Chess.uci(first))
 		if actual.is_empty() or actual.piece!=first.piece:
@@ -1107,14 +1202,14 @@ func _update_input_position() -> void:
 			return
 		premoves[0] = actual
 	# Pick from the end of the planned line, even if a model is still in transit.
-	if not premoves.is_empty() or input_position.turn==computer_side:
+	if not premoves.is_empty() or input_position.turn==opponent:
 		input_position = Chess.new(input_position)
 		for move in premoves:
 			input_position.turn = signi(move.piece)
 			input_position.advance(move)
-		if input_position.turn==computer_side:
+		if input_position.turn==opponent:
 			# Skip the unknown reply. Only the live board can confirm a capture.
-			input_position.turn = -computer_side
+			input_position.turn = -opponent
 			input_position.ep = -1
 			input_position.moves = input_position.premove_candidates()
 		else:
@@ -1200,12 +1295,24 @@ func _play_puzzle_move(move: Dictionary) -> void:
 func execute(move: Dictionary) -> void:
 	if puzzle:
 		await _play_puzzle_move(move)
-		return
-	# Stockfish can finish thinking while an earlier position is on screen.
+	elif in_lan:
+		if not busy and not in_history() and game.result.is_empty():
+			lan.submit(move)
+	else:
+		await _play_move(move)
+
+
+func _play_premove() -> void:
+	if not premoves.is_empty() and game.turn!=opponent_side():
+		execute(premoves.pop_front())
+
+
+func _play_move(move: Dictionary) -> void:
+	# The opponent can reply while an earlier position is on screen.
 	var live := not in_history()
-	if not live and not computer_turn():
+	if not live and not computer_turn() and not in_lan:
 		return
-	if busy or not game.result.is_empty() or not game.moves.has(move) or _tick_clock():
+	if busy or not game.result.is_empty() or not game.moves.has(move) or (not in_lan and _tick_clock()):
 		return
 	clock.finish_move(game.turn)
 	_clear_hint()
@@ -1241,14 +1348,30 @@ func execute(move: Dictionary) -> void:
 		if not _grade.is_empty():
 			_save()
 		_update_input_position()
-		clock.start()
 		if live and game.check:
 			_play(preload("res://assets/check.ogg"))
-		if not premoves.is_empty() and not computer_turn():
-			execute(premoves.pop_front())
+		if in_lan:
+			lan.animated()
+		else:
+			clock.start()
+			_play_premove()
 
 
 func _action(key: String) -> void:
+	if hud.modal=="lan":
+		_lan_menu(key)
+		return
+	if in_lan:
+		if hud.modal=="lan_lost":
+			if not busy and key in ["lan_leave","cancel"]:
+				_leave_lan()
+			return
+		if key=="lan_leave":
+			if not game.result.is_empty():
+				_leave_lan()
+			return
+		if key in ["new","confirm","resume","continue_local","campaign","puzzles","retry"]:
+			return
 	if busy and key=="cancel" and hud.modal in ["","promote"]:
 		_clear_premoves()
 		return
@@ -1317,7 +1440,8 @@ func _action(key: String) -> void:
 	if key=="play_from_here" and not can_play_from_here():
 		return
 	if key in ["help","new","play_from_here","visuals","resign","campaign"]:
-		clock.pause()
+		if not in_lan:
+			clock.pause()
 		if computer_turn():
 			# Don't leave a search waiting on a full pipe while a menu is open.
 			engine.close()
@@ -1368,17 +1492,22 @@ func _action(key: String) -> void:
 			hud.modal = key
 		"confirm_resign":
 			if hud.modal=="resign":
-				game.resign(resigning_side())
-				_finish_game()
+				if in_lan:
+					hud.modal = ""
+					lan.resign()
+				else:
+					game.resign(resigning_side())
+					_finish_game()
 		"cancel":
 			if hud.modal=="resign":
 				hud.modal = ""
-				clock.start()
+				if not in_lan:
+					clock.start()
 				return
 			if hud.visuals_open:
 				hud.visuals_open = false
 				hud.hits.clear()
-				if hud.modal=="" and game.result.is_empty():
+				if not in_lan and hud.modal=="" and game.result.is_empty():
 					clock.start()
 				return
 			if hud.modal=="" and in_history():
@@ -1401,7 +1530,7 @@ func _action(key: String) -> void:
 			if not started or hud.modal=="engine_error":
 				return
 			_show_hint = false
-			if hud.modal in ["help","new"] and game.result.is_empty():
+			if not in_lan and hud.modal in ["help","new"] and game.result.is_empty():
 				clock.start()
 			hud.modal = ""
 			_clear_premoves()
@@ -1458,6 +1587,11 @@ func _action(key: String) -> void:
 # Only standalone games expose custom rules, appearance and engine assistance.
 func _single_match_action(key: String) -> void:
 	match key:
+		"lan":
+			if hud.modal=="new" and not review_start:
+				lan_addresses = LanMatch.Connection.local_addresses()
+				lan_error = ""
+				hud.modal = "lan"
 		"choose_opening":
 			if hud.modal=="new" and menu_computer and not review_start:
 				hud.modal = "openings"
@@ -1603,6 +1737,11 @@ func _settings_input(event: InputEvent) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if hud.modal=="lan" and event is InputEventKey:
+		if event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
+			_action("cancel")
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F2:
 		hud.debug_mode = not hud.debug_mode
 		return

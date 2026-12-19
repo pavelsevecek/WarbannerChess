@@ -2,7 +2,7 @@
 
 ![Two samurai armies face off on a lantern-lit chessboard in a Japanese garden.](docs/warbanner-chess.png)
 
-Warbanner Chess is a free, open-source 3D chess game. Play locally with a friend, face Stockfish, take on the [210-game campaign](docs/campaign.md) or solve [10,000 offline puzzles](docs/gameplay.md#puzzles).
+Warbanner Chess is a free, open-source 3D chess game. Play a friend on one computer or [over a local network](docs/gameplay.md#local-network), face Stockfish, take on the [210-game campaign](docs/campaign.md) or solve [10,000 offline puzzles](docs/gameplay.md#puzzles).
 
 Open **Warbanner Chess.exe** on Windows x64 or [run from source with Godot 4.8](docs/running-from-source.md).
 

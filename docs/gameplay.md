@@ -1,8 +1,21 @@
 # Gameplay
 
-Choose **[Campaign](campaign.md)** to take on 210 Stockfish opponents. For a single match, choose **Computer** or **Local player** and click **Start game**. Against Stockfish, choose White or Black and a difficulty from Easy to Expert. Your army starts at the bottom. If you pick Black, Stockfish makes the first move.
+Choose **[Campaign](campaign.md)** to take on 210 Stockfish opponents. For a single match, choose **Computer** or **Local player** (two people sharing one computer) and click **Start game**. Against Stockfish, choose White or Black and a difficulty from Easy to Expert. Your army starts at the bottom. If you pick Black, Stockfish makes the first move.
 
 Choose **New game** to change settings, or **Return to game** to keep the current match.
+
+## Local network
+
+On two computers connected to the same trusted network, open **New game** and choose **LAN**.
+
+1. On one computer, choose **Host**, pick your color and time control, then click **Host game**. Share the IPv4 address shown on the waiting screen. If several appear, use the one for your shared Wi-Fi or Ethernet network.
+2. On the other computer, choose **Join**, enter that address and click **Join game** or press Enter. The match starts automatically with each player's army at the bottom.
+
+The host accepts one opponent on TCP port 42851. If you can't connect, check that the host is still waiting and that both computers can communicate on your private network. You don't need an internet connection or a separate server.
+
+The host keeps time. Both clocks pause until both move animations finish. Opening menus or confirming a resignation keeps the clock running. You can queue your own premoves and review the move history. Undo, Stockfish assistance and **Play from here** are unavailable.
+
+To end a match early, open the sidebar and **Resign**. After the match or a disconnect, choose **Leave game** to return to setup. LAN matches can't be resumed. Your previous single game and campaign stay intact.
 
 ## Puzzles
 
@@ -31,13 +44,13 @@ Choose **Back to puzzles** to change filters, then **Back** to return to the pre
 
 **Time control** defaults to **Unlimited**. Choose 1, 3, 5, 10 or 30 minutes per player for a fixed clock. The other presets add time after each move. For example, **3+2** gives each player three minutes to start and two extra seconds per move. Other options are **1+1**, **2+1**, **5+3**, **10+5** and **15+10**.
 
-The clock starts for the side to move when play begins. Both clocks stay visible with the sidebar closed. They pause during move animations, in setup, **Controls** and **Visuals**, while you confirm a resignation, and while a saved game is closed. Choosing a promotion uses your time. Undo restores both clocks to the start of the turn. Running out of time loses the game unless the opponent lacks mating material, in which case the game is drawn.
+The clock starts for the side to move when play begins. Both clocks stay visible with the sidebar closed. They pause during move animations. Outside LAN play, they also pause in setup, **Controls** and **Visuals**, while you confirm a resignation, and while a saved game is closed. Choosing a promotion uses your time. Undo restores both clocks to the start of the turn. Running out of time loses the game unless the opponent lacks mating material, in which case the game is drawn.
 
 ## Settings and saved games
 
 Warbanner Chess remembers your opponent type, color, difficulty, computer opening, time control, move evaluation, opening display, each side's piece set, environment, lighting and sound in `%APPDATA%\Warbanner Chess\settings.json`. Choices are saved as you change them, even before the first move. Backing out of **New game** restores your previous setup and keeps any appearance or sound changes. **Continue game** restores the saved match and clocks with your current appearance settings.
 
-Warbanner Chess saves after every move and undo. Reopen an unfinished match and choose **Continue game** to pick up where you left off, or **New game** to change the setup. The saved match stays available until you click **Start game** and the new match starts. If Stockfish is due to move, it waits for you to continue. The save is stored in `%APPDATA%\Warbanner Chess\autosave.json`.
+Warbanner Chess saves **Computer** and **Local player** games after every move and undo. Reopen an unfinished match and choose **Continue game** to pick up where you left off, or **New game** to change the setup. The saved match stays available until you click **Start game** and the new match starts. If Stockfish is due to move, it waits for you to continue. The save is stored in `%APPDATA%\Warbanner Chess\autosave.json`.
 
 On Windows, Warbanner Chess automatically moves both files from `%APPDATA%\Godot\app_userdata\Warbanner Chess` on startup. If a file already exists in the new folder, Warbanner Chess keeps it and renames the old copy with a `.bak` extension.
 

@@ -24,6 +24,8 @@ foreach ($white in $armies) {
     }
 }
 & $godot --headless --path . --script tests/premoves.gd
+& $godot --headless --path . --script tests/lan_connection.gd
+& $godot --headless --path . --script tests/lan.gd
 & $godot --headless --path . --script tests/autosave.gd
 & $godot --headless --path . --script tests/time_control.gd
 & $godot --headless --path . --script tests/computer.gd
@@ -33,6 +35,8 @@ foreach ($white in $armies) {
 ```
 
 The rules and gameplay tests cover the army combinations, animation clips, picking, set changes and complete turns. The premove test checks the five-move limit, automatic play, conditional captures and cancellation. The autosave test checks settings across restarts, reopening, special moves, undo and damaged saves. The time control test checks every preset, increments, pauses, restoring clocks and late moves. The computer test uses a real Stockfish executable to check both colors, hints, timed replies, resuming, undo and switching to local play. The campaign tests cover all 210 games, every challenge target, tier changes, older saves, reviews and the final victory. The tests use separate save files. The last command opens a temporary game window and writes screenshots into `.preview`.
+
+The LAN tests use TCP loopback. The connection test checks the version handshake, partial messages, timeouts and disconnects. The gameplay test needs port 42851 free. It runs two boards at different animation speeds and checks side assignment, premoves, underpromotion, invalid moves, clock increments, resignation, checkmate, timeout, disconnects and restoration of a suspended game.
 
 The puzzle tests check filters, daily selection, rating, streaks and saved progress. They replay all 10,000 solutions, check for duplicate positions and verify the balance of colors and difficulty levels. The menu and board test covers automatic replies, hints, retries, alternate mates, underpromotion and returning to a timed match.
 

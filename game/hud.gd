@@ -56,6 +56,7 @@ var mouse := Vector2(-1,-1)
 var scroll := 0
 var banner := ResultBanner.new()
 var credits := Credits.new()
+var lan_address := LineEdit.new()
 var visuals_open := false
 var debug_mode := false
 var volume_open := false
@@ -67,12 +68,13 @@ var modal := "":
 		visuals_open = false
 		volume_open = false
 		hits.clear()
+		lan_address.hide()
 		if modal!="":
 			banner.hide()
 var board_blocked: bool:
 	get: return modal!="" or visuals_open
 var setup_open: bool:
-	get: return modal in ["new","openings","resume"]
+	get: return modal in ["new","openings","lan","resume"]
 var _show_evaluation_toggle: bool:
 	get: return not table.in_campaign and table.computer_side!=0 and game.result.is_empty()
 var _progress_time := 0.
@@ -106,6 +108,19 @@ func _ready() -> void:
 	add_child(banner)
 	banner.setup(serif)
 	add_child(credits)
+	lan_address.hide()
+	lan_address.placeholder_text = "192.168.1.10"
+	lan_address.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lan_address.max_length = 32
+	lan_address.add_theme_font_override("font",sans)
+	lan_address.add_theme_font_size_override("font_size",21)
+	lan_address.add_theme_color_override("font_color",PALE)
+	lan_address.add_theme_color_override("font_placeholder_color",MUTED)
+	lan_address.add_theme_color_override("caret_color",GOLD)
+	lan_address.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	lan_address.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
+	lan_address.text_submitted.connect(func(_address: String): table._action("lan_connect"))
+	add_child(lan_address)
 	_slide_panel(SLIDE_SECONDS)
 
 
@@ -207,7 +222,7 @@ func _rook(at: Vector2) -> void:
 	draw_set_transform(Vector2.ZERO)
 
 
-func _button(rect: Rect2, action: String, label: String, primary := false, enabled := true) -> void:
+func _button(rect: Rect2, action: String, label: String, primary := false, enabled := true, px := 18) -> void:
 	if enabled and (not table.busy or action in ["reset","flip","sound","panel","cancel"] or modal=="promote"):
 		hits[action] = rect
 	else:
@@ -221,7 +236,7 @@ func _button(rect: Rect2, action: String, label: String, primary := false, enabl
 	var fg := INK if primary else PALE
 	if not enabled:
 		fg = Color("697171")
-	_text(label,rect.get_center()+Vector2(0,6),18,fg,sans,true)
+	_text(label,rect.get_center()+Vector2(0,6),px,fg,sans,true)
 
 
 func _section(x: float, y: float, label: String) -> void:
@@ -272,6 +287,15 @@ func _time_choices(at: Vector2, preset_name: String, columns: int, step: Vector2
 		i += 1
 
 
+func _color_choices(at: Vector2, selected: int) -> void:
+	for i in 2:
+		var rect := Rect2(at+Vector2(i*144,0),Vector2(134,38))
+		var color := 1 if i==0 else -1
+		_choice(rect,Chess.side(color).to_lower(),selected==color)
+		_king(rect.position+Vector2(32,19),i==0,14)
+		_text(Chess.side(color),rect.position+Vector2(61,25),18,PALE,sans)
+
+
 func _time_control(x: float, cx: float, start_y: float) -> void:
 	# Leave room below the grid for both the clock description and the save warning.
 	var top := minf(546,start_y-216)
@@ -309,17 +333,12 @@ func _setup(x: float, cx: float) -> void:
 		_text(Chess.side(table.view_turn)+" to move",Vector2(cx,182),16,MUTED,sans,true)
 	else:
 		_mode_buttons(x,104)
-		_button(Rect2(x+28,156,134,36),"computer","Computer",table.menu_computer)
-		_button(Rect2(x+172,156,134,36),"local","Local player",not table.menu_computer)
+		_button(Rect2(x+28,156,98,36),"computer","Computer",table.menu_computer,true,16)
+		_button(Rect2(x+134,156,106,36),"local","Local player",not table.menu_computer,true,16)
+		_button(Rect2(x+248,156,58,36),"lan","LAN",false,true,16)
 	if table.menu_computer:
 		_section(x,215,"PLAY AS")
-		for i in 2:
-			var rect := Rect2(x+28+i*144,226,134,38)
-			var color := 1 if i==0 else -1
-			var chosen: bool = table.menu_color==color
-			_choice(rect,Chess.side(color).to_lower(),chosen)
-			_king(rect.position+Vector2(32,19),i==0,14)
-			_text(Chess.side(color),rect.position+Vector2(61,25),18,PALE,sans)
+		_color_choices(Vector2(x+28,226),table.menu_color)
 		if not table.review_start:
 			_section(x,287,"COMPUTER OPENING")
 			var rect := Rect2(x+28,298,278,38)
@@ -365,6 +384,24 @@ func _setup(x: float, cx: float) -> void:
 		_text("Powered by Stockfish",Vector2(cx,bottom-12),15,MUTED,sans,true)
 
 
+func _lan_turn() -> String:
+	if table.busy:
+		return Chess.side(game.turn)+" moves"
+	if not table.lan.ready:
+		return "Waiting…"
+	return "Your turn" if game.turn==table.lan.side else "Opponent’s turn"
+
+
+func _lan_status(board_width: float) -> void:
+	var rect := Rect2(board_width*.5-164,size.y-64,328,44)
+	draw_rect(rect,BG)
+	draw_rect(rect,EDGE,false)
+	_king(rect.position+Vector2(25,22),table.lan.side==1,13)
+	_text("You play "+Chess.side(table.lan.side),rect.position+Vector2(52,28),16,PALE,sans)
+	draw_line(rect.position+Vector2(172,10),rect.position+Vector2(172,34),EDGE)
+	_text(_lan_turn(),rect.position+Vector2(250,28),17,GOLD,sans,true)
+
+
 func _turn(x: float) -> void:
 	var c := Vector2(x+61,189)
 	var turn: int = table.view_turn
@@ -380,6 +417,9 @@ func _turn(x: float) -> void:
 	var note := "Move "+str((table.view_ply>>1)+1)
 	if table.in_history():
 		note = "Review   ·   "+note
+	elif table.in_lan:
+		status = _lan_turn()
+		note = Chess.side(turn)+"   ·   "+note
 	elif table.computer_side!=0 and modal!="resume":
 		status = "Your turn"
 		if table.computer_turn():
@@ -417,8 +457,8 @@ func _ledger(x: float) -> void:
 		top = y+52
 	_section(x,top,"MOVE HISTORY")
 	_text("#",Vector2(x+51,top+30),15,MUTED,sans,true)
-	_text("White (you)" if table.computer_side==-1 else "White",Vector2(x+131,top+30),16,PALE,sans,true)
-	_text("Black (you)" if table.computer_side==1 else "Black",Vector2(x+247,top+30),16,PALE,sans,true)
+	_text("White (you)" if table.opponent_side()==-1 else "White",Vector2(x+131,top+30),16,PALE,sans,true)
+	_text("Black (you)" if table.opponent_side()==1 else "Black",Vector2(x+247,top+30),16,PALE,sans,true)
 	var first_y := top+41
 	draw_line(Vector2(x+31,first_y-2),Vector2(x+WIDTH-31,first_y-2),Color("39403e"))
 	var capacity := rows()
@@ -869,14 +909,16 @@ func _sidebar(x: float) -> void:
 		_footer_link(x+59,78,"visuals","Visuals",false,not table.busy)
 	if not volume_open:
 		_audio_buttons(x)
-	if modal in ["new","openings"]:
+	if modal in ["new","openings","lan"]:
 		_setup(x,cx)
 		return
 	if table.puzzle:
 		_puzzle_sidebar(x,table.puzzle)
 		return
 	var mode := "LOCAL  •  TWO PLAYERS"
-	if table.in_campaign:
+	if table.in_lan:
+		mode = "LAN  •  YOU PLAY "+Chess.side(table.lan.side).to_upper()
+	elif table.in_campaign:
 		var prefix := ("REVIEW" if table.in_archive else "GAME")+" "+str(table.campaign_index+1)
 		if table.challenge_game>0 and not table.in_archive:
 			prefix = "CHALLENGE %d/2  •  %d" % [table.challenge_game,table.campaign_index+1]
@@ -902,14 +944,19 @@ func _sidebar(x: float) -> void:
 			_button(Rect2(x+28,actions_end-100,278,48),"resume","Continue game",true)
 		_button(Rect2(x+28,actions_end-40,278,40),"new","New game")
 		return
-	if table.in_campaign:
+	if table.in_campaign or table.in_lan:
 		_button(Rect2(x+28,actions_end-150,278,47),"flip","⇄  Flip board")
 	else:
 		_button(Rect2(x+28,actions_end-150,134,47),"undo","↶  Undo",false,table.can_undo())
 		_button(Rect2(x+172,actions_end-150,134,47),"flip","⇄  Flip board")
 	var action := "campaign" if table.in_campaign else "new"
 	var label := "Campaign" if table.in_campaign else "New game"
-	if table.can_play_from_here():
+	if table.in_lan:
+		if game.result.is_empty():
+			_button(Rect2(x+28,actions_end-91,278,50),"resign","Resign",false,table.live_turn())
+		else:
+			_button(Rect2(x+28,actions_end-91,278,50),"lan_leave","Leave game",true)
+	elif table.can_play_from_here():
 		_button(Rect2(x+28,actions_end-91,134,50),"play_from_here","Play from here",true)
 		_button(Rect2(x+172,actions_end-91,134,50),action,"‹ Campaign" if table.in_archive else label)
 	elif game.result.is_empty():
@@ -939,6 +986,69 @@ func _menu_dialog(heading: String, dimensions: Vector2) -> Rect2:
 	draw_line(Vector2(x,top+136),Vector2(rect.end.x-40,top+136),EDGE)
 	_diamond(Vector2(size.x*.5,top+136),5,GOLD)
 	return rect
+
+
+func _lan_dialog() -> void:
+	var rect := _menu_dialog("Local network",Vector2(668,556))
+	var top := rect.position.y
+	var left := rect.position.x+40
+	var cx := rect.get_center().x
+	var host: bool = table.lan_hosting
+	var addresses: PackedStringArray = table.lan_addresses
+	var waiting: bool = table.lan.waiting
+	if host or waiting:
+		lan_address.hide()
+	if waiting:
+		var status := "Waiting for an opponent…" if host else "Connecting to host…"
+		_text(status,Vector2(cx,top+198),25,PALE,serif,true)
+		if host:
+			var summary := "You play %s   ·   %s" % [Chess.side(table.lan_color),table.lan_time]
+			_text(summary,Vector2(cx,top+233),18,GOLD,sans,true)
+			var note := "Share your IPv4 address with the other player on this network."
+			_text(note,Vector2(cx,top+289),17,MUTED,sans,true)
+			if addresses.is_empty():
+				_text("No local IPv4 address found.",Vector2(cx,top+334),18,RED,sans,true)
+			for i in mini(12,addresses.size()):
+				var row := i/3
+				var columns := mini(3,addresses.size()-row*3)
+				var x := cx+(i%3-(columns-1)*.5)*196
+				_text(addresses[i],Vector2(x,top+334+row*32),20,PALE,sans,true)
+		else:
+			_text(lan_address.text.strip_edges(),Vector2(cx,top+249),21,GOLD,sans,true)
+		_button(Rect2(cx-112,top+470,224,48),"cancel","Cancel")
+		return
+	_choice(Rect2(left,top+158,288,44),"lan_host",host)
+	_choice(Rect2(cx+6,top+158,288,44),"lan_join",not host)
+	_text("Host",Vector2(cx-150,top+186),19,GOLD if host else PALE,sans,true)
+	_text("Join",Vector2(cx+150,top+186),19,PALE if host else GOLD,sans,true)
+	var note := "The match starts when the other player joins."
+	if host:
+		_section(left-28,top+240,"PLAY AS")
+		_color_choices(Vector2(left,top+254),table.lan_color)
+		_section(left-28,top+333,"YOUR ADDRESS")
+		var address := "No IPv4 address found" if addresses.is_empty() else addresses[0]
+		_text(address,Vector2(left+139,top+373),21,PALE,sans,true)
+		if addresses.size()>1:
+			_text("More addresses after hosting",Vector2(left+139,top+401),16,MUTED,sans,true)
+		_section(cx-12,top+240,"TIME CONTROL")
+		_time_choices(Vector2(cx+16,top+254),table.lan_time,3,Vector2(95,41))
+	else:
+		_text("Join a player on the same network.",Vector2(cx,top+258),22,PALE,serif,true)
+		_text("HOST’S IPv4 ADDRESS",Vector2(cx,top+307),13,GOLD,caption,true)
+		var field := Rect2(cx-177,top+325,354,52)
+		draw_rect(field,INK)
+		draw_rect(field,GOLD if lan_address.has_focus() else EDGE,false)
+		lan_address.position = field.position
+		lan_address.size = field.size
+		if not lan_address.visible:
+			lan_address.show()
+			lan_address.grab_focus()
+			lan_address.edit()
+		note = "The host chooses the colors and time control."
+	var failed: bool = not table.lan_error.is_empty()
+	_text(table.lan_error if failed else note,Vector2(cx,top+448),17,RED if failed else MUTED,sans,true)
+	_button(Rect2(cx-232,top+470,224,48),"cancel","Back")
+	_button(Rect2(cx+8,top+470,224,48),"lan_connect","Host game" if host else "Join game",true)
 
 
 func _opening_dialog() -> void:
@@ -1416,11 +1526,12 @@ func _dialog() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color("03080aaf"))
 	var c := size*.5
 	var h := 270
+	var timed_lan: bool = table.in_lan and table.clock.preset!=MatchClock.UNLIMITED and game.result.is_empty()
 	if modal=="help":
 		h = 490
 		if table.allows_analysis():
 			h += 33
-		if not table.in_campaign and not table.puzzle:
+		if timed_lan or (not table.in_campaign and not table.puzzle and not table.in_lan):
 			h += 33
 	var rect := Rect2(c-Vector2(254,h*.5),Vector2(508,h))
 	draw_rect(rect,BG)
@@ -1428,6 +1539,7 @@ func _dialog() -> void:
 	draw_rect(rect.grow(-7),EDGE,false,1)
 	var y := rect.position.y+57
 	var titles := {"help":"Controls","engine_error":"Computer unavailable","promote":"Promote your pawn",
+		"lan_lost":"Game interrupted",
 		"resign":"Resign as "+Chess.side(table.resigning_side())+"?"}
 	_text(titles[modal],Vector2(c.x,y),29,PALE,serif,true)
 	if modal=="help":
@@ -1442,6 +1554,10 @@ func _dialog() -> void:
 			keys[1] = ["Show or hide hint","H"]
 			keys[6] = ["Return to puzzles","Esc with nothing selected"]
 			keys[7] = ["Clear selection or hint","Esc"]
+		elif table.in_lan:
+			keys[1] = ["Queue up to 5 premoves","During their turn"]
+			if timed_lan:
+				keys.append(["Game clock","Runs in menus"])
 		elif not table.in_campaign:
 			keys.insert(8,["Undo a move","Ctrl + Z"])
 		for i in keys.size():
@@ -1450,8 +1566,13 @@ func _dialog() -> void:
 		_button(Rect2(c.x-107,rect.end.y-82,214,46),"cancel","Return to game",true)
 	elif modal=="resign":
 		_text(Chess.side(-table.resigning_side())+" will win the game.",c+Vector2(0,-17),18,MUTED,sans,true)
+		if timed_lan:
+			_text("The clock keeps running.",c+Vector2(0,12),16,GOLD,sans,true)
 		_button(Rect2(c.x-207,c.y+37,199,49),"cancel","Cancel")
 		_button(Rect2(c.x+8,c.y+37,199,49),"confirm_resign","Resign",true)
+	elif modal=="lan_lost":
+		_text(table.lan_error,c+Vector2(0,-17),18,MUTED,sans,true)
+		_button(Rect2(c.x-107,rect.end.y-82,214,46),"lan_leave","Leave game",true)
 	elif modal=="engine_error":
 		_text(table.engine.error,c+Vector2(0,-17),18,MUTED,sans,true)
 		if table.in_campaign:
@@ -1522,10 +1643,16 @@ func _draw() -> void:
 			_premoves(board_width)
 		elif table.show_opening:
 			_opening(board_width,right)
-		if table.save_failed and not table.puzzle:
+		if table.in_lan:
+			if stage.panel_width==0. and not table.in_history() and game.result.is_empty():
+				_lan_status(board_width)
+		elif table.save_failed and not table.puzzle:
 			_text("Could not save game",Vector2(board_width*.5,size.y-32),18,RED,sans,true,5)
 		else:
 			_move_grade(board_width)
+	elif modal=="lan":
+		_lan_dialog()
+		return
 	elif modal=="openings":
 		_opening_dialog()
 		return

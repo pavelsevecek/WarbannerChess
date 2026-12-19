@@ -18,7 +18,7 @@
     </tr>
     <tr>
       <td><strong>Randomize armies and environment</strong></td>
-      <td>Turn on <strong>Random for new games</strong> in <strong>Visuals</strong>. Each new puzzle, local game or computer game picks an army for each side and an environment at random. <strong>Retry</strong> and <strong>Replay</strong> keep the same visuals. The switch is off by default and has no effect on campaigns or resumed games.</td>
+      <td>Turn on <strong>Random for new games</strong> in <strong>Visuals</strong>. Each new puzzle, local game, LAN game or computer game picks an army for each side and an environment at random. <strong>Retry</strong> and <strong>Replay</strong> keep the same visuals. The switch is off by default and has no effect on campaigns or resumed games.</td>
     </tr>
     <tr>
       <td><strong>Change the environment</strong></td>
@@ -50,7 +50,7 @@
     </tr>
     <tr>
       <td><strong>Show or dismiss a Stockfish hint</strong></td>
-      <td>Press <strong>H</strong> or click <strong>Hint</strong> on your turn against the computer or while reviewing a position. In campaigns, hints are available only in postgame review.</td>
+      <td>Press <strong>H</strong> or click <strong>Hint</strong> on your turn against the computer or while reviewing a position outside LAN games. In campaigns, hints are available only in postgame review.</td>
     </tr>
     <tr>
       <td><strong>Reveal the next puzzle move</strong></td>
@@ -66,7 +66,7 @@
     </tr>
     <tr>
       <td><strong>Queue up to five premoves</strong></td>
-      <td>Click or drag while a piece is moving or Stockfish is thinking</td>
+      <td>Click or drag during a move animation or while waiting for Stockfish or your LAN opponent</td>
     </tr>
     <tr>
       <td><strong>Clear all premoves</strong></td>
@@ -78,7 +78,7 @@
     </tr>
     <tr>
       <td><strong>Resign a game</strong></td>
-      <td>Open the sidebar, click <strong>Resign</strong> and confirm. In local play the side to move resigns. Against Stockfish you resign your own side, even while the computer is thinking.</td>
+      <td>Open the sidebar, click <strong>Resign</strong> and confirm. On a shared computer, the side to move resigns. In LAN and computer games, you resign your own side even during your opponent’s turn.</td>
     </tr>
     <tr>
       <td><strong>Dismiss the end-of-game banner and stop its sound</strong></td>
@@ -122,7 +122,7 @@
     </tr>
     <tr>
       <td><strong>Undo your last move and the computer's reply, or one half-move locally</strong></td>
-      <td><code>Ctrl</code>+<code>Z</code> in a single match</td>
+      <td><code>Ctrl</code>+<code>Z</code> in <strong>Computer</strong> or <strong>Local player</strong> mode</td>
     </tr>
     <tr>
       <td><strong>Show controls</strong></td>
@@ -136,10 +136,10 @@
 </table>
 
 <h3>Premoves</h3>
-<p>Blue squares mark your <strong>premoves</strong>. The bar above the board shows their order. To move the same piece again, select the square where it will land. Against Stockfish, you queue only your own moves. In local play, the queue alternates sides. If a premove becomes illegal, the game drops it and all later premoves.</p>
+<p>Blue squares mark your <strong>premoves</strong>. The bar above the board shows their order. To move the same piece again, select the square where it will land. Against Stockfish or a LAN opponent, you queue only your own moves. On a shared computer, the queue alternates sides. If a premove becomes illegal, the game drops it and all later premoves.</p>
 
 <h3>Move history</h3>
-<p>Review shows the position immediately after the selected move. From the first move, press <code>←</code> to see the starting position. The board is read-only during review. Clocks keep running and Stockfish can still reply.</p>
+<p>Review shows the position immediately after the selected move. From the first move, press <code>←</code> to see the starting position. The board is read-only during review. Clocks keep running and Stockfish or your LAN opponent can still reply.</p>
 
 <p>Click <strong>Hint</strong> beside <strong>Latest</strong> to see Stockfish’s best move for the side to move in the displayed position. This works for either color in computer and local games and in finished campaign games. Selecting another position clears the suggestion.</p>
 

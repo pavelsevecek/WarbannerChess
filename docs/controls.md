@@ -4,7 +4,7 @@
 | --- | --- |
 | Read credits and licenses | Click **Credits** beside **Volume** on the new-game or saved-game screen. Scroll to read each document. Press Esc or click **Back** to return. |
 | Show or hide move history, captures and game controls | Click the chevron at the top right of the board. Each match starts with the panel hidden. |
-| Randomize armies and environment | Turn on **Random for new games** in **Visuals**. Each new puzzle, local game or computer game picks an army for each side and an environment at random. **Retry** and **Replay** keep the same visuals. The switch is off by default and has no effect on campaigns or resumed games. |
+| Randomize armies and environment | Turn on **Random for new games** in **Visuals**. Each new puzzle, local game, LAN game or computer game picks an army for each side and an environment at random. **Retry** and **Replay** keep the same visuals. The switch is off by default and has no effect on campaigns or resumed games. |
 | Change the environment | Open **Visuals** and click a preview to choose **Forest** (default), **Desert**, **Snowy tundra**, **Roman forum**, **Castle courtyard**, **Japanese garden** or **Persian palace**. All seven work with day and night lighting. |
 | Change the lighting | Open **Visuals** and choose **Day** (default) or **Night**. At night, three torches on each side cast soft, flickering shadows across the moonlit board. |
 | Show or hide board coordinates | In **Visuals**, toggle **Show coordinates** to display or hide the file letters (A–H) and rank numbers (1–8). This is on by default. |
@@ -12,14 +12,14 @@
 | Adjust music and sound effects separately | Choose **Volume** at the bottom of the main menu or match sidebar. The current track title appears below the sliders. Drag a slider or use the mouse wheel over it. Both levels are saved automatically. |
 | Skip a song | In **Volume**, click the next-track button beside the title. Skipping the menu theme starts the shuffled playlist. |
 | Mute or restore both channels | Click the speaker beside **Volume**. Muting keeps both slider settings. |
-| Show or dismiss a Stockfish hint | Press **H** or click **Hint** on your turn against the computer or while reviewing a position. In campaigns, hints are available only in postgame review. |
+| Show or dismiss a Stockfish hint | Press **H** or click **Hint** on your turn against the computer or while reviewing a position outside LAN games. In campaigns, hints are available only in postgame review. |
 | Reveal the next puzzle move | Press **H** or click **Hint**. This ends the rated attempt. Press **H** again to hide the move. |
 | Leave a puzzle | Click **Back to puzzles** or press Esc with no selection, hint or dialog open. |
 | Select and move | Click a piece and then a highlighted square, or drag between them |
-| Queue up to five premoves | Click or drag while a piece is moving or Stockfish is thinking |
+| Queue up to five premoves | Click or drag during a move animation or while waiting for Stockfish or your LAN opponent |
 | Clear all premoves | Press Esc or click **Clear** above the board |
 | Cancel selection or dismiss dialog | Esc |
-| Resign a game | Open the sidebar, click **Resign** and confirm. In local play the side to move resigns. Against Stockfish you resign your own side, even while the computer is thinking. |
+| Resign a game | Open the sidebar, click **Resign** and confirm. On a shared computer, the side to move resigns. In LAN and computer games, you resign your own side even during your opponent’s turn. |
 | Dismiss the end-of-game banner and stop its sound | Click the board or press Esc. Open the sidebar to see the result again. |
 | Choose a promotion | Click queen, rook, bishop or knight |
 | Orbit | Hold the right mouse button and drag |
@@ -31,17 +31,17 @@
 | Play the displayed position against the computer | During review, click **Play from here** in the sidebar, choose a side and click **Start game**. |
 | Scroll the move list | Mouse wheel over the list |
 | Return to the current position | Click **Latest** or the last move, or press Esc |
-| Undo your last move and the computer's reply, or one half-move locally | Ctrl+Z in a single match |
+| Undo your last move and the computer's reply, or one half-move locally | Ctrl+Z in **Computer** or **Local player** mode |
 | Show controls | F1 |
 | Toggle debug mode (FPS counter) | F2 |
 
 ## Premoves
 
-Blue squares mark your **premoves**. The bar above the board shows their order. To move the same piece again, select the square where it will land. Against Stockfish, you queue only your own moves. In local play, the queue alternates sides. If a premove becomes illegal, the game drops it and all later premoves.
+Blue squares mark your **premoves**. The bar above the board shows their order. To move the same piece again, select the square where it will land. Against Stockfish or a LAN opponent, you queue only your own moves. On a shared computer, the queue alternates sides. If a premove becomes illegal, the game drops it and all later premoves.
 
 ## Move history
 
-Review shows the position immediately after the selected move. From the first move, press ← to see the starting position. The board is read-only during review. Clocks keep running and Stockfish can still reply.
+Review shows the position immediately after the selected move. From the first move, press ← to see the starting position. The board is read-only during review. Clocks keep running and Stockfish or your LAN opponent can still reply.
 
 Click **Hint** beside **Latest** to see Stockfish’s best move for the side to move in the displayed position. This works for either color in computer and local games and in finished campaign games. Selecting another position clears the suggestion.
 
