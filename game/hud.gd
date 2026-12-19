@@ -814,10 +814,10 @@ func _sidebar(x: float) -> void:
 		return
 	var mode := "LOCAL  •  TWO PLAYERS"
 	if table.in_campaign:
-		var prefix := "CHALLENGE" if table.campaign.challenge>=0 else "GAME"
-		if table.in_archive:
-			prefix = "REVIEW"
-		mode = "%s %d  •  ≈ %d ELO" % [prefix,table.campaign_index+1,table.campaign_level.elo]
+		var prefix := ("REVIEW" if table.in_archive else "GAME")+" "+str(table.campaign_index+1)
+		if table.challenge_game>0 and not table.in_archive:
+			prefix = "CHALLENGE %d/2  •  %d" % [table.challenge_game,table.campaign_index+1]
+		mode = "%s  •  ≈ %d ELO" % [prefix,table.campaign_level.elo]
 	elif table.computer_side!=0:
 		mode = "STOCKFISH  •  "+Stockfish.LEVELS[table.difficulty].name.to_upper()
 	_text(mode,Vector2(cx,115),13,GOLD,caption,true)
@@ -897,8 +897,13 @@ func _campaign_dialog() -> void:
 	elif finished:
 		var outcome := "Victory" if won else ("Draw" if game.winner==0 else "Defeat")
 		heading = "%s   ·   Game %d" % [outcome,table.campaign_index+1]
+		if table.challenge_game>0:
+			if won:
+				heading = "Challenge   ·   First game won" if table.challenge_game==1 else "Challenge complete   ·   Both games won"
+			else:
+				heading = "Challenge failed   ·   %s in game %d" % [outcome.to_lower(),table.campaign_index+1]
 	elif run.challenge>=0:
-		heading = "Challenge   ·   Game %d" % (run.current+1)
+		heading = "Challenge   ·   Game %d of 2" % run.challenge_game
 	const COLUMN_WIDTH := 176
 	const ROW_LABEL := 112
 	var columns := Campaign.CHAPTERS.size()
@@ -909,6 +914,12 @@ func _campaign_dialog() -> void:
 		Campaign.TOTAL,Campaign.PER_CHAPTER,Stockfish.CAMPAIGN_MIN_ELO,Stockfish.CAMPAIGN_MAX_ELO]
 	if not setup:
 		subtitle = "%d / %d completed      •      %s      •      %s" % [run.wins,Campaign.TOTAL,ARMY_LABELS[run.army],run.preset]
+		if run.challenge_game==2:
+			subtitle = "%d / %d completed      •      Win game %d as %s to complete the challenge." % [
+				run.wins,Campaign.TOTAL,run.current+1,Chess.side(run.game_step(run.current).side)]
+		elif finished and table.challenge_game>0 and not won:
+			subtitle = "%d / %d completed      •      No progress awarded. Retry the challenge from the first game." % [
+				run.wins,Campaign.TOTAL]
 	_text(subtitle,Vector2(cx,top+169),20,PALE,sans,true)
 
 	var left := rect.position.x+26
@@ -991,7 +1002,7 @@ func _campaign_chapter(at: Vector2, start: int, run: Campaign, won: bool) -> int
 		var highlight := 0.
 		if index==run.current:
 			highlight = transition
-		elif index==run.wins-1:
+		elif won and index==table.campaign_index:
 			highlight = 1.-transition
 		var recorded := run.can_review(index)
 		if recorded:
@@ -999,6 +1010,8 @@ func _campaign_chapter(at: Vector2, start: int, run: Campaign, won: bool) -> int
 			if box.has_point(mouse):
 				fill = Color("30604f")
 		draw_rect(box,fill.lerp(GOLD,highlight))
+		if run.challenge_game==2 and index==run.challenge:
+			draw_rect(box,GOLD,false,1.)
 		if box.has_point(mouse):
 			draw_rect(box,GOLD if recorded else PALE,false,1.)
 			hovered = index
@@ -1026,6 +1039,8 @@ func _campaign_details(at: Vector2, hovered: int, current: int) -> void:
 		index+1,tier,Chess.side(step.side),ARMY_LABELS[step.army],"Night" if step.night else "Day",step.elo]
 	if index<table.campaign.wins:
 		detail += "     •     Click to review" if table.campaign.can_review(index) else "     •     No moves saved"
+	elif table.campaign.challenge_game==2 and index==table.campaign.challenge:
+		detail += "     •     First win pending"
 	_text(detail,at+Vector2(0,52),21,GOLD if index==current else PALE,serif,true)
 
 
@@ -1052,7 +1067,7 @@ func _campaign_actions(at: Vector2, setup: bool, finished: bool, won: bool) -> v
 		right.position.x += 117
 		var label := "Continue game" if not run.match_data.is_empty() else "Play game %d" % (run.current+1)
 		if run.challenge>=0:
-			label = "Continue challenge"
+			label = "Play second game" if run.challenge_game==2 and run.match_data.is_empty() else "Continue challenge"
 		elif finished and table.campaign_index>run.wins:
 			label = "Return to game %d" % (run.wins+1)
 		elif finished:
@@ -1070,22 +1085,28 @@ func _campaign_actions(at: Vector2, setup: bool, finished: bool, won: bool) -> v
 func _challenge_dialog() -> void:
 	var index: int = table.challenge_target
 	var step := Campaign.step(index)
+	var second := Campaign.step(index+1)
 	var setup: bool = table.challenge_from_setup
 	var army: String = table.campaign_army if setup else table.campaign.army
 	var preset: String = table.campaign_time if setup else table.campaign.preset
 	var first: int = 1 if setup else table.campaign.wins+1
-	var rect := _menu_dialog("%s challenge   ·   Game %d" % [Campaign.TIERS[step.tier],index+1],Vector2(792,582))
+	var rect := _menu_dialog("%s challenge   ·   Games %d–%d" % [
+		Campaign.TIERS[step.tier],index+1,index+2],Vector2(792,634))
 	var center := Vector2(rect.get_center().x,rect.position.y)
 	var image := Rect2(center+Vector2(-210,157),Vector2(420,155))
 	draw_texture_rect(PREVIEWS[step.environment],image,false)
 	draw_rect(image,EDGE,false,1.)
-	var title_line := "%s   •   %s   •   %s   •   ≈ %d Elo" % [ARMY_LABELS[step.army],
-		Stage.ENVIRONMENTS[step.environment],"Night" if step.night else "Day",step.elo]
-	_text(title_line,center+Vector2(0,347),22,GOLD,serif,true)
-	var player := "You play %s   •   %s   •   %s" % [Chess.side(step.side),ARMY_LABELS[army],preset]
-	_text(player,center+Vector2(0,380),18,PALE,sans,true)
-	_text("Win to complete games %d–%d. A loss or draw returns you to game %d." % [first,index+1,first],
-		center+Vector2(0,427),18,PALE,sans,true)
+	var title_line := "%s   •   %s   •   %s" % [ARMY_LABELS[step.army],
+		Stage.ENVIRONMENTS[step.environment],"Night" if step.night else "Day"]
+	_text(title_line,center+Vector2(0,345),22,GOLD,serif,true)
+	_text("Your pieces  ·  %s        Time control  ·  %s" % [ARMY_LABELS[army],preset],
+		center+Vector2(0,376),18,PALE,sans,true)
+	_text("Game %d as White  ·  ≈ %d Elo        Game %d as Black  ·  ≈ %d Elo" % [
+		index+1,step.elo,index+2,second.elo],center+Vector2(0,420),19,GOLD,sans,true)
+	_text("Win both to complete games %d–%d." % [first,index+2],center+Vector2(0,458),18,PALE,sans,true)
+	_text("A loss or draw resets the challenge and returns you to game %d." % first,
+		center+Vector2(0,486),17,PALE,sans,true)
+	center.y += 52
 	var replace: bool = setup and table.campaign!=null
 	if table.busy:
 		_text("Preparing Stockfish…",center+Vector2(0,531),22,PALE,serif,true)

@@ -1,5 +1,5 @@
 extends RefCounted
-## A chapter challenge temporarily takes the place of the next campaign game.
+## A two-game challenge temporarily takes the place of the next campaign game.
 
 const Autosave = preload("res://game/autosave.gd")
 const Chess = preload("res://game/chess.gd")
@@ -29,11 +29,16 @@ const MAX_SAVE_BYTES = 20*1024*1024
 var army: String
 var preset: String
 var wins := 0
+# Keep the section's start fixed while the current game advances to the return match.
 var challenge := -1
+var challenge_game: int:
+	get: return 0 if challenge<0 else (1 if _first_win==null else 2)
 var current: int:
-	get: return challenge if challenge>=0 else wins
+	get: return challenge+challenge_game-1 if challenge>=0 else wins
 var match_data := {}
 var _paused := {}
+# Null until game one is won. Its record stays outside the archive until both wins.
+var _first_win: Variant = null
 var _archive := {}
 var _legacy_games := {}
 
@@ -63,7 +68,7 @@ func game_step(index: int) -> Dictionary:
 
 
 func can_challenge(index: int) -> bool:
-	return challenge<0 and index>wins and index<TOTAL and index%PER_CHAPTER==0
+	return challenge<0 and index>wins and index+1<TOTAL and index%PER_CHAPTER==0
 
 
 func start_challenge(index: int) -> void:
@@ -82,29 +87,42 @@ func finish(index: int, won: bool, position: Chess = null, clock: MatchClock = n
 	if index!=current or index>=TOTAL:
 		return
 	if won:
+		var record := _win_record(index,position,clock,show_opening)
+		if index==challenge:
+			_first_win = record
+			match_data = {}
+			if _legacy_games.has(index):
+				_legacy_games[index+1] = true
+			return
 		if challenge>=0:
+			if not _first_win.is_empty():
+				_archive[str(challenge)] = _first_win
 			_legacy_games.erase(wins)
 		wins = index+1
-		if position and position.winner==step(index).side:
-			_record_win(index,position,clock,show_opening)
+		if not record.is_empty():
+			_archive[str(index)] = record
 	else:
+		_legacy_games.erase(challenge)
 		_legacy_games.erase(index)
 	match_data = {} if won else _paused
 	_paused = {}
+	_first_win = null
 	challenge = -1
 
 
-func _record_win(index: int, game: Chess, clock: MatchClock, show_opening: bool) -> void:
+func _win_record(index: int, game: Chess, clock: MatchClock, show_opening: bool) -> Dictionary:
+	if not game or game.winner!=step(index).side:
+		return {}
 	# A review needs the final clock values only. The line recreates the board,
 	# move notation and history on demand without loading every game at startup.
 	var record := {"line":" ".join(game.uci_history()), "reason":game.reason}
 	if preset!=MatchClock.UNLIMITED:
 		if not clock or clock.preset!=preset:
-			return
+			return {}
 		record.remaining = [clock.remaining[1],clock.remaining[-1]]
 	if show_opening:
 		record.show_opening = true
-	_archive[str(index)] = record
+	return record
 
 
 func _load_archive(records: Variant) -> void:
@@ -112,17 +130,19 @@ func _load_archive(records: Variant) -> void:
 		return
 	for index in wins:
 		var record = records.get(str(index))
-		if not record is Dictionary or not record.get("line") is String or record.line.length()>80*1024:
-			continue
-		if record.get("reason") not in ["Checkmate","Time expired","Resignation"]:
-			continue
-		if preset!=MatchClock.UNLIMITED:
-			var times = record.get("remaining")
-			if not times is Array or times.size()!=2:
-				continue
-			if not _valid_ms(times[0]) or not _valid_ms(times[1]):
-				continue
-		_archive[str(index)] = record
+		if _valid_record(record):
+			_archive[str(index)] = record
+
+
+func _valid_record(record: Variant) -> bool:
+	if not record is Dictionary or not record.get("line") is String or record.line.length()>80*1024:
+		return false
+	if record.get("reason") not in ["Checkmate","Time expired","Resignation"]:
+		return false
+	if preset==MatchClock.UNLIMITED:
+		return true
+	var times = record.get("remaining")
+	return times is Array and times.size()==2 and _valid_ms(times[0]) and _valid_ms(times[1])
 
 
 static func _valid_ms(ms: Variant) -> bool:
@@ -136,12 +156,17 @@ func can_review(index: int) -> bool:
 func review(index: int) -> Dictionary:
 	if not can_review(index):
 		return {}
-	var record: Dictionary = _archive[str(index)]
+	var saved := _replay_win(index,_archive[str(index)])
+	if saved.is_empty():
+		_archive.erase(str(index))
+	return saved
+
+
+func _replay_win(index: int, record: Dictionary) -> Dictionary:
 	var computer_side: int = -step(index).side
 	var game := Chess.new()
 	for move in record.line.split(" ",false):
 		if not game.play(game.find_uci(move)):
-			_archive.erase(str(index))
 			return {}
 	# The move list alone cannot reconstruct an off-board result.
 	if record.reason=="Time expired":
@@ -149,7 +174,6 @@ func review(index: int) -> Dictionary:
 	elif record.reason=="Resignation":
 		game.resign(computer_side)
 	if game.winner!=-computer_side or game.reason!=record.reason:
-		_archive.erase(str(index))
 		return {}
 	var clock := MatchClock.new(preset)
 	if preset!=MatchClock.UNLIMITED:
@@ -196,7 +220,7 @@ static func read(path: String) -> RefCounted:
 				campaign._legacy_games[int(index)] = true
 	if data.has("challenge"):
 		var target = data.challenge
-		if not target is float or target!=floorf(target) or target<=count or target>=limit:
+		if not target is float or target!=floorf(target) or target<=count or target+1>=limit:
 			return null
 		if legacy or campaign._legacy_games.has(int(target)):
 			if int(target)%LEGACY_PER_CHAPTER!=0:
@@ -205,6 +229,15 @@ static func read(path: String) -> RefCounted:
 		elif not campaign.can_challenge(int(target)):
 			return null
 		campaign.challenge = int(target)
+	# Resolve the challenge game before restoring the position and its player color.
+	if data.has("first_win"):
+		var record = data.first_win
+		if campaign.challenge<0 or not record is Dictionary:
+			return null
+		if not record.is_empty() and (not campaign._valid_record(record)
+				or campaign._replay_win(campaign.challenge,record).is_empty()):
+			return null
+		campaign._first_win = record
 	if data.has("paused"):
 		if campaign.challenge<0:
 			return null
@@ -239,6 +272,8 @@ func save(path: String, position: Chess = null, clock: MatchClock = null, show_o
 		data.archive = _archive
 	if challenge>=0:
 		data.challenge = challenge
+		if _first_win!=null:
+			data.first_win = _first_win
 		if not _paused.is_empty():
 			data.paused = _encode_match(_paused)
 	if not match_data.is_empty():

@@ -51,8 +51,10 @@ func click(key: String) -> void:
 	table._input(event)
 	if key=="panel":
 		await create_timer(table.hud.SLIDE_SECONDS).timeout
-	while table.preparing.is_started():
+	var deadline := Time.get_ticks_msec()+15000
+	while table.preparing.is_started() and Time.get_ticks_msec()<deadline:
 		await process_frame
+	verify(not table.preparing.is_started(),"engine ready after "+key)
 
 
 func wait_for_opponent(plies: int) -> void:
@@ -166,7 +168,7 @@ func test_setup_and_resume() -> void:
 		and table.computer_side==-1 and table.clock.preset=="3+2" and table.menu_time=="5+3"
 		and table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="celts",
 		"campaign locks the battlefield and both armies")
-	await click("opening")
+	verify(table.show_opening and table.hud.hits.has("opening"),"campaign shows openings by default")
 	await click("campaign")
 	await process_frame
 	await process_frame
@@ -201,7 +203,7 @@ func test_setup_and_resume() -> void:
 		and table.campaign.army=="eastern","cancel replacement and resume the same position, clock and army")
 
 
-func check_result(wins: int, resumed := false) -> void:
+func check_result(wins: int, resumed := false, challenge := -1) -> void:
 	verify(not table.clock.is_running() and not table.can_undo(),"finished game stays finished")
 	var deadline := Time.get_ticks_msec()+5000
 	while table.hud.modal=="" and Time.get_ticks_msec()<deadline:
@@ -209,12 +211,12 @@ func check_result(wins: int, resumed := false) -> void:
 	await process_frame
 	verify(table.hud.modal=="campaign" and table.hud.hits.has("campaign_play")==(wins<Campaign.TOTAL),
 		"result opens progress with the appropriate next action")
-	check_challenge_buttons(wins)
+	check_challenge_buttons(wins,challenge>=0)
 	verify(table._ungraded.is_empty() and table._review_position==null
 		and table.game.history.all(func(entry): return not entry.has("grade")),
 		"campaign analysis waits for Review game")
 	var saved := Campaign.read(campaign_path)
-	verify(saved and saved.wins==wins and table.campaign.wins==wins and saved.challenge==-1
+	verify(saved and saved.wins==wins and table.campaign.wins==wins and saved.challenge==challenge
 		and saved.match_data.is_empty()!=resumed,
 		"save exactly %d wins between games" % wins)
 
@@ -298,6 +300,19 @@ func test_results() -> void:
 		and table.clock.preset=="3+2","swap colors and keep the chosen army and clock")
 
 
+func win_first_challenge_game() -> void:
+	await click("challenge_90")
+	await click("campaign_play")
+	verify(table.campaign_index==90 and table.computer_side==-1 and table.game.history.is_empty(),
+		"each challenge attempt starts with game 91 as White")
+	for move in "e2e4 f7f6 d2d4 g7g5 d1h5".split(" "):
+		await table.execute(table.game.find_uci(move))
+	await check_result(1,false,90)
+	verify(table.campaign.challenge==90 and table.campaign.current==91
+		and not table.campaign.can_review(90) and not table.hud.hits.has("review_90"),
+		"the first win advances the challenge without unlocking or archiving game 91")
+
+
 func test_challenge() -> void:
 	await click("panel")
 	await click("campaign")
@@ -348,21 +363,43 @@ func test_challenge() -> void:
 	verify(table.campaign_index==1 and table.game.board==original and table.clock.is_running()
 		and table.computer_side==1 and table.stage.environment=="forest","return to the interrupted game")
 	table._action("campaign")
-	await click("challenge_90")
-	await click("campaign_play")
-	for move in "e2e4 f7f6 d2d4 g7g5 d1h5".split(" "):
-		await table.execute(table.game.find_uci(move))
-	await check_result(91)
-	verify(table.hud.hits.has("review_90") and not table.hud.hits.has("review_1")
-		and not table.hud.hits.has("review_89"),"archive the challenge win without inventing skipped games")
-	await check_archive(0)
+	remaining = table.clock.remaining.duplicate()
+	await win_first_challenge_game()
 	await click("cancel")
-	verify(table.campaign_index==90 and table.stage.environment=="tundra" and table.move_grade(0)=="Analyzing…",
+	verify(table.campaign_index==90 and table.move_grade(0)=="Analyzing…" and not table.can_undo(),
+		"review game 91 immediately without unlocking its tile")
+	await open_table()
+	await click("campaign")
+	verify(table.campaign.current==91 and table.campaign.wins==1 and not table.campaign.can_review(90),
+		"restart between challenge games preserves the first win without awarding progress")
+	await click("campaign_play")
+	await wait_for_opponent(1)
+	verify(table.campaign_index==91 and table.campaign.challenge==90 and table.computer_side==1
+		and table.stage.piece_set(1)=="vikings","play game 92 as Black in the same challenge")
+	table._action("resign")
+	table._action("confirm_resign")
+	await check_result(1,true)
+	verify(not table.campaign.match_data.is_empty() and table.campaign.match_data.game.board==original
+		and table.campaign.match_data.clock.remaining==remaining
+		and not table.campaign.can_review(90),"losing game 92 restores the interrupted game and discards game 91")
+	await win_first_challenge_game()
+	await click("campaign_play")
+	# Submit the scripted White opening before the engine's first reply is polled.
+	for move in "f2f3 e7e5 g2g4 d8h4".split(" "):
+		await table.execute(table.game.find_uci(move))
+	await check_result(92)
+	verify(table.hud.hits.has("review_90") and table.hud.hits.has("review_91")
+		and not table.hud.hits.has("review_1") and not table.hud.hits.has("review_89"),
+		"both challenge wins become reviewable while skipped games stay unavailable")
+	await check_archive(90)
+	await check_archive(91)
+	await click("cancel")
+	verify(table.campaign_index==91 and table.stage.environment=="tundra" and table.move_grade(0)=="Analyzing…",
 		"Review game still analyzes the latest victory after opening an earlier win")
 	table._action("campaign")
 	await click("campaign_play")
-	verify(table.campaign_index==91 and table.campaign.challenge==-1 and table.computer_side==1
-		and table.stage.piece_set(1)=="vikings","continue with game 92 as Black")
+	verify(table.campaign_index==92 and table.campaign.challenge==-1 and table.computer_side==-1
+		and table.stage.piece_set(-1)=="vikings","continue with game 93 as White after both wins")
 
 
 func test_tier_change() -> void:

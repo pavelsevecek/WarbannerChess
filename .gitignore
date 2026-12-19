@@ -1,6 +1,7 @@
 .godot/
 .preview/
 bundle/stockfish-19.zip
+bundle/stockfish-19.zip.part
 dist/
 *.blend[0-9]*
 __pycache__/

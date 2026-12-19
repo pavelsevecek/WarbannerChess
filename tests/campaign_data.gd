@@ -136,13 +136,101 @@ func test_challenge() -> void:
 		and campaign.match_data.clock.remaining==clock.remaining and not campaign.match_data.clock.is_running(),
 		"restore ordinary match and clock after challenge draw or loss")
 	campaign.start_challenge(200)
-	campaign.finish(200,true)
-	campaign.finish(200,true)
+	var first := Chess.new()
+	var first_clock := MatchClock.new("5+3")
+	play_line(first,first_clock,"e2e4 f7f6 d2d4 g7g5 d1h5")
+	campaign.finish(200,true,first,first_clock)
+	campaign.finish(200,true,first,first_clock)
+	verify(campaign.wins==11 and campaign.current==201 and campaign.challenge==200,
+		"the first win and its duplicate do not skip ahead")
+	var second := Chess.new()
+	var second_clock := MatchClock.new("5+3")
+	play_line(second,second_clock,"f2f3 e7e5 g2g4 d8h4")
+	campaign.finish(201,true,second,second_clock)
+	campaign.finish(201,true,second,second_clock)
 	verify(campaign.save(path),"save after winning a challenge")
 	campaign = Campaign.read(path)
-	verify(campaign.wins==201 and campaign.current==201 and campaign.challenge==-1
+	verify(campaign.wins==202 and campaign.current==202 and campaign.challenge==-1
 		and campaign.match_data.is_empty() and not SaveFile.read(path).has("paused"),
 		"winning skips earlier games and clears both matches exactly once")
+
+
+func play_line(game: Chess, clock: MatchClock, moves: String) -> void:
+	for move in moves.split(" "):
+		clock.start(0)
+		clock.tick(game.turn,1500)
+		clock.finish_move(game.turn)
+		verify(game.play(game.find_uci(move)),"legal challenge move "+move)
+
+
+func test_two_game_challenge() -> void:
+	var campaign := Campaign.new("vikings","3+2")
+	campaign.wins = 3
+	var original := Chess.new()
+	var clock := MatchClock.new("3+2")
+	play_line(original,clock,"d2d4")
+	clock.start(0)
+	clock.tick(-1,2400)
+	verify(campaign.save(path,original,clock,true),"save the unfinished fourth game")
+	for outcome in ["draw","loss","win"]:
+		campaign.start_challenge(10)
+		verify(campaign.current==10 and campaign.challenge==10 and campaign.match_data.is_empty(),
+			"each attempt must start with game 11")
+		var first := Chess.new()
+		var first_clock := MatchClock.new("3+2")
+		play_line(first,first_clock,"e2e4 f7f6 d2d4 g7g5 d1h5")
+		verify(first.winner==1,"White wins game 11")
+		campaign.finish(10,true,first,first_clock,outcome=="win")
+		campaign.finish(10,true,first,MatchClock.new("3+2"))
+		verify(campaign.save(path),"save between games 11 and 12")
+		verify(not SaveFile.read(path).get("archive",{}).has("10"),"game 11 is provisional")
+		campaign = Campaign.read(path)
+		verify(campaign.current==11 and campaign.challenge==10 and campaign.wins==3
+			and campaign.match_data.is_empty() and not campaign.can_challenge(20)
+			and not campaign.can_review(10) and campaign.review(10).is_empty(),
+			"resume at game 12 without credit or review for game 11")
+		var second := Chess.new()
+		var second_clock := MatchClock.new("3+2")
+		play_line(second,second_clock,"g1f3" if outcome=="draw" else "f2f3")
+		verify(campaign.save(path,second,second_clock),"save during game 12")
+		campaign = Campaign.read(path)
+		campaign.finish(10,true,first,first_clock)
+		verify(campaign.current==11 and campaign.challenge==10 and campaign.wins==3
+			and campaign.match_data.game.board==second.board and campaign.match_data.computer_side==1
+			and campaign.match_data.clock.remaining==second_clock.remaining and not campaign.can_review(10),
+			"restart game 12 as Black and ignore a stale game 11 result")
+		second = campaign.match_data.game
+		second_clock = campaign.match_data.clock
+		if outcome=="draw":
+			play_line(second,second_clock,"g8f6 f3g1 f6g8 g1f3 g8f6 f3g1 f6g8")
+			verify(second.result=="Draw","game 12 drawn by repetition")
+		elif outcome=="loss":
+			second.resign(-1)
+			verify(second.winner==1,"Black loses game 12")
+		else:
+			play_line(second,second_clock,"e7e5 g2g4 d8h4")
+			verify(second.winner==-1,"Black wins game 12")
+		campaign.finish(11,second.winner==-1,second,second_clock)
+		campaign.finish(11,second.winner==-1,second,second_clock)
+		verify(campaign.save(path),"save after game 12 "+outcome)
+		campaign = Campaign.read(path)
+		verify(campaign.challenge==-1 and not SaveFile.read(path).has("paused"),"clear challenge on "+outcome)
+		if outcome!="win":
+			verify(campaign.current==3 and campaign.wins==3 and campaign.can_challenge(10)
+				and campaign.match_data.game.history==original.history and campaign.match_data.show_opening
+				and campaign.match_data.clock.remaining==clock.remaining and not campaign.match_data.clock.is_running(),
+				"restore the fourth game and both clocks after "+outcome)
+			verify(not campaign.can_review(10) and not campaign.can_review(11)
+				and SaveFile.read(path).get("archive",{}).is_empty(),"discard both results on "+outcome)
+		else:
+			verify(campaign.current==12 and campaign.wins==12 and campaign.match_data.is_empty()
+				and not campaign.can_challenge(10) and not campaign.can_review(9),"advance once to game 13")
+			var white := campaign.review(10)
+			var black := campaign.review(11)
+			verify(white.game.history==first.history and white.clock.remaining==first_clock.remaining
+				and white.show_opening and black.game.history==second.history
+				and black.clock.remaining==second_clock.remaining and not black.show_opening,
+				"archive both challenge games with their own final clocks")
 
 
 func test_archive() -> void:
@@ -165,9 +253,11 @@ func test_archive() -> void:
 	campaign.finish(1,true,timeout,timer)
 	campaign.start_challenge(140)
 	campaign.finish(140,true,mate,clock)
-	verify(campaign.save(path,Chess.new(),MatchClock.new("3+2")),"save the next game and three wins")
+	campaign.finish(141,true,timeout,timer)
+	verify(campaign.save(path,Chess.new(),MatchClock.new("3+2")),"save the next game and four wins")
 	campaign = Campaign.read(path)
-	verify(campaign.wins==141 and campaign.review(140).game.history==mate.history,"archive challenge victory")
+	verify(campaign.wins==142 and campaign.review(140).game.history==mate.history
+		and campaign.review(141).game.reason=="Time expired","archive both challenge victories")
 	for index in range(2,140):
 		verify(not campaign.can_review(index),"no review for skipped game %d" % index)
 	var saved := campaign.review(0)
@@ -184,11 +274,11 @@ func test_archive() -> void:
 	var data := SaveFile.read(path)
 	data.archive["0"].line = "e2e5"
 	data.archive["2"] = {"line":"", "reason":"Checkmate", "remaining":[1,"2"]}
-	data.archive["141"] = data.archive["1"]
+	data.archive["142"] = data.archive["140"]
 	SaveFile.write(path,data)
 	campaign = Campaign.read(path)
 	verify(campaign.review(0).is_empty() and not campaign.can_review(0) and not campaign.can_review(2)
-		and not campaign.can_review(141) and campaign.wins==141 and campaign.can_review(140)
+		and not campaign.can_review(142) and campaign.wins==142 and campaign.can_review(140)
 		and not campaign.match_data.is_empty(),"discard bad reviews without losing progress")
 
 
@@ -261,6 +351,7 @@ func _initialize() -> void:
 	test_schedule()
 	test_progress()
 	test_challenge()
+	test_two_game_challenge()
 	test_archive()
 	test_full_archive()
 	test_previous_schedule()

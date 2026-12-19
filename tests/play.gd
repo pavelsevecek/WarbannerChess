@@ -321,7 +321,6 @@ func test_openings() -> void:
 	for move in ["b8c6","e2e4","e7e5","f1b5"]:
 		verify(game.play(game.find_uci(move)),"opening fixture "+move)
 	table._refresh()
-	table._action("opening")
 	verify(table.opening_name()=="Ruy Lopez","recognize transposed opening")
 	await play(62,45)
 	verify(table.opening_name()=="Ruy Lopez: Berlin Defense","identify a more specific variation")

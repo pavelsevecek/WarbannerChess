@@ -1,0 +1,48 @@
+# Controls
+
+| Action | Input |
+| --- | --- |
+| Read credits and licenses | Click **Credits** beside **Volume** on the new-game or saved-game screen. Scroll to read each document. Press Esc or click **Back** to return. |
+| Show or hide move history, captures and game controls | Click the chevron at the top right of the board. Each match starts with the panel hidden. |
+| Change the environment | Open **Visuals** and click a preview to choose **Forest** (default), **Desert**, **Snowy tundra**, **Roman forum**, **Castle courtyard**, **Japanese temple garden** or **Persian palace garden**. All seven work with day and night lighting. |
+| Change the lighting | Open **Visuals** and choose **Day** (default) or **Night**. At night, three torches on each side cast soft, flickering shadows across the moonlit board. |
+| Show or hide board coordinates | In **Visuals**, toggle **Show coordinates** to display or hide the file letters (A–H) and rank numbers (1–8). This is on by default. |
+| Adjust music and sound effects separately | Choose **Volume** at the bottom of the main menu or match sidebar. Drag a slider or use the mouse wheel over it. Both levels are saved automatically. |
+| Mute or restore both channels | Click the speaker beside **Volume**. Muting keeps both slider settings. |
+| Show or dismiss a Stockfish hint | Press **H** or click **Hint** on your turn against the computer or while reviewing a position. In campaigns, hints are available only in postgame review. |
+| Select and move | Click a piece and then a highlighted square, or drag between them |
+| Queue up to five premoves | Click or drag while a piece is moving or Stockfish is thinking |
+| Clear all premoves | Press Esc or click **Clear** above the board |
+| Cancel selection or dismiss dialog | Esc |
+| Resign a game | Open the sidebar, click **Resign** and confirm. In local play the side to move resigns. Against Stockfish you resign your own side, even while the computer is thinking. |
+| Dismiss the end-of-game banner and stop its sound | Click the board or press Esc. Open the sidebar to see the result again. |
+| Choose a promotion | Click queen, rook, bishop or knight |
+| Orbit | Hold the right mouse button and drag |
+| Zoom at the pointer | Mouse wheel over the field |
+| Pan while zoomed in | Middle drag |
+| Turn the board around | F |
+| Restore the current side's view | R |
+| Review a position | Click a move in the history or use ← and → to step through individual moves, even with the panel closed |
+| Scroll the move list | Mouse wheel over the list |
+| Return to the current position | Click **Latest** or the last move, or press Esc |
+| Undo your last move and the computer's reply, or one half-move locally | Ctrl+Z outside the campaign |
+| Show controls | F1 |
+| Toggle debug mode (FPS counter) | F2 |
+
+## Premoves
+
+Blue squares mark your **premoves**. The bar above the board shows their order. To move the same piece again, select the square where it will land. Against Stockfish, you queue only your own moves. In local play, the queue alternates sides. If a premove becomes illegal, the game drops it and all later premoves.
+
+## Move history
+
+Review shows the position immediately after the selected move. From the first move, press ← to see the starting position. The board is read-only during review. Clocks keep running and Stockfish can still reply.
+
+Click **Hint** beside **Latest** to see Stockfish’s best move for the side to move in the displayed position. This works for either color in computer and local games and in finished campaign games. Selecting another position clears the suggestion.
+
+## Rules and game endings
+
+The view stays in place between moves unless you flip it. Moves use standard algebraic notation. Captures play out before the turn changes. Castling, en passant, check, checkmate, stalemate, common insufficient-material positions and all four promotions are supported. This version ends the game automatically on the third repetition or after 100 half-moves without a capture or pawn move.
+
+After checkmate, the defeated king and all his remaining troops kneel and bow. Horses and camels fold their forelegs as the riders bow. Rooks stay upright. Stepping back through the moves restores the standing poses, and **Latest** shows the kneeling army again.
+
+[Back to Warbanner Chess](../README.md)

@@ -350,7 +350,6 @@ func run() -> void:
 	await click("level3")
 	await click("time_3+2")
 	await click("evaluate")
-	await click("opening")
 	await click("confirm")
 	verify(table.difficulty==3 and table.computer_side==-1 and not table.stage.flipped,"White on Expert")
 	verify(table._hint_position==table.game and not table.hint_pending,"opening hint runs silently")

@@ -103,7 +103,7 @@ func test_replay() -> void:
 func test_settings() -> void:
 	await open_table()
 	verify(table.sound and table.menu_computer and table.menu_color==1 and table.menu_level==1
-		and table.menu_time=="Unlimited" and not table.menu_evaluate and not table.menu_show_opening,
+		and table.menu_time=="Unlimited" and not table.menu_evaluate and table.menu_show_opening,
 		"first launch defaults")
 	verify(table.music_volume==45 and table.effects_volume==80,"default levels without a settings file")
 	verify(not table.stage.night and not table.hud.hits.has("night"),"first launch starts in day")
@@ -128,6 +128,9 @@ func test_settings() -> void:
 	await open_table()
 	verify(table.music_volume==0 and table.effects_volume==80 and table.sound,
 		"slider release alone saves the new mix")
+	click_at(table.hud.hits.opening.get_center())
+	await open_table()
+	verify(not table.menu_show_opening,"remember disabled openings across restarts")
 	click_at(table.hud.hits.opening.get_center())
 	verify(table.menu_show_opening and not table.menu_evaluate,"opening switch is independent of evaluation")
 	table._set_volume("effects_volume",47)
@@ -291,7 +294,7 @@ func test_settings() -> void:
 		"time_control":"obsolete","evaluate_moves":1,"sound":false,"music_volume":"quiet","effects_volume":120})
 	await open_table()
 	verify(table.menu_computer and table.menu_color==1 and table.menu_level==1 and table.menu_time=="Unlimited"
-		and not table.menu_evaluate and not table.menu_show_opening and not table.sound,
+		and not table.menu_evaluate and table.menu_show_opening and not table.sound,
 		"ignore invalid choices independently")
 	verify(table.music_volume==45 and table.effects_volume==80,"invalid volumes fall back safely")
 	verify(not table.stage.night,"invalid scene falls back to day")
@@ -322,6 +325,9 @@ func run() -> void:
 	table._action("panel")
 	await create_timer(table.hud.SLIDE_SECONDS).timeout
 	await process_frame
+	verify(table.opening_name()=="Scandinavian Defense","local play shows openings by default")
+	click_at(table.hud.hits.opening.get_center())
+	verify(table.opening_name().is_empty(),"sidebar hides the opening")
 	click_at(table.hud.hits.opening.get_center())
 	verify(table.show_opening and table.opening_name()=="Scandinavian Defense",
 		"enabling the sidebar switch identifies moves already played")

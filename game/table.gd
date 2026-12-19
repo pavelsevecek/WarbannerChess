@@ -49,6 +49,7 @@ var campaign_path := SaveFile.directory().path_join(SaveFile.CAMPAIGN)
 var campaign: Campaign
 # Keep the board's game number while reviewing a win. The save already points to the next game.
 var campaign_index := -1
+var challenge_game := 0
 var in_campaign: bool:
 	get: return campaign_index>=0
 var campaign_level := {}
@@ -88,8 +89,8 @@ var hint_move: Dictionary:
 	get: return history_hint.move if in_history() else (_cached_hint if _show_hint else {})
 var evaluate_moves := false
 var menu_evaluate := false
-var show_opening := false
-var menu_show_opening := false
+var menu_show_opening := true
+var show_opening := menu_show_opening
 var show_coordinates := true
 var _openings: JSON
 var reviewing := false
@@ -159,7 +160,7 @@ func _load_match(saved: Dictionary) -> void:
 	computer_side = saved.get("computer_side",0)
 	difficulty = saved.get("difficulty",1)
 	evaluate_moves = saved.get("evaluate_moves",false)
-	show_opening = saved.get("show_opening",false)
+	show_opening = saved.get("show_opening",menu_show_opening)
 	stage.flipped = computer_side==1
 
 
@@ -525,6 +526,7 @@ func _start_campaign_game() -> void:
 		if in_campaign and game.result.is_empty():
 			_save()
 		campaign.start_challenge(challenge_target)
+	challenge_game = campaign.challenge_game
 	if campaign.match_data.is_empty():
 		game = Chess.new()
 		clock = MatchClock.new(campaign.preset)
@@ -612,6 +614,7 @@ func _leave_campaign() -> void:
 	_stop_analysis()
 	_show_progress = false
 	campaign_index = -1
+	challenge_game = 0
 	started = false
 	engine_missing = false
 	var saved := Autosave.read(save_path)
