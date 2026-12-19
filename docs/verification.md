@@ -12,7 +12,11 @@ The 3D scene renders at native resolution up to 2.3 million pixels (1920 × 1200
 
 ```powershell
 $godot = $env:GODOT
+& $godot --headless --path . --import | Out-Host
 & $godot --headless --path . --script tests/rules.gd
+& $godot --headless --path . --script tests/puzzle_book.gd
+& $godot --headless --path . --script tests/puzzle_data.gd
+& $godot --headless --path . --script tests/puzzles.gd
 $armies = "knights", "eastern", "japanese", "vikings", "romans", "egyptians", "celts"
 foreach ($white in $armies) {
     foreach ($black in $armies) {
@@ -29,5 +33,7 @@ foreach ($white in $armies) {
 ```
 
 The rules and gameplay tests cover the army combinations, animation clips, picking, set changes and complete turns. The premove test checks the five-move limit, automatic play, conditional captures and cancellation. The autosave test checks settings across restarts, reopening, special moves, undo and damaged saves. The time control test checks every preset, increments, pauses, restoring clocks and late moves. The computer test uses a real Stockfish executable to check both colors, hints, timed replies, resuming, undo and switching to local play. The campaign tests cover all 210 games, every challenge target, tier changes, older saves, reviews and the final victory. The tests use separate save files. The last command opens a temporary game window and writes screenshots into `.preview`.
+
+The puzzle tests check filters, daily selection, rating, streaks and saved progress. They replay all 10,000 solutions, check for duplicate positions and verify the balance of colors and difficulty levels. The menu and board test covers automatic replies, hints, retries, alternate mates, underpromotion and returning to a timed match.
 
 [Back to Warbanner Chess](../README.md)

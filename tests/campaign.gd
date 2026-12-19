@@ -78,8 +78,8 @@ func press_hint_key() -> void:
 func check_no_assistance() -> void:
 	await process_frame
 	await process_frame
-	verify(not table.hud.hits.has("hint") and not table.hud.hits.has("evaluate"),
-		"campaign hides both assistance controls")
+	verify(not table.hud.hits.has("hint") and not table.hud.hits.has("evaluate")
+		and not table.hud.hits.has("play_from_here"),"campaign hides assistance controls")
 	press_hint_key()
 	table._action("evaluate")
 	verify(not table.can_hint() and not table.hint_pending and table.hint_move.is_empty()
@@ -130,6 +130,9 @@ func test_setup_and_resume() -> void:
 		table._action(key)
 	await table.execute(table.game.find_uci("d2d4"))
 	await open_table()
+	await click("visuals")
+	await click("random_visuals")
+	await click("cancel")
 	await click("campaign")
 	await process_frame
 	await process_frame
@@ -160,14 +163,16 @@ func test_setup_and_resume() -> void:
 	table._view_history(1)
 	verify(table.in_history(),"campaign allows history")
 	await check_no_assistance()
+	table._action("play_from_here")
+	verify(table.hud.modal=="" and table.clock.is_running(),"live campaign positions cannot start practice games")
 	table._action("latest")
 	verify(not table.hud.hits.has("visuals"),"no campaign visuals menu")
-	for key in ["visuals","black_japanese","white_knights","environment_desert","night","continue_local","time_1+1"]:
+	for key in ["visuals","random_visuals","black_japanese","white_knights","environment_desert","night","continue_local","time_1+1"]:
 		table._action(key)
-	verify(not table.hud.visuals_open and table.stage.environment=="forest" and not table.stage.night
+	verify(table.random_visuals and not table.hud.visuals_open and table.stage.environment=="forest" and not table.stage.night
 		and table.computer_side==-1 and table.clock.preset=="3+2" and table.menu_time=="5+3"
 		and table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="celts",
-		"campaign locks the battlefield and both armies")
+		"campaign keeps its battlefield and armies even with random visuals enabled")
 	verify(table.show_opening and table.hud.hits.has("opening"),"campaign shows openings by default")
 	await click("campaign")
 	await process_frame
@@ -186,7 +191,7 @@ func test_setup_and_resume() -> void:
 	await open_table()
 	verify(table.hud.modal=="resume" and table.game.uci_history()==PackedStringArray(["d2d4"])
 		and table.stage.environment=="desert" and table.stage.night and table.stage.piece_set(1)=="japanese"
-		and table.stage.piece_set(-1)=="egyptians","regular match and visuals survive a restart")
+		and table.stage.piece_set(-1)=="egyptians" and table.random_visuals,"regular match and visuals survive a restart")
 	await click("campaign")
 	await click("new_campaign")
 	await click("army_romans")
@@ -285,6 +290,11 @@ func test_results() -> void:
 	await wait_for_review()
 	verify(table.hint_move==table.game.history[4].move and table.view_ply==4 and not table.can_undo(),
 		"Stockfish finds Qh5 mate without changing the reviewed position")
+	await click("panel")
+	await click("play_from_here")
+	await click("cancel")
+	verify(table.hud.modal=="" and table.in_campaign and table.view_ply==4 and not table.clock.is_running(),
+		"cancel returns to campaign review")
 	for i in table.game.history.size():
 		verify(table.move_grade(i) in Stockfish.GRADES,"Stockfish grades campaign ply %d" % (i+1))
 	verify(table.hud._grade_index()==3,"analysis keeps the selected Black move")
@@ -345,6 +355,19 @@ func test_challenge() -> void:
 	await process_frame
 	check_challenge_buttons(1,true)
 	await check_archive(0,"Checkmate",true)
+	await click("review_0")
+	await create_timer(table.hud.SLIDE_SECONDS).timeout
+	await click("history_4")
+	await click("play_from_here")
+	await click("level2")
+	await click("confirm")
+	verify(not table.in_campaign and not table.in_archive and table.can_hint() and table.difficulty==2
+		and table.game.uci_history()=="e2e4 f7f6 d2d4 g7g5".split(" ") and table.game.result.is_empty(),
+		"start an ordinary Stockfish game from an archived win")
+	await open_table()
+	verify(table.hud.modal=="resume" and table.clock.start_ply==4 and table.campaign.can_review(0)
+		and table.campaign.match_data.game.board==challenge,"save practice separately from the paused challenge")
+	await click("campaign")
 	await click("campaign_play")
 	verify(table.campaign_index==90 and table.game.board==challenge,"resume the challenge after restarting")
 	table._action("resign")

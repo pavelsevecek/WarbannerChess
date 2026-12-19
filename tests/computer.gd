@@ -276,6 +276,59 @@ func test_campaign_strength() -> void:
 	engine.close()
 
 
+func test_play_from_here() -> void:
+	# Black can capture en passant at the selected move, but not at the live position.
+	table.Autosave.write(save_path,"a2a3 e7e5 a3a4 e5e4 d2d4 g8f6".split(" "),0,0)
+	open_table()
+	await click("resume")
+	var original: Chess = table.game
+	table._view_history(5)
+	await create_timer(table.hud.SLIDE_SECONDS).timeout
+	await process_frame
+	verify(not table.hud.hits.has("play_from_here"),"no play button over the board")
+	await click("panel")
+	await process_frame
+	verify(table.hud.hits.play_from_here.end.x<table.hud.hits.new.position.x
+		and table.hud.hits.play_from_here.position.x>=table.hud.size.x-table.hud.WIDTH,
+		"Play from here sits beside New game in the sidebar")
+	await click("play_from_here")
+	await click("level0")
+	await click("time_3+2")
+	verify(table.menu_computer and table.menu_color==-1 and not table.hud.hits.has("local"),
+		"review defaults to playing the side to move against Stockfish")
+	await click("confirm")
+	verify(table.game!=original and original.history.size()==6 and table.game.board==original.history[5].board
+		and table.view_ply==5 and not table.in_history() and table.computer_side==1 and table.stage.flipped,
+		"start at the reviewed position with Black at the bottom")
+	verify(table.clock.start_ply==5 and table.clock.spent.size()==1 and table.clock.remaining[1]==180000
+		and not table.can_undo(),"fresh clocks and no undo past the starting position")
+	open_table()
+	await click("resume")
+	var capture: Dictionary = table.game.find_uci("e4d3")
+	verify(not capture.is_empty() and not table.can_undo(),"resume with en passant available")
+	table.execute(capture)
+	await wait_for_turn(7)
+	open_table()
+	await click("resume")
+	var clock = table.clock
+	verify(clock.spent.size()==3 and clock.remaining[-1]==182000-clock.spent[0]-clock.spent[2]
+		and clock.remaining[1]==182000-clock.spent[1],"resume only the time played from Black's turn")
+	table._action("undo")
+	verify(table.game.board==original.history[5].board and not table.can_undo()
+		and clock.remaining=={1:180000,-1:180000},"undo back to the selected move")
+	table._view_history(4)
+	await click("panel")
+	await click("play_from_here")
+	await click("black")
+	await click("time_Unlimited")
+	await click("confirm")
+	await wait_for_turn(5)
+	verify(table.game.history[4].board==original.history[4].board and not table.can_undo(),
+		"Stockfish moves first when the player chooses the other side")
+	open_table()
+	verify(table.clock.start_ply==4 and not table.can_undo(),"untimed games keep the undo limit on reload")
+
+
 func run() -> void:
 	test_hint_path()
 	verify(Stockfish.parse_score("info depth 14 score cp -25 nodes 123")==-25,"signed centipawns")
@@ -535,7 +588,8 @@ func run() -> void:
 	await click("evaluate")
 	table.execute(table.game.find_uci("d8h4"))
 	await wait_for_turn(4)
-	verify(table.game.reason=="Checkmate" and not table.can_hint(),"no hints after checkmate")
+	verify(table.game.reason=="Checkmate" and not table.can_hint() and not table.can_play_from_here(),
+		"checkmate cannot be continued")
 	verify(table.hud.banner.visible and table.hud.banner.outcome==table.hud.banner.Outcome.VICTORY,
 		"player wins as Black with the panel open")
 	verify(table.game.history.back().get("grade")=="Good move","Black mate receives a good grade")
@@ -578,6 +632,10 @@ func run() -> void:
 	await wait_for_grades()
 	verify(not table.evaluate_moves and table.view_ply==3 and table.hud._grade_index()==2
 		and table.move_grade(2)=="Blunder","local review labels the blunder with live evaluation off")
+	await click("play_from_here")
+	await click("cancel")
+	verify(table.view_ply==3 and table.move_grade(2)=="Blunder" and not table.menu_computer,
+		"cancel keeps the selected position, grades and local setup")
 	await click("latest")
 	verify(table.hud._grade_index()==3 and table.move_grade(3)=="Good move","label the mating move at Latest")
 	await click("undo")
@@ -588,10 +646,17 @@ func run() -> void:
 	table.engine.path = ""
 	await click("resign")
 	await click("confirm_resign")
+	verify(table.can_play_from_here(),"a resignation leaves a playable position")
 	await click("history_1")
 	verify(table.view_ply==1 and table.move_grade(0)==Stockfish.UNAVAILABLE and not table.busy,
 		"missing Stockfish leaves the finished game browsable")
+	await click("play_from_here")
+	await click("confirm")
+	verify(table.engine_missing and table.game.reason=="Resignation" and table.view_ply==1,
+		"engine failure leaves the review intact")
+	await click("cancel")
 	OS.set_environment("STOCKFISH_PATH",original_path)
+	await test_play_from_here()
 
 	DirAccess.remove_absolute(save_path)
 	DirAccess.remove_absolute(settings_path)

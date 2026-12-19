@@ -10,7 +10,7 @@ Run `python art/music.py` to render all four pieces with NumPy and FFmpeg. To re
 
 Each piece has three variations on its footsteps, hoofbeats or rolling wheels. The pace follows its stride or wheel rotation. On captures the sound starts with the wind-up, so the blade, arrow, staff, ram or scepter lands on the animation's contact frame.
 
-The game includes the finished stereo clips in `assets`. To remix the movements and attacks, put Kenney’s CC0 [Impact Sounds](https://kenney.nl/assets/impact-sounds) and [RPG Audio](https://kenney.nl/assets/rpg-audio) archives in `.preview` as `kenney_impact-sounds.zip` and `kenney_rpg-audio.zip`, then run `python art/foley.py .preview`. Run `python art/endings.py` for the check drum, victory fanfare, defeat toll and draw chime. Both scripts use NumPy and accept a path to FFmpeg. To render just the drum, run `python art/endings.py ffmpeg check`.
+The game includes the finished stereo clips in `assets`. To remix the movements and attacks, put Kenney’s CC0 [Impact Sounds](https://kenney.nl/assets/impact-sounds) and [RPG Audio](https://kenney.nl/assets/rpg-audio) archives in `.preview` as `kenney_impact-sounds.zip` and `kenney_rpg-audio.zip`, then run `python art/foley.py`. Run `python art/endings.py` for the check drum, victory fanfare, defeat toll, draw chime and puzzle success sound. Both scripts use NumPy and accept a path to FFmpeg. To render just the puzzle chime, run `python art/endings.py ffmpeg puzzle_success`.
 
 ## Blender scenes and Godot assets
 
@@ -18,11 +18,11 @@ All seven armies and the field have editable Blender 5.0 scenes in `art`. The Bl
 
 Godot uses the GLBs and shared maps in `assets`. The light and dark uniforms use the same geometry and UVs. The finish map stores roughness in green and metallic in blue. The ground shader draws legal moves and check indicators on the field. The saved .blend scenes and all generated game assets are included.
 
-To regenerate from the scripts, run the following from the project folder in PowerShell. This overwrites the generated scenes, GLBs and textures, including any manual edits to them.
+To regenerate from the scripts, put Blender 5.0 on `PATH` and run the following from the project folder in PowerShell. This overwrites the generated scenes, GLBs and textures, including any manual edits to them.
 
 ```powershell
-& 'C:\Program Files\Blender Foundation\Blender 5.0\blender.exe' -b --factory-startup --python-exit-code 1 --python art/create.py
-& $env:GODOT --headless --path . --import
+blender -b --factory-startup --python-exit-code 1 --python art/create.py
+& $env:GODOT --headless --path . --import | Out-Host
 ```
 
 Append `-- knight` to the Blender command to regenerate a single piece. Other targets are `paint`, `board`, `pawn`, `soldier_maps`, `bishop`, `rook`, `queen` and `king`.

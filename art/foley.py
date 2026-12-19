@@ -9,7 +9,8 @@ from zipfile import ZipFile
 import numpy as np
 
 RATE = 44100
-ASSETS = Path(__file__).resolve().parents[1] / "assets"
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = ROOT / "assets"
 
 
 def band(wave, low, high):
@@ -256,7 +257,7 @@ def longbow():
 
 
 if __name__ == "__main__":
-    folder = Path(sys.argv[1]) if len(sys.argv)>1 else Path(".preview")
+    folder = Path(sys.argv[1]) if len(sys.argv)>1 else ROOT / ".preview"
     ffmpeg = sys.argv[2] if len(sys.argv)>2 else "ffmpeg"
     recordings = {}
     for pack in ["impact-sounds", "rpg-audio"]:

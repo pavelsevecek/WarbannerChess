@@ -55,7 +55,7 @@ def arch(p,x,y,depth,rise,radius,height,top,stone,bands):
             last=0.
             for width,relief,dye in bands:
                 p.front([edge(i,last),edge(i,width),edge(i+1,width),edge(i+1,last)][::side],
-                        y+.008,relief+.008,dye)
+                        y,relief,dye)
                 last=width
         last=0.
         for width,relief,dye in bands:
@@ -101,11 +101,15 @@ def portal(p):
         p.box(.084*s,9.5,.85,.045,.088,.158,GOLD)
     p.box(0,8.86,-.021,4.38,2.12,.052,SAND)
     p.box(0,8.76,-.009,3.91,2.16,.022,IVORY)
-    p.box(0,9.2,2.92,4.4,2.1,.13,SAND)
+    # The blue facing and sandstone share the exposed inner plane of each
+    # jamb. End one exactly where the next begins, including at the lintel.
+    front,seam,back=8.15,8.316,9.8
+    top=2.95
+    p.box(0,9.2,top,4.4,2.1,3.05-top,SAND)
     for s in (-1,1):
-        p.box(1.67*s,9.,0,1.06,1.6,2.94,SAND)
-        p.box(1.67*s,8.233,0,1.06,.166,2.95,LAPIS)
-    arch(p,0,8.15,1.66,1.11,1.14,1.46,2.95,LAPIS,
+        p.box(1.67*s,(front+seam)/2,0,1.06,seam-front,top,LAPIS)
+        p.box(1.67*s,(seam+back)/2,0,1.06,back-seam,top,SAND)
+    arch(p,0,front,back-front,1.11,1.14,1.46,top,LAPIS,
          [(.072,.029,IVORY),(.155,.042,TURQUOISE),(.188,.053,GOLD),(.236,.031,INK)])
     for s in (-1,1):
         # Frame the tile field in cream sandstone with a narrow gilt fillet.

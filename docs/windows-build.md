@@ -1,6 +1,6 @@
 # Build the Windows executable
 
-Install Godot 4.8 and its matching Windows export templates. Double-click **Build Warbanner Chess.cmd** or run this command in PowerShell from the project folder.
+On Windows x64, install Godot 4.8 and its matching Windows export templates. Set the `GODOT` user environment variable to the full path of the editor executable, or put `godot.exe` or `godot4.exe` on `PATH`. Double-click **Build Warbanner Chess.cmd** or run this command in PowerShell from the project folder.
 
 ```powershell
 & '.\Build Warbanner Chess.cmd'
@@ -16,7 +16,7 @@ The script imports the assets and runs Godot's **Windows Desktop** release prese
 | `LICENSE`, `LICENSE-ASSETS`, `LICENSE-CC0` | GPL v3, CC BY-SA 4.0 and CC0 1.0 texts |
 | `GODOT_LICENSES.txt`, `STOCKFISH_AUTHORS.txt` | Engine and library notices from Godot and the author list from the Stockfish archive |
 
-Use `-Godot` to override both `GODOT` and `PATH` for one build.
+Use `-Godot` to override both `GODOT` and `PATH` for one build. If the existing game is running, add `-Subfolder Puzzles` to put a separate copy of the distribution in `dist\Puzzles`.
 
 ```powershell
 & '.\Build Warbanner Chess.cmd' -Godot 'path\to\godot.exe'

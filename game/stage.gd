@@ -75,6 +75,12 @@ const BOW_TURN := -22.*PI/180.
 const BOW_REACH := 1.20
 const DIST := 27.
 const CUTAWAY_SECONDS := .18
+const MIN_ANIMATION_SPEED := .5
+const MAX_ANIMATION_SPEED := 3.
+const ANIMATION_SPEED_STEP := .1
+var animation_speed := 1.:
+	set(value):
+		animation_speed = snappedf(clampf(value,MIN_ANIMATION_SPEED,MAX_ANIMATION_SPEED),ANIMATION_SPEED_STEP)
 var panel_width := 0.
 var pieces := {}
 var _piece_sets: Dictionary[int,String] = {1:"knights", -1:"knights"}
@@ -680,7 +686,10 @@ func animate(model: Node3D, clip: String, speed := 1.) -> void:
 	# The articulated clips key every joint, allowing direct blends.
 	if clip=="idle" and player.current_animation=="idle":
 		return
-	var blend := .12 if clip!="die" else .055
+	# Keep resting poses natural between moves, even at the fastest setting.
+	if clip!="idle":
+		speed *= animation_speed
+	var blend := (.12 if clip!="die" else .055)/animation_speed
 	player.play(clip,blend if player.is_playing() else 0.,speed)
 	player.advance(0)
 
@@ -886,16 +895,20 @@ func _steer(angle: float, model: Node3D) -> void:
 	model.rotation.y = angle
 
 
+func _piece_tween() -> Tween:
+	return create_tween().set_speed_scale(animation_speed)
+
+
 func _face(model: Node3D, angle: float, seconds: float) -> void:
 	var dest := model.rotation.y + wrapf(angle-model.rotation.y,-PI,PI)
 	if model.has_meta("siege"):
 		seconds = maxf(seconds,.08+.17*absf(dest-model.rotation.y))
-		var turn := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		var turn := _piece_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		await turn.tween_method(_steer.bind(model),model.rotation.y,dest,seconds).finished
 		return
 	if model.has_meta("mounted"):
 		seconds = maxf(seconds,.09+.13*absf(dest-model.rotation.y))
-	await create_tween().tween_property(model,"rotation:y",dest,seconds).set_trans(Tween.TRANS_SINE).finished
+	await _piece_tween().tween_property(model,"rotation:y",dest,seconds).set_trans(Tween.TRANS_SINE).finished
 
 
 func _knight_path(src: int, dst: int) -> Curve3D:
@@ -928,9 +941,9 @@ static func _bearing(path: Curve3D, offset: float) -> float:
 	return atan2(-forward.x,-forward.z)
 
 
-static func sound_lead() -> float:
-	# Send audio early enough to reach the speakers on the visible contact.
-	return clampf(AudioServer.get_output_latency()+AudioServer.get_time_to_next_mix(),0.,.15)
+func sound_lead() -> float:
+	# Express real output latency in the time used by the movement and attack clips.
+	return clampf(AudioServer.get_output_latency()+AudioServer.get_time_to_next_mix(),0.,.15)*animation_speed
 
 
 func _contacts(travel: Tween, cue: StringName, seconds: float, count: float, first := 0.) -> void:
@@ -953,7 +966,7 @@ func _ride(model: Node3D, path: Curve3D, dst: Vector3) -> void:
 	var seconds := .10+.46*(end-start)
 	var stride := TROT_STRIDE*model.scale.x
 	animate(model,"walk",.8*(end-start)/(stride*seconds))
-	var travel := create_tween()
+	var travel := _piece_tween()
 	travel.tween_method(func(offset: float):
 		model.position = path.sample_baked(offset)
 		model.rotation.y = _bearing(path,offset)
@@ -973,7 +986,7 @@ func _roll(model: Node3D, path: Curve3D, seconds: float) -> void:
 	var player: AnimationPlayer = model.get_node("AnimationPlayer")
 	player.play("walk",0.)
 	player.pause()
-	var travel := create_tween()
+	var travel := _piece_tween()
 	travel.tween_method(func(offset: float):
 		model.position = path.sample_baked(offset)
 		_steer(_bearing(path,offset),model)
@@ -1010,7 +1023,7 @@ func _march(model: Node3D, dst: Vector3, seconds: float, path: Curve3D = null) -
 		seconds = minf(1.08,seconds+.08)
 	var stride_rate := distance / (.80*model.scale.x*seconds)
 	animate(model,"walk",stride_rate)
-	var travel := create_tween()
+	var travel := _piece_tween()
 	travel.tween_property(model,"position",dst,seconds)
 	var step := &"boot"
 	if model.has_meta("bishop") and not model.has_meta("archer"):
@@ -1136,9 +1149,9 @@ func perform(move: Dictionary) -> void:
 		animate(model,"attack")
 		# The clip includes the wind-up. Its strike is at the contact time above.
 		piece_sound.emit(attack)
-		await get_tree().create_timer(contact).timeout
+		await get_tree().create_timer(contact/animation_speed).timeout
 		animate(victim,"die")
-		var fall := create_tween()
+		var fall := _piece_tween()
 		# Give the collapse time to settle on the ground before fading.
 		var settle := 1.12 if victim.has_meta("foot_soldier") else 1.4
 		fall.tween_interval(1.5 if victim.has_meta("siege") or victim.has_meta("queen") else settle)
@@ -1168,6 +1181,6 @@ func perform(move: Dictionary) -> void:
 		var promoted := spawn(move.to,move.promote*color)
 		var full := promoted.scale
 		promoted.scale = full*.05
-		await create_tween().tween_property(promoted,"scale",full,.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).finished
+		await _piece_tween().tween_property(promoted,"scale",full,.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).finished
 
 

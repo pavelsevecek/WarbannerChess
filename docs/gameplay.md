@@ -4,11 +4,34 @@ Choose **[Campaign](campaign.md)** to take on 210 Stockfish opponents. For a sin
 
 Choose **New game** to change settings, or **Return to game** to keep the current match.
 
+## Puzzles
+
+Choose **Puzzles** on the new-game or saved-game screen. Pick a difficulty and a theme, then click **Play puzzle**. Each fixed difficulty has 1,000 positions for White and 1,000 for Black. **Play daily** selects the same puzzle all day regardless of your filters. It changes at local midnight. All 10,000 [Lichess puzzles](../THIRD_PARTY_NOTICES.md#chess-puzzles) work offline without Stockfish.
+
+Choose **Adaptive** to practice near your current puzzle rating. At 1200, for example, the game looks for puzzles rated 1100–1300. It updates the target before each new puzzle, including when **Auto-advance** is on. If none in that range remain, it picks the closest remaining puzzle in your chosen theme.
+
+| Difficulty | Lichess puzzle rating |
+| --- | --- |
+| Beginner | Below 1000 |
+| Easy | 1000–1399 |
+| Medium | 1400–1799 |
+| Hard | 1800–2199 |
+| Expert | 2200 and above |
+| Adaptive | Within 100 points of your rating when available |
+
+Your side starts at the bottom. The highlighted squares show the opponent’s last move. Find the best reply and keep playing your side until the solution bar is full. Your opponent replies automatically. Any immediate checkmate counts, even if the recorded solution uses a different move. Some puzzles end with a material or positional advantage.
+
+Your local puzzle rating starts at 1200. Solving a new puzzle on the first try raises your rating and extends your streak. A wrong move or **Hint** ends the streak and lowers your rating. You can keep trying from the same position or use **Retry** to start the line over. Each puzzle affects your rating only once. A later success still counts toward your solved total. Skipping an untouched puzzle has no penalty.
+
+**Next puzzle** uses your current filters and gives priority to unseen positions. Turn on **Auto-advance** in the puzzle menu or sidebar to load the next puzzle 1.5 seconds after you solve one. The toggle starts off and remembers your choice. Turn it off during the countdown to keep studying the board.
+
+Choose **Back to puzzles** to change filters, then **Back** to return to the previous menu. Puzzle progress is saved separately in `%APPDATA%\Warbanner Chess\puzzles.json`. Your match and campaign stay intact.
+
 ## Time controls
 
 **Time control** defaults to **Unlimited**. Choose 1, 3, 5, 10 or 30 minutes per player for a fixed clock. The other presets add time after each move. For example, **3+2** gives each player three minutes to start and two extra seconds per move. Other options are **1+1**, **2+1**, **5+3**, **10+5** and **15+10**.
 
-White's clock starts when play begins. Both clocks stay visible with the sidebar closed. They pause during move animations, in setup, **Controls** and **Visuals**, while you confirm a resignation, and while a saved game is closed. Choosing a promotion uses your time. Undo restores both clocks to the start of the turn. Running out of time loses the game unless the opponent lacks mating material, in which case the game is drawn.
+The clock starts for the side to move when play begins. Both clocks stay visible with the sidebar closed. They pause during move animations, in setup, **Controls** and **Visuals**, while you confirm a resignation, and while a saved game is closed. Choosing a promotion uses your time. Undo restores both clocks to the start of the turn. Running out of time loses the game unless the opponent lacks mating material, in which case the game is drawn.
 
 ## Settings and saved games
 
@@ -37,6 +60,12 @@ The squares light up in order from the piece to its destination. A gold pulse fo
 After a single **Local player** or **Computer** match, Stockfish automatically reviews both sides, even with **Evaluate my moves** off. Grades appear in the move history as the analysis runs. Click a move or press ← or → to see its grade below the board. Stockfish prioritizes the move you're viewing and keeps any grades you saw during play.
 
 Stockfish compares each move with its best choice from the same position, without the opponent's Elo limit. Live reviews run during move animations with both clocks paused. A drop of less than one pawn is a **Good move** (✓), one to under two pawns is a **Mistake** (?), and two or more is a **Blunder** (??). These are estimates from short searches.
+
+### Play from a reviewed position
+
+Select a move or press ← to step back, then click **Play from here** in the sidebar. The side to move is selected for you. Choose the other color if you want Stockfish to move first. Set the difficulty and time control, then click **Start game** or **Back to review**.
+
+Starting replaces any saved single game. The new match keeps the moves up to the selected position and starts with fresh clocks. **Undo** stops at your first turn. You can also play from a finished campaign game or archived win without changing campaign progress.
 
 ## Opening names
 

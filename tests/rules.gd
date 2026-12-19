@@ -26,19 +26,9 @@ func perft(state: Chess, depth: int) -> int:
 	return total
 
 
-func position(fen: String) -> Chess:
+func position(placement: String, fields := "w - - 0 1") -> Chess:
 	var state := Chess.new()
-	state.board.fill(0)
-	var pos := 56
-	for c in fen:
-		if c == "/":
-			pos -= 16
-		elif c.is_valid_int():
-			pos += c.to_int()
-		else:
-			state.board[pos] = ("pnbrqk".find(c.to_lower())+1)*(1 if c==c.to_upper() else -1)
-			pos += 1
-	state.refresh()
+	verify(state.load_fen(placement+" "+fields),"load "+placement)
 	return state
 
 
@@ -47,30 +37,60 @@ func line(state: Chess, text: String) -> void:
 		verify(state.play(state.find_uci(uci)),uci)
 
 
+func test_fen() -> void:
+	var state := Chess.new()
+	line(state,"f2f3 e7e5 g2g4 d8h4")
+	var puzzle := "q3k1nr/1pp1nQpp/3p4/1P2p3/4P3/B1PP1b2/B5PP/5K2 b k -"
+	verify(state.load_fen(puzzle+" 0 17"),"load Lichess puzzle 00sHx")
+	verify(state.history.is_empty() and state.repetitions=={puzzle:1} and state.check
+		and state.result.is_empty() and state.turn==-1,"FEN resets history and result")
+	line(state,"e8d7 a2e6 d7d8 f7f8")
+	verify(state.reason=="Checkmate" and state.fullmove==19,"solve from a black-to-move FEN")
+	var start := Chess.new(state,0)
+	verify(start.position_key()==puzzle and start.fullmove==17,"rewind to FEN")
+	state = position("r3k2r/8/8/8/8/8/8/R3K2R","b Kq - 17 32")
+	verify(state.find_uci("e8g8").is_empty(),"FEN forbids castling without rights")
+	line(state,"e8c8")
+	verify(state.rights==1 and state.halfmove==18 and state.fullmove==33,"castle from FEN")
+	state.undo()
+	verify(state.rights==9 and state.halfmove==17 and state.fullmove==32,"restore FEN counters")
+	state = position("k7/8/8/8/3pP3/8/8/K7","b - e3 0 5")
+	line(state,"d4e3")
+	verify(state.board[28]==0,"en passant from FEN")
+	var before := state.position_key()
+	for fen in ["", "k7/8/8/8/8/8/8/K7 w - -", "k7/8/8/8/8/8/8/K8 w - - 0 1",
+			"k7/8/8/8/8/8/8/X6K w - - 0 1", "k7/8/8/8/8/8/8/8 w - - 0 1",
+			"k6P/8/8/8/8/8/8/K7 w - - 0 1", "8/8/8/8/8/8/k7/K7 w - - 0 1",
+			"k7/8/8/8/8/8/8/K7 x - - 0 1", "k7/8/8/8/8/8/8/K7 w K - 0 1",
+			"k7/8/8/8/8/8/8/K7 w - d6 0 1", "k7/8/8/8/8/8/8/K7 w - - -1 1",
+			"k7/8/8/8/8/8/8/K7 w - - 0 0"]:
+		verify(not state.load_fen(fen),"reject bad FEN "+fen)
+	verify(state.position_key()==before and state.history.size()==1
+		and state.repetitions[before]==1,"failed FEN load preserves the game")
+
+
 func _init() -> void:
+	test_fen()
 	var state := Chess.new()
 	verify(state.position_key()=="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -","opening position key")
 	verify(perft(state,3)==8902,"initial perft(3)")
-	var kiwi := position("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R")
+	var kiwi := position("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R","w KQkq - 0 1")
 	verify(perft(kiwi,2)==2039,"Kiwipete perft(2)")
 	line(state,"e2e4 a7a5 e4e5 d7d5 e5d6")
 	verify(state.board[35]==0 and state.history.back().san=="exd6","en passant")
 	state.undo()
 	verify(state.ep==43 and state.board[35]==-1,"undo restores en passant")
 	verify(state.position_key().ends_with(" w KQkq d6"),"position includes legal en passant")
-	state = position("k7/8/8/r4pPK/8/8/8/8")
-	state.rights = 0
-	state.ep = 45
-	state.refresh()
+	state = position("k7/8/8/r4pPK/8/8/8/8","w - f6 0 1")
 	verify(state.find_uci("g5f6").is_empty(),"en passant cannot expose own king")
 	verify(state.position_key().ends_with(" w - -"),"position ignores pinned en passant")
-	state = position("r3k2r/8/8/8/8/8/8/R3K2R")
+	state = position("r3k2r/8/8/8/8/8/8/R3K2R","w KQkq - 0 1")
 	line(state,"e1c1")
 	verify(state.board[3]==4 and state.history.back().san=="O-O-O","castling")
 	verify(state.position_key().ends_with(" b kq -"),"position reflects lost castling rights")
 	state.undo()
 	verify(not state.find_uci("e1g1").is_empty(),"castling rights restored")
-	state = position("5rk1/8/8/8/8/8/8/4K2R")
+	state = position("5rk1/8/8/8/8/8/8/4K2R","w K - 0 1")
 	verify(state.find_uci("e1g1").is_empty(),"cannot castle through check")
 	state = position("7k/P7/8/8/8/8/8/4K3")
 	for p in ["n","r","b","q"]:

@@ -1,0 +1,212 @@
+extends SceneTree
+## Exercise the real menu, board, animations and save boundaries.
+
+const Chess = preload("res://game/chess.gd")
+const PuzzleBook = preload("res://game/puzzle_book.gd")
+var table
+var path := "user://puzzle-mode-%d.json" % OS.get_process_id()
+var failures := 0
+
+
+func _initialize() -> void:
+	call_deferred("run")
+
+
+func verify(condition: bool, label: String) -> void:
+	if not condition:
+		failures += 1
+		printerr("FAILED ",label)
+
+
+func open_table() -> void:
+	if table:
+		table.free()
+	table = preload("res://game/table.tscn").instantiate()
+	table.save_path = path
+	table.settings_path = path+".settings"
+	table.sound = false
+	root.add_child(table)
+	await process_frame
+
+
+func click(action: String) -> void:
+	# The sidebar clears its hit targets while it slides back into view.
+	if table.hud.modal in ["new","resume"] and table.stage.panel_width<table.hud.WIDTH:
+		await create_timer(table.hud.SLIDE_SECONDS).timeout
+	await process_frame
+	await process_frame
+	if not table.hud.hits.has(action):
+		verify(false,"Missing "+action)
+		return
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = table.hud.hits[action].get_center()
+	verify(table.hud.action_at(event.position)==action,"Hit target for "+action)
+	event.pressed = true
+	table._input(event)
+	event.pressed = false
+	table._input(event)
+
+
+func move(text: String) -> void:
+	var choice: Dictionary = table.game.find_uci(text)
+	if choice.is_empty():
+		verify(false,"Expected legal move "+text)
+		return
+	table.select(choice.src)
+	table.destination(choice.to)
+	if choice.promote:
+		verify(table.hud.modal=="promote","Choose promotion piece")
+		await click(str(choice.promote))
+	if table.busy:
+		if table.puzzle:
+			verify(not table._can_select() and not table.can_hint(),"No premoves during automatic replies")
+		while table.busy:
+			await process_frame
+
+
+func test_match() -> void:
+	await click("local")
+	await click("time_5+3")
+	await click("confirm")
+	await move("e2e4")
+	var match_game: Chess = table.game
+	var clock = table.clock
+	table._action("new")
+	await click("puzzles")
+	verify(not table.puzzle_auto_advance,"Auto-advance defaults to off")
+	await click("puzzle_level_1")
+	await click("puzzle_theme_fork")
+	await click("puzzle_play")
+	var puzzle = table.puzzle
+	verify(puzzle and puzzle.row[3]<1000 and "fork" in puzzle.row[4].split(" "),"Start filtered puzzle")
+	verify(table.stage.flipped==(puzzle.side<0) and table.game.history.size()==1 and table.view_ply==1,
+		"Solver at bottom after automatic first move")
+	verify(not clock.is_running() and not table.clock.is_running() and not table.can_undo(),
+		"Paused timed game and untimed puzzle")
+	var index := 1
+	while index<puzzle.line.size():
+		await move(puzzle.line[index])
+		index += 2
+		verify(table.view_ply==mini(index,puzzle.line.size()),"Automatic opponent reply")
+	verify(puzzle.solved and not table._can_select() and puzzle.change>0 and table.puzzles.streak==1,
+		"First try awards points and ends puzzle")
+	await create_timer(table.PUZZLE_ADVANCE_SECONDS+.2).timeout
+	verify(table.puzzle==puzzle,"Solved board stays put by default")
+	var rating: int = table.puzzles.rating
+	await click("puzzle_replay")
+	verify(table.game.history.size()==1 and table.puzzle.practice,"Replay starts from same position")
+	await click("hint")
+	verify(table.puzzles.rating==rating and table.puzzles.streak==1,"Practice preserves result")
+	await click("puzzle_next")
+	verify(table.puzzle.row!=puzzle.row and not table.puzzle.practice,"Next matching puzzle")
+	await click("puzzle_menu")
+	verify(not table.puzzle and table.hud.modal=="puzzles" and table.game==match_game,
+		"Leaving restores the suspended game")
+	await click("cancel")
+	verify(table.hud.modal=="new","Back to new game")
+	await click("cancel")
+	verify(table.clock==clock and clock.is_running() and table.game.uci_history()==PackedStringArray(["e2e4"]),
+		"Return to timed match")
+
+
+func test_resume() -> void:
+	await open_table()
+	verify(table.hud.modal=="resume","Unfinished match still saved")
+	var original := FileAccess.get_file_as_string(path)
+	await click("puzzles")
+	verify(table.puzzles.streak==1 and table.puzzles.solved==1,"Puzzle progress survives restart")
+	await click("puzzle_daily")
+	verify(table.puzzle.daily and table.puzzle.row==table.puzzles.daily(),"Daily matches local date")
+	await click("puzzle_menu")
+	await click("cancel")
+	verify(table.hud.modal=="resume" and not table.started,"Back to saved game")
+	await click("puzzles")
+	# Real Lichess position with a knight promotion on the last move.
+	table._start_puzzle(["11fTg","8/1pr1pk2/p2P3R/P1p5/4KP2/8/8/8 b - - 0 49",
+		"c7d7 h6h7 f7f6 d6e7 d7d1 e7e8n",2411,"promotion"])
+	var start: String = table.game.position_key()
+	var rating: int = table.puzzles.rating
+	await move("h6h5")
+	verify(table.game.position_key()==start and not table.puzzle.mistake.is_empty()
+		and table.puzzles.rating<rating and table.puzzles.streak==0,"Wrong move costs one attempt and stays put")
+	rating = table.puzzles.rating
+	await click("hint")
+	verify(Chess.uci(table.hint_move)=="h6h7" and not table.hint_pending and not table.preparing.is_started(),
+		"Local hint follows solution without Stockfish")
+	await move("h6h7")
+	table._action("undo")
+	table._view_history(1)
+	verify(table.view_ply==3 and table.hint_move.is_empty(),"No history, undo or stale hint")
+	await move("d6e7")
+	await move("e7e8q")
+	verify(not table.puzzle.solved and table.view_ply==5,"Wrong promotion can be corrected")
+	await move("e7e8n")
+	verify(table.puzzle.solved and table.puzzles.rating==rating and table.puzzles.streak==0,
+		"Underpromotion completes the puzzle without rating a retry")
+	# Two legal mates. The player can choose either.
+	table._start_puzzle(["mates","7k/5K2/6Q1/8/8/1p6/8/8 b - - 0 1","b3b2 g6g7",1000,"mateIn1"])
+	await click("hint")
+	verify(table.puzzles.rating<rating,"Revealing the first hint ends the rated attempt")
+	await move("g6h6")
+	verify(table.puzzle.solved and table.game.reason=="Checkmate","Alternative mate accepted")
+	table._action("cancel")
+	verify(table.hud.modal=="puzzles" and FileAccess.get_file_as_string(path)==original,
+		"Escape leaves the saved match unchanged")
+
+
+func test_auto_advance() -> void:
+	await click("puzzle_auto_advance")
+	await open_table()
+	verify(table.puzzle_auto_advance,"Auto-advance survives restart")
+	await click("puzzles")
+	await click("puzzle_level_"+str(PuzzleBook.ADAPTIVE))
+	await click("puzzle_theme_mateIn1")
+	await click("puzzle_play")
+	var first = table.puzzle
+	verify(absi(int(first.row[3])-table.puzzles.rating)<=100 and "mateIn1" in first.row[4].split(" "),
+		"Adaptive level and theme selected from the menu")
+	var wait_time: float = table.PUZZLE_ADVANCE_SECONDS+.2
+	Engine.time_scale = 4
+	table.sound = true
+	await move(first.line[1])
+	verify(table.audio.stream==preload("res://assets/puzzle_success.ogg")
+		and table.audio.stream.get_length()<1.,"Short puzzle success cue")
+	table.sound = false
+	verify(first.solved and table.puzzle==first,"Show result before advancing")
+	table._action("help")
+	await create_timer(wait_time).timeout
+	verify(table.puzzle==first,"Open dialog pauses advance")
+	table._action("cancel")
+	await create_timer(wait_time).timeout
+	var second = table.puzzle
+	verify(second.row!=first.row and absi(int(second.row[3])-table.puzzles.rating)<=100
+		and "mateIn1" in second.row[4].split(" ") and table.view_ply==1,"Advance once at the updated rating")
+	await move(second.line[1])
+	await click("puzzle_auto_advance")
+	await create_timer(wait_time).timeout
+	verify(not table.puzzle_auto_advance and table.puzzle==second,"Sidebar toggle cancels pending advance")
+	await click("puzzle_auto_advance")
+	await click("puzzle_next")
+	var third = table.puzzle
+	await create_timer(wait_time).timeout
+	verify(third!=second and table.puzzle==third and absi(int(third.row[3])-table.puzzles.rating)<=100,
+		"Manual next uses the current rating and cancels the old countdown")
+	await move(third.line[1])
+	await click("puzzle_menu")
+	await create_timer(wait_time).timeout
+	verify(not table.puzzle and table.hud.modal=="puzzles","Leaving cancels auto-advance")
+
+
+func run() -> void:
+	Engine.time_scale = 20
+	await open_table()
+	await test_match()
+	await test_resume()
+	await test_auto_advance()
+	table.free()
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(path+".puzzles")
+	DirAccess.remove_absolute(path+".settings")
+	print("Puzzle mode: ",failures," failures")
+	quit(failures)

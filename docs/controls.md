@@ -4,12 +4,16 @@
 | --- | --- |
 | Read credits and licenses | Click **Credits** beside **Volume** on the new-game or saved-game screen. Scroll to read each document. Press Esc or click **Back** to return. |
 | Show or hide move history, captures and game controls | Click the chevron at the top right of the board. Each match starts with the panel hidden. |
+| Randomize armies and environment | Turn on **Random for new games** in **Visuals**. Each new local or computer game picks an army for each side and an environment at random. The switch is off by default and has no effect on campaigns or resumed games. |
 | Change the environment | Open **Visuals** and click a preview to choose **Forest** (default), **Desert**, **Snowy tundra**, **Roman forum**, **Castle courtyard**, **Japanese temple garden** or **Persian palace garden**. All seven work with day and night lighting. |
 | Change the lighting | Open **Visuals** and choose **Day** (default) or **Night**. At night, three torches on each side cast soft, flickering shadows across the moonlit board. |
 | Show or hide board coordinates | In **Visuals**, toggle **Show coordinates** to display or hide the file letters (A–H) and rank numbers (1–8). This is on by default. |
+| Change how fast pieces move and attack | In **Visuals**, drag **Animation speed** or use the mouse wheel over it to choose **0.5×** to **3.0×**. The tick marks the default **1.0×**. Your choice is saved automatically. |
 | Adjust music and sound effects separately | Choose **Volume** at the bottom of the main menu or match sidebar. Drag a slider or use the mouse wheel over it. Both levels are saved automatically. |
 | Mute or restore both channels | Click the speaker beside **Volume**. Muting keeps both slider settings. |
 | Show or dismiss a Stockfish hint | Press **H** or click **Hint** on your turn against the computer or while reviewing a position. In campaigns, hints are available only in postgame review. |
+| Reveal the next puzzle move | Press **H** or click **Hint**. This ends the rated attempt. Press **H** again to hide the move. |
+| Leave a puzzle | Click **Back to puzzles** or press Esc with no selection, hint or dialog open. |
 | Select and move | Click a piece and then a highlighted square, or drag between them |
 | Queue up to five premoves | Click or drag while a piece is moving or Stockfish is thinking |
 | Clear all premoves | Press Esc or click **Clear** above the board |
@@ -23,9 +27,10 @@
 | Turn the board around | F |
 | Restore the current side's view | R |
 | Review a position | Click a move in the history or use ← and → to step through individual moves, even with the panel closed |
+| Play the displayed position against the computer | During review, click **Play from here** in the sidebar, choose a side and click **Start game**. |
 | Scroll the move list | Mouse wheel over the list |
 | Return to the current position | Click **Latest** or the last move, or press Esc |
-| Undo your last move and the computer's reply, or one half-move locally | Ctrl+Z outside the campaign |
+| Undo your last move and the computer's reply, or one half-move locally | Ctrl+Z in a single match |
 | Show controls | F1 |
 | Toggle debug mode (FPS counter) | F2 |
 

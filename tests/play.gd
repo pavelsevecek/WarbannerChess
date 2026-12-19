@@ -146,6 +146,9 @@ func open_visuals() -> void:
 	var coordinates: Rect2 = hud.hits.coordinates
 	verify(coordinates.position.x>=hud.hits.night.end.x and coordinates.end.x<=hud.size.x
 		and coordinates.get_center().y==hud.hits.night.get_center().y,"coordinates toggle beside lighting")
+	var bar: Rect2 = hud.hits.animation_speed
+	verify(bar.position.x-10>=coordinates.end.x and bar.end.x+10<=hud.size.x
+		and bar.get_center().y==coordinates.get_center().y,"animation slider beside coordinates")
 
 
 func test_visuals() -> void:
@@ -155,6 +158,25 @@ func test_visuals() -> void:
 	verify(visuals.end.x==credits.position.x and visuals.get_center().y==credits.get_center().y,
 		"Visuals immediately left of Credits")
 	await open_visuals()
+	var bar: Rect2 = hud.hits.animation_speed
+	click_at(bar.position,true)
+	verify(table.stage.animation_speed==Stage.MIN_ANIMATION_SPEED,"slowest animation speed")
+	var drag := InputEventMouseMotion.new()
+	drag.position = bar.get_center()+Vector2(bar.size.x*.1,0)
+	table._input(drag)
+	verify(table.stage.animation_speed==2.,"change animation speed while dragging")
+	click_at(bar.end+Vector2(50,0),false)
+	verify(table.stage.animation_speed==Stage.MAX_ANIMATION_SPEED and table.pressed=="","release outside the track")
+	var wheel := InputEventMouseButton.new()
+	wheel.position = bar.get_center()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	table._input(wheel)
+	verify(is_equal_approx(table.stage.animation_speed,2.9) and table.stage.zoom==1.,"wheel adjusts speed without zooming")
+	var normal := bar.position+Vector2(bar.size.x*.2,bar.size.y*.5)
+	click_at(normal,true)
+	click_at(normal,false)
+	verify(table.stage.animation_speed==1.,"restore original animation speed")
 	choose_set(1,white_set)
 	verify_piece_sets(white_set,"knights")
 	choose_set(-1,black_set)
@@ -661,6 +683,9 @@ func play(a: int, b: int, drag := false) -> void:
 		if cue in STRIKES:
 			verify(player.current_animation=="attack" and is_zero_approx(player.current_animation_position),
 				"start "+cue+" with the attack wind-up")
+			verify(is_equal_approx(player.get_playing_speed(),table.stage.animation_speed),"attack follows animation speed")
+			if table.sound:
+				verify(is_equal_approx(table.piece_audio[cue].pitch_scale,table.stage.animation_speed),"attack sound follows animation")
 		if cue==&"longbow":
 			verify(model.position.is_equal_approx(Stage.center(a)),"shoot before crossing the diagonal")
 	table.stage.piece_sound.connect(check_sync)
@@ -1230,11 +1255,14 @@ func run() -> void:
 	await play(12,28,true)
 	verify(contacts.size()==5 and contacts.count(&"boot")==5,"five footfalls over two squares")
 	table.sound = true
+	table.stage.animation_speed = 2.
 	await play(51,35)
+	verify(contacts.count(&"boot")==5,"double speed preserves the number of footsteps")
 	table._action("sound")
 	verify(not table.piece_audio.boot.playing,"mute stops the step tail")
 	table._action("sound")
 	await play(28,35)
+	table.stage.animation_speed = 1.
 	verify(contacts.front()==&"boot" and contacts.back()==&"boot","footfalls before and after contact")
 	verify(table.game.history.back().san=="exd5","capture notation")
 	table._action("undo")

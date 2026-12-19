@@ -6,6 +6,8 @@ const Stage = preload("res://game/stage.gd")
 const Stockfish = preload("res://game/stockfish.gd")
 const MatchClock = preload("res://game/match_clock.gd")
 const Campaign = preload("res://game/campaign.gd")
+const PuzzleBook = preload("res://game/puzzle_book.gd")
+const Puzzle = preload("res://game/puzzle.gd")
 const ResultBanner = preload("res://game/result_banner.gd")
 const Credits = preload("res://game/credits.gd")
 const GOLD = Color("dfbb76")
@@ -131,8 +133,8 @@ func over_panel(at: Vector2) -> bool:
 func action_at(at: Vector2) -> String:
 	for name in hits:
 		var box: Rect2 = hits[name]
-		if volume_open and name in table.VOLUME_SLIDERS:
-			# Include the whole handle even at 0% and 100%.
+		if (volume_open or visuals_open) and table.is_slider(name):
+			# Include the whole handle at both ends of the track.
 			box = box.grow_individual(10,0,10,0)
 		if box.has_point(at):
 			return name
@@ -272,7 +274,7 @@ func _time_control(x: float, cx: float, start_y: float) -> void:
 	_time_choices(Vector2(x+28,top+12),table.menu_time,3,Vector2(95,38))
 	if table.engine_missing:
 		_text("Stockfish unavailable",Vector2(cx,top+184),17,RED,sans,true)
-		var hint := "See README for setup." if OS.has_feature("editor") else "Check disk space or play locally."
+		var hint := "See README for setup." if OS.has_feature("editor") else "Check disk space and try again."
 		_text(hint,Vector2(cx,top+204),16,MUTED,sans,true)
 		return
 	var settings: Vector2i = MatchClock.PRESETS[table.menu_time]
@@ -281,7 +283,9 @@ func _time_control(x: float, cx: float, start_y: float) -> void:
 		if settings.y:
 			note += "  ·  +%d sec per move" % settings.y
 		_text(note,Vector2(cx,top+184),16,MUTED,sans,true)
-	if not game.history.is_empty() and game.result=="":
+	if table.in_campaign:
+		_text("Replaces any saved single game.",Vector2(cx,start_y-13),15,PALE,sans,true)
+	elif not game.history.is_empty() and game.result=="":
 		_text("Starting replaces your saved game.",Vector2(cx,start_y-13),15,PALE,sans,true)
 
 
@@ -294,9 +298,14 @@ func _setup(x: float, cx: float) -> void:
 		_text("♚",center+Vector2(0,13),38,PALE,symbols,true)
 		_text("Preparing Stockfish…",center+Vector2(0,88),23,PALE,serif,true)
 		return
-	_campaign_button(x,104)
-	_button(Rect2(x+28,156,134,36),"computer","Computer",table.menu_computer)
-	_button(Rect2(x+172,156,134,36),"local","Local player",not table.menu_computer)
+	if table.review_start:
+		_text("Play against Stockfish",Vector2(cx,127),22,PALE,serif,true)
+		_text(_history_label(),Vector2(cx,157),18,GOLD,sans,true)
+		_text(Chess.side(table.view_turn)+" to move",Vector2(cx,182),16,MUTED,sans,true)
+	else:
+		_mode_buttons(x,104)
+		_button(Rect2(x+28,156,134,36),"computer","Computer",table.menu_computer)
+		_button(Rect2(x+172,156,134,36),"local","Local player",not table.menu_computer)
 	if table.menu_computer:
 		_section(x,215,"PLAY AS")
 		for i in 2:
@@ -335,6 +344,8 @@ func _setup(x: float, cx: float) -> void:
 	_button(Rect2(x+28,start_y,278,44),"confirm","Start game",true)
 	if can_return:
 		var label := "Return to game" if table.started else "Back to saved game"
+		if table.review_start:
+			label = "Back to review"
 		_button(Rect2(x+28,bottom-40,278,40),"cancel",label)
 	elif table.menu_computer:
 		_text("Powered by Stockfish",Vector2(cx,bottom-12),15,MUTED,sans,true)
@@ -544,14 +555,17 @@ func _panel_toggle(x: float) -> void:
 	draw_polyline(PackedVector2Array([c-tip+wing,c+tip,c-tip-wing]),GOLD,3.,true)
 
 
-func _history_button(right: float) -> float:
+func _history_label() -> String:
 	var ply: int = table.view_ply
-	var label := "Starting position"
-	if ply>0:
-		label = "%d%s %s" % [(ply+1)>>1,"." if ply%2 else "...",game.history[ply-1].san]
+	if ply==0:
+		return "Starting position"
+	return "%d%s %s" % [(ply+1)>>1,"." if ply%2 else "...",game.history[ply-1].san]
+
+
+func _history_button(right: float) -> float:
 	var rect := Rect2(right-270,20,270,44)
 	_button(rect,"latest","")
-	_text(label,rect.position+Vector2(86,28),18,GOLD,sans,true)
+	_text(_history_label(),rect.position+Vector2(86,28),18,GOLD,sans,true)
 	draw_line(rect.position+Vector2(172,10),rect.position+Vector2(172,34),EDGE)
 	_text("Latest »",rect.position+Vector2(221,28),18,PALE,sans,true)
 	return rect.position.x
@@ -697,7 +711,7 @@ func _environment_choices(cx: float, y: float) -> void:
 func _lighting_buttons(x: float, y: float) -> void:
 	for i in 2:
 		var night := i==1
-		var rect := Rect2(x+i*245,y,235,44)
+		var rect := Rect2(x+i*122,y,112,44)
 		var chosen := stage.night==night
 		var fill := _choice(rect,"night" if night else "day",chosen)
 		var tint := GOLD if chosen else PALE
@@ -739,21 +753,36 @@ func _audio_buttons(x: float) -> void:
 			draw_line(at+Vector2(7+4*sign_x,-4),at+Vector2(7-4*sign_x,4),tint,1.8,true)
 
 
-func _volume_slider(key: String, label: String, level: int, y: float) -> void:
-	var x := volume_box.position.x+26
-	var width := volume_box.size.x-52
+func _slider(key: String, x: float, y: float, width: float, fraction: float) -> void:
 	var track := Rect2(x,y-16,width,32)
 	hits[key] = track
 	var active: bool = track.has_point(mouse) or table.pressed==key
-	var knob := Vector2(x+width*level/100.,y)
-	_text(label,Vector2(x,y-21),17,PALE,sans)
-	var value := "%d%%" % level
-	_text(value,Vector2(x+width-sans.get_string_size(value,0,-1,16).x,y-21),16,GOLD,sans)
+	var knob := Vector2(x+width*fraction,y)
 	draw_line(Vector2(x,y),Vector2(x+width,y),Color("475456"),4.)
-	if level>0:
+	if fraction>0.:
 		draw_line(Vector2(x,y),knob,GOLD,4.)
 	draw_circle(knob,9. if active else 7.,PALE if active else GOLD,true,-1.,true)
 	draw_circle(knob,3.,INK,true,-1.,true)
+
+
+func _volume_slider(key: String, label: String, level: int, y: float) -> void:
+	var x := volume_box.position.x+26
+	var width := volume_box.size.x-52
+	_text(label,Vector2(x,y-21),17,PALE,sans)
+	var value := "%d%%" % level
+	_text(value,Vector2(x+width-sans.get_string_size(value,0,-1,16).x,y-21),16,GOLD,sans)
+	_slider(key,x,y,width,level/100.)
+
+
+func _animation_slider(cx: float, y: float) -> void:
+	var x := cx-118.
+	var width := 180.
+	# Mark the original pace so it's easy to return to 1×.
+	var normal := x+width*inverse_lerp(Stage.MIN_ANIMATION_SPEED,Stage.MAX_ANIMATION_SPEED,1.)
+	draw_line(Vector2(normal,y-6),Vector2(normal,y+6),MUTED,2.)
+	var fraction := inverse_lerp(Stage.MIN_ANIMATION_SPEED,Stage.MAX_ANIMATION_SPEED,stage.animation_speed)
+	_slider("animation_speed",x,y,width,fraction)
+	_text("%.1f×" % stage.animation_speed,Vector2(cx+100,y+6),18,PALE,sans,true)
 
 
 func _volume_popup() -> void:
@@ -779,15 +808,18 @@ func _volume_popup() -> void:
 	_volume_slider("effects_volume","Sound effects",table.effects_volume,y+165)
 
 
-func _campaign_button(x: float, y: float) -> void:
-	var rect := Rect2(x+28,y,278,42)
-	var label := "Campaign"
-	if table.campaign:
-		label += "   ·   %d / %d" % [table.campaign.wins,Campaign.TOTAL]
-	_button(rect,"campaign","")
-	_text(label,rect.get_center()+Vector2(0,6),20,GOLD,serif,true)
-	for side in [-1,1]:
-		_diamond(rect.get_center()+Vector2(side*116,0),4,GOLD)
+func _mode_buttons(x: float, y: float) -> void:
+	for i in 2:
+		var rect := Rect2(x+28+i*144,y,134,42)
+		_button(rect,"campaign" if i==0 else "puzzles","")
+		var at := rect.get_center()
+		if i==0 and table.campaign:
+			_text("Campaign",at+Vector2(0,-2),17,GOLD,serif,true)
+			_text("%d / %d" % [table.campaign.wins,Campaign.TOTAL],at+Vector2(0,15),13,PALE,sans,true)
+		else:
+			_text("Campaign" if i==0 else "Puzzles",at+Vector2(0,6),19,GOLD,serif,true)
+			for side in [-1,1]:
+				_diamond(at+Vector2(side*54,0),3,GOLD)
 
 
 func _sidebar(x: float) -> void:
@@ -800,7 +832,8 @@ func _sidebar(x: float) -> void:
 	_text("WARBANNER CHESS",Vector2(cx,87),25,PALE,title,true)
 	if modal in ["new","resume"]:
 		if not table.busy:
-			_footer_link(x+20,78,"visuals","Visuals")
+			if not table.in_campaign:
+				_footer_link(x+20,78,"visuals","Visuals")
 			_footer_link(x+98,78,"credits","Credits")
 	elif table.in_campaign:
 		if not table.in_archive:
@@ -811,6 +844,9 @@ func _sidebar(x: float) -> void:
 		_audio_buttons(x)
 	if modal=="new":
 		_setup(x,cx)
+		return
+	if table.puzzle:
+		_puzzle_sidebar(x,table.puzzle)
 		return
 	var mode := "LOCAL  •  TWO PLAYERS"
 	if table.in_campaign:
@@ -835,7 +871,7 @@ func _sidebar(x: float) -> void:
 			if table.busy:
 				_text("Preparing Stockfish…",Vector2(cx,actions_end-130),23,PALE,serif,true)
 			else:
-				_campaign_button(x,actions_end-154)
+				_mode_buttons(x,actions_end-154)
 			_button(Rect2(x+28,actions_end-100,278,48),"resume","Continue game",true)
 		_button(Rect2(x+28,actions_end-40,278,40),"new","New game")
 		return
@@ -846,13 +882,14 @@ func _sidebar(x: float) -> void:
 		_button(Rect2(x+172,actions_end-150,134,47),"flip","⇄  Flip board")
 	var action := "campaign" if table.in_campaign else "new"
 	var label := "Campaign" if table.in_campaign else "New game"
-	if table.in_archive:
-		label = "Back to campaign"
-	if game.result.is_empty():
+	if table.can_play_from_here():
+		_button(Rect2(x+28,actions_end-91,134,50),"play_from_here","Play from here",true)
+		_button(Rect2(x+172,actions_end-91,134,50),action,"‹ Campaign" if table.in_archive else label)
+	elif game.result.is_empty():
 		_button(Rect2(x+28,actions_end-91,134,50),"resign","Resign",false,table.live_turn())
 		_button(Rect2(x+172,actions_end-91,134,50),action,label,true)
 	else:
-		_button(Rect2(x+28,actions_end-91,278,50),action,label,true)
+		_button(Rect2(x+28,actions_end-91,278,50),action,"Back to campaign" if table.in_archive else label,true)
 	for i in 2:
 		action = ["help","reset"][i]
 		label = ["Controls","Reset view"][i]
@@ -875,6 +912,148 @@ func _menu_dialog(heading: String, dimensions: Vector2) -> Rect2:
 	draw_line(Vector2(x,top+136),Vector2(rect.end.x-40,top+136),EDGE)
 	_diamond(Vector2(size.x*.5,top+136),5,GOLD)
 	return rect
+
+
+func _puzzle_dialog() -> void:
+	var book: PuzzleBook = table.puzzles
+	var rect := _menu_dialog("Chess puzzles",Vector2(924,726))
+	var left := rect.position.x+40
+	var top := rect.position.y
+	var cx := rect.get_center().x
+	var right := rect.end.x-40
+	var values := [str(book.rating),str(book.streak),str(book.best),"%d / 10,000" % book.solved]
+	for i in 4:
+		var x := left+105.5+211*i
+		_text(["YOUR RATING","STREAK","BEST STREAK","SOLVED"][i],Vector2(x,top+168),13,GOLD,caption,true)
+		_text(values[i],Vector2(x,top+201),26,PALE,serif,true)
+		if i:
+			draw_line(Vector2(x-106,top+157),Vector2(x-106,top+204),EDGE)
+
+	var today := book.daily()
+	var daily_box := Rect2(left,top+226,844,74)
+	draw_rect(daily_box,Color("1e282a"))
+	draw_rect(daily_box,EDGE,false)
+	var at := daily_box.position
+	_king(at+Vector2(40,37),true,21)
+	_text("Daily puzzle",at+Vector2(79,33),23,PALE,serif)
+	var daily_solved := not today.is_empty() and book.is_solved(today[0])
+	var note := "Already solved" if daily_solved else "A new position every day, independent of your filters."
+	_text(note,at+Vector2(80,56),16,GOLD if daily_solved else MUTED,sans)
+	_button(Rect2(right-218,top+240,202,46),"puzzle_daily","Replay daily" if daily_solved else "Play daily",false,not today.is_empty())
+
+	_section(left-30,top+335,"DIFFICULTY")
+	var step := (right-left+8)/PuzzleBook.LEVELS.size()
+	var ranges := ["Any rating","Under 1000","1000–1399","1400–1799","1800–2199","2200+","Near %d" % book.rating]
+	for i in PuzzleBook.LEVELS.size():
+		var box := Rect2(left+i*step,top+350,step-8,60)
+		var chosen := i==book.level
+		_choice(box,"puzzle_level_"+str(i),chosen)
+		_text(PuzzleBook.LEVELS[i],box.get_center()+Vector2(0,-3),18,GOLD if chosen else PALE,sans,true)
+		_text(ranges[i],box.get_center()+Vector2(0,18),14,MUTED,sans,true)
+	_section(left-30,top+446,"THEME")
+	var i := 0
+	for key: String in PuzzleBook.THEMES:
+		var box := Rect2(left+i%4*213,top+461+i/4*47,205,39)
+		var chosen := book.theme==key
+		_choice(box,"puzzle_theme_"+key,chosen)
+		_text(PuzzleBook.THEMES[key],box.get_center()+Vector2(0,6),17,GOLD if chosen else PALE,sans,true)
+		i += 1
+	var count_label := "%s matching puzzles" % ("10,000" if book.count==10000 else str(book.count))
+	if table.puzzle_error:
+		count_label = "Could not load puzzle"
+	elif book.count==0:
+		count_label = "No matching puzzles"
+	elif book.level==PuzzleBook.ADAPTIVE:
+		count_label = "Target %d–%d   ·   Adjusts with your rating" % [
+			book.rating-PuzzleBook.RATING_WINDOW,book.rating+PuzzleBook.RATING_WINDOW]
+	elif book.count==1:
+		count_label = "1 matching puzzle"
+	_text(count_label,Vector2(left,top+621),17,RED if table.puzzle_error else MUTED,sans)
+	_toggle(right-306,top+598,"puzzle_auto_advance","Auto-advance",table.puzzle_auto_advance)
+	_button(Rect2(cx-245,top+641,234,48),"cancel","Back")
+	_button(Rect2(cx+11,top+641,234,48),"puzzle_play","Play puzzle",true,book.count>0)
+
+
+func _puzzle_sidebar(x: float, puzzle: Puzzle) -> void:
+	var book := puzzle.book
+	var cx := x+WIDTH*.5
+	var rating := int(puzzle.row[3])
+	var level: String = PuzzleBook.LEVELS[PuzzleBook.level_for(rating)]
+	var mode := "ADAPTIVE PUZZLES" if book.level==PuzzleBook.ADAPTIVE else "PUZZLES"
+	_text("DAILY PUZZLE" if puzzle.daily else mode,Vector2(cx,115),13,GOLD,caption,true)
+	draw_rect(Rect2(x+24,147,WIDTH-48,84),Color("1e282a"))
+	draw_rect(Rect2(x+24,147,WIDTH-48,84),Color("514e40"),false)
+	_king(Vector2(x+61,189),puzzle.side==1,24)
+	var status := Chess.side(puzzle.side)+" to move"
+	var note := "%s   ·   %d" % [level,rating]
+	if puzzle.solved:
+		status = "Puzzle solved"
+	elif table.busy:
+		status = Chess.side(game.turn)+" moves"
+	elif game.check:
+		note += "   ·   Check"
+	_text(status,Vector2(x+101,187),23,GRADE_COLORS[0] if puzzle.solved else PALE,serif)
+	_text(note,Vector2(x+102,211),16,MUTED,sans)
+
+	_section(x,270,"SOLUTION")
+	var total := puzzle.line.size()/2
+	var done := game.history.size()/2
+	var step := 284./total
+	for i in total:
+		draw_rect(Rect2(x+28+i*step,288,step-6,5),GOLD if i<done else EDGE)
+	var feedback := "Find the best move"
+	var color := PALE
+	if puzzle.solved:
+		feedback = puzzle.theme_label if puzzle.theme_label!="" else "Well played"
+		if game.reason=="Checkmate":
+			feedback = "Checkmate"
+		color = GRADE_COLORS[0]
+	elif not puzzle.mistake.is_empty():
+		feedback = puzzle.mistake+"   ·   Try again"
+		color = RED
+	elif not table.hint_move.is_empty():
+		feedback = "Follow the highlighted move"
+		color = GOLD
+	elif done:
+		feedback = "Correct" if table.busy else "Correct   ·   Keep going"
+		color = GRADE_COLORS[0]
+	_text(feedback,Vector2(cx,333),21,color,serif,true)
+	var last: String = game.history.back().san
+	_text("Last move   "+last,Vector2(cx,364),17,MUTED,sans,true)
+	_text("Lichess   ·   #"+puzzle.row[0],Vector2(cx,394),15,MUTED,sans,true)
+
+	_section(x,432,"YOUR PROGRESS")
+	var points := str(book.rating)
+	if puzzle.change:
+		points += "  (%+d)" % puzzle.change
+	for i in 3:
+		var y := 465+i*32
+		_text(["Puzzle rating","Streak","Best streak"][i],Vector2(x+31,y),17,MUTED,sans)
+		var value: String = [points,str(book.streak),str(book.best)][i]
+		_text(value,Vector2(x+WIDTH-31-sans.get_string_size(value,0,-1,18).x,y),18,PALE,sans)
+	var explanation := "A mistake or hint costs rating points."
+	if book.save_failed:
+		explanation = "Could not save puzzle progress"
+	elif puzzle.solved:
+		explanation = "Practice complete" if puzzle.practice else "Solved on your first try"
+	elif puzzle.practice:
+		explanation = "Practice   ·   No further rating changes"
+	_text(explanation,Vector2(cx,563),16,RED if book.save_failed else GOLD,sans,true)
+
+	var bottom := size.y-FOOTER_HEIGHT
+	_toggle(x,bottom-262,"puzzle_auto_advance","Auto-advance",table.puzzle_auto_advance)
+	draw_line(Vector2(x+30,bottom-218),Vector2(x+WIDTH-30,bottom-218),EDGE)
+	var more := book.has_next(puzzle.row)
+	if more:
+		_button(Rect2(x+28,bottom-194,278,48),"puzzle_next","Next puzzle" if puzzle.solved else "Skip puzzle",puzzle.solved)
+		if table.puzzle_advance_progress>0.:
+			draw_rect(Rect2(x+29,bottom-151,276*table.puzzle_advance_progress,4),INK)
+	else:
+		_text("Only puzzle in this selection",Vector2(cx,bottom-164),16,MUTED,sans,true)
+	_button(Rect2(x+28,bottom-136,134,42),"puzzle_replay","Replay" if puzzle.solved else "Retry",false,done>0 or puzzle.practice)
+	_button(Rect2(x+172,bottom-136,134,42),"flip","Flip board")
+	_button(Rect2(x+28,bottom-84,278,42),"puzzle_menu","Back to puzzles",not more)
+	_text("F1   Controls" if puzzle.solved else "H   Hint       F1   Controls",Vector2(cx,bottom-12),15,MUTED,sans,true)
 
 
 func _army_row_width() -> float:
@@ -1134,12 +1313,19 @@ func _visuals_dialog() -> void:
 		_army_choices(Vector2(x+110,y),team)
 	_text("ENVIRONMENT",Vector2(cx,top+313),13,GOLD,caption,true)
 	_environment_choices(cx,top+329)
-	var lighting_center := cx-180
-	var board_center := cx+280
+	# Align the four settings with the environment cards above.
+	var random_center := cx-423
+	var lighting_center := cx-141
+	var board_center := cx+141
+	var speed_center := cx+423
+	_text("ARMIES & ENVIRONMENT",Vector2(random_center,top+644),13,GOLD,caption,true)
+	_toggle(random_center-WIDTH*.5,top+665,"random_visuals","Random for new games",table.random_visuals)
 	_text("LIGHTING",Vector2(lighting_center,top+644),13,GOLD,caption,true)
-	_lighting_buttons(lighting_center-240,top+660)
+	_lighting_buttons(lighting_center-117,top+660)
 	_text("BOARD",Vector2(board_center,top+644),13,GOLD,caption,true)
 	_toggle(board_center-WIDTH*.5,top+665,"coordinates","Show coordinates",table.show_coordinates)
+	_text("ANIMATION SPEED",Vector2(speed_center,top+644),13,GOLD,caption,true)
+	_animation_slider(speed_center,top+682)
 	_button(Rect2(cx-101,rect.end.y-76,202,48),"cancel","Back",true)
 
 
@@ -1176,7 +1362,7 @@ func _dialog() -> void:
 		h = 490
 		if table.allows_analysis():
 			h += 33
-		if not table.in_campaign:
+		if not table.in_campaign and not table.puzzle:
 			h += 33
 	var rect := Rect2(c-Vector2(254,h*.5),Vector2(508,h))
 	draw_rect(rect,BG)
@@ -1194,7 +1380,11 @@ func _dialog() -> void:
 		["Cancel, clear or exit review","Esc"],["Debug mode (FPS counter)","F2"]]
 		if table.allows_analysis():
 			keys.insert(7,["Show or hide hint","H"])
-		if not table.in_campaign:
+		if table.puzzle:
+			keys[1] = ["Show or hide hint","H"]
+			keys[6] = ["Return to puzzles","Esc with nothing selected"]
+			keys[7] = ["Clear selection or hint","Esc"]
+		elif not table.in_campaign:
 			keys.insert(8,["Undo a move","Ctrl + Z"])
 		for i in keys.size():
 			_text(keys[i][0],Vector2(c.x-203,y+53+i*33),17,MUTED,sans)
@@ -1262,8 +1452,10 @@ func _draw() -> void:
 		if stage.panel_width<WIDTH:
 			hits.clear()
 	if modal=="":
-		_panel_toggle(board_width)
-		var right := board_width-74.
+		var right := board_width-20.
+		if not table.puzzle:
+			_panel_toggle(board_width)
+			right -= 54.
 		if table.in_history():
 			right = _history_button(right)-10.
 		if table.can_hint():
@@ -1272,10 +1464,13 @@ func _draw() -> void:
 			_premoves(board_width)
 		elif table.show_opening:
 			_opening(board_width,right)
-		if table.save_failed:
+		if table.save_failed and not table.puzzle:
 			_text("Could not save game",Vector2(board_width*.5,size.y-32),18,RED,sans,true,5)
 		else:
 			_move_grade(board_width)
+	elif modal=="puzzles":
+		_puzzle_dialog()
+		return
 	elif modal=="challenge":
 		_challenge_dialog()
 		return

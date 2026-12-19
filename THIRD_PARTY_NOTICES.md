@@ -10,6 +10,12 @@ Stockfish is distributed without warranty under the [GNU General Public License,
 
 Stockfish credits the [Leela Chess Zero project](https://storage.lczero.org/files/training_data) for neural network training data made available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
 
+## Chess puzzles
+
+Warbanner Chess includes 10,000 puzzles from the December 2, 2026 [Lichess puzzle database](https://database.lichess.org/#puzzles), released under [CC0 1.0 Universal](LICENSE-CC0). Each entry in `game/puzzles.json` retains the Lichess ID, FEN, move sequence, rating and theme tags. The puzzle ID in the sidebar corresponds to the last part of a Lichess training URL such as [lichess.org/training/06bbh](https://lichess.org/training/06bbh).
+
+To refresh the pack, decompress the Lichess CSV export with Zstandard and run `python tools/import_puzzles.py path/to/lichess_db_puzzle.csv` in the source folder. Run the [puzzle tests](docs/verification.md) after import. The importer requires at least 200 plays, popularity of 92 or higher and rating deviation of 95 or lower. It selects 1,000 puzzles per side in each difficulty and shuffles the set with a fixed seed. Newer exports can change the selection.
+
 ## Chess openings
 
 The [Lichess chess-openings dataset](https://github.com/lichess-org/chess-openings/tree/48a8c0e733facfdc9a3723fe882e51ec28014074) is available under [CC0 1.0 Universal](LICENSE-CC0). The source ZIP includes `game/openings.json`, which maps each position to its English name. To refresh it, use the `epd` and `name` columns of the project's `dist/all.tsv` as JSON keys and values.

@@ -92,6 +92,9 @@ func test_replay() -> void:
 		verify(saved.game.history==game.history and saved.game.repetitions==game.repetitions,"history "+line)
 	verify(Autosave.write(save_path,["f2f3","e7e5","g2g4","d8h4"],0,1),"save mate")
 	verify(Autosave.read(save_path).is_empty(),"no unfinished game after checkmate")
+	for invalid in [-1.,0.5,2.,"1"]:
+		verify(Autosave.replay({"moves":["e2e4"],"start_ply":invalid},"Unlimited").is_empty(),
+			"reject invalid starting ply "+str(invalid))
 	for invalid in ["{", "null", "{}", '{"version":1,"moves":["e2e4"],"computer_side":1,"difficulty":1.5}',
 			'{"version":1,"moves":["e2e4","e7e4"],"computer_side":0,"difficulty":0}']:
 		var file := FileAccess.open(save_path,FileAccess.WRITE)
@@ -106,8 +109,10 @@ func test_settings() -> void:
 		and table.menu_time=="Unlimited" and not table.menu_evaluate and table.menu_show_opening,
 		"first launch defaults")
 	verify(table.music_volume==45 and table.effects_volume==80,"default levels without a settings file")
+	verify(table.stage.animation_speed==1.,"original animation speed without a settings file")
 	verify(not table.stage.night and not table.hud.hits.has("night"),"first launch starts in day")
 	verify(table.show_coordinates,"board coordinates start visible")
+	verify(not table.random_visuals,"random visuals start off")
 	verify(table.stage.environment=="forest","first launch defaults to the forest")
 	var visuals: Rect2 = table.hud.hits.visuals
 	var credits: Rect2 = table.hud.hits.credits
@@ -149,7 +154,10 @@ func test_settings() -> void:
 		"Black gets a catapult while White keeps its tower")
 	click_at(table.hud.hits.environment_desert.get_center())
 	click_at(table.hud.hits.coordinates.get_center())
+	bar = table.hud.hits.animation_speed
+	click_at(bar.get_center()+Vector2(bar.size.x*.1,0))
 	await open_table()
+	verify(table.stage.animation_speed==2.,"restore animation speed after releasing the slider")
 	verify(not table.show_coordinates,"restore hidden coordinates before the first move")
 	verify(table.stage.environment=="desert","restore desert before the first move")
 	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="eastern","restore mixed armies before the first move")
@@ -226,6 +234,7 @@ func test_settings() -> void:
 	SaveFile.write(settings_path,{"piece_set":"eastern"})
 	await open_table()
 	verify(table.stage.environment=="forest","older settings use the forest")
+	verify(table.stage.animation_speed==1.,"older settings keep the original animation speed")
 	verify(table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="eastern","legacy selection applies to both colors")
 	table._action("white_knights")
 	await open_table()
@@ -290,16 +299,54 @@ func test_settings() -> void:
 		and table.stage.pieces[58].has_meta("archer"),"restore Black's Celtic archer against the Romans")
 
 	SaveFile.write(settings_path,{"computer":"false","color":0,"difficulty":1.5,"night":"yes","environment":"obsolete",
-		"white_piece_set":"obsolete","black_piece_set":"eastern","show_opening":"false",
+		"white_piece_set":"obsolete","black_piece_set":"eastern","show_opening":"false","random_visuals":"yes","animation_speed":0,
 		"time_control":"obsolete","evaluate_moves":1,"sound":false,"music_volume":"quiet","effects_volume":120})
 	await open_table()
 	verify(table.menu_computer and table.menu_color==1 and table.menu_level==1 and table.menu_time=="Unlimited"
 		and not table.menu_evaluate and table.menu_show_opening and not table.sound,
 		"ignore invalid choices independently")
 	verify(table.music_volume==45 and table.effects_volume==80,"invalid volumes fall back safely")
+	verify(table.stage.animation_speed==1.,"invalid animation speed cannot stall a move")
 	verify(not table.stage.night,"invalid scene falls back to day")
+	verify(not table.random_visuals,"invalid random visuals preference stays off")
 	verify(table.stage.environment=="forest","unknown environment falls back to forest")
 	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="eastern","unknown set only resets its own color")
+	DirAccess.remove_absolute(settings_path)
+
+
+func test_random_visuals() -> void:
+	await open_table()
+	table._action("local")
+	await open_visuals()
+	click_at(table.hud.hits.night.get_center())
+	click_at(table.hud.hits.coordinates.get_center())
+	click_at(table.hud.hits.random_visuals.get_center())
+	verify(table.random_visuals and table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="knights"
+		and table.stage.environment=="forest","enabling random visuals waits for a new game")
+	table._action("cancel")
+	# A single draw can repeat any of the previous choices.
+	seed(42)
+	var draws: Array[Dictionary] = []
+	for i in 5:
+		if i:
+			table._action("new")
+		table._action("confirm")
+		draws.append(table._visuals())
+		verify(table.stage.night and not table.show_coordinates,"random visuals keep lighting and coordinates")
+	var chosen: Dictionary = draws.back()
+	for key in ["white_piece_set","black_piece_set","environment"]:
+		verify(draws.any(func(draw): return draw[key]!=chosen[key]),key+" varies between games")
+	verify(draws.any(func(draw): return draw.white_piece_set!=draw.black_piece_set),"armies can differ")
+	await table.execute(table.game.find_uci("e2e4"))
+	await open_table()
+	verify(table.random_visuals and table._visuals()==chosen,"restore random visuals and the chosen board")
+	table._action("resume")
+	verify(table.started and table._visuals()==chosen,"resuming keeps the same armies and environment")
+	table._action("random_visuals")
+	table._action("new")
+	table._action("confirm")
+	chosen.random_visuals = false
+	verify(table._visuals()==chosen,"turning random visuals off keeps the current selections")
 	DirAccess.remove_absolute(settings_path)
 
 
@@ -308,6 +355,7 @@ func run() -> void:
 	Engine.max_fps = 90
 	test_migration()
 	await test_settings()
+	await test_random_visuals()
 	test_replay()
 	await open_table()
 	verify(table.hud.modal=="new","broken save falls back to setup")

@@ -35,7 +35,10 @@ static func read(path: String) -> Dictionary:
 static func replay(data: Dictionary, preset: String, computer_side := 0) -> Dictionary:
 	if not data.get("moves") is Array:
 		return {}
-	var clock := MatchClock.new(preset)
+	var start = data.get("start_ply",0.)
+	if not start is float or start<0 or start>data.moves.size() or start!=floorf(start):
+		return {}
+	var clock := MatchClock.new(preset,int(start))
 	if preset!=MatchClock.UNLIMITED:
 		if not data.get("spent") is Array or not clock.restore(data.spent,data.moves.size()):
 			return {}
@@ -46,7 +49,7 @@ static func replay(data: Dictionary, preset: String, computer_side := 0) -> Dict
 	for text in data.moves:
 		if not text is String or not game.play(game.find_uci(text)):
 			return {}
-		if game.turn==computer_side and grades is Dictionary:
+		if game.history.size()>clock.start_ply and game.turn==computer_side and grades is Dictionary:
 			var grade = grades.get(str(game.history.size()))
 			if grade in Stockfish.GRADES:
 				game.history.back().grade = grade
@@ -69,7 +72,7 @@ static func write(path: String, moves: PackedStringArray, computer_side: int, di
 		if evaluate_moves:
 			data.evaluate_moves = true
 		var grades := {}
-		for i in history.size():
+		for i in range(clock.start_ply if clock else 0,history.size()):
 			if history[i].get("grade") in Stockfish.GRADES:
 				grades[str(i+1)] = history[i].grade
 		if not grades.is_empty():
@@ -81,6 +84,8 @@ static func encode(moves: PackedStringArray, clock: MatchClock, show_opening: bo
 	var data := {"moves":moves}
 	if show_opening:
 		data.show_opening = true
+	if clock and clock.start_ply>0:
+		data.start_ply = clock.start_ply
 	if clock and clock.preset!=MatchClock.UNLIMITED:
 		data.spent = Array(clock.spent)
 	return data

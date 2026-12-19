@@ -16,12 +16,15 @@ const RAYS = [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1),
 const LEAPS = [Vector2i(1,2), Vector2i(2,1), Vector2i(-1,2), Vector2i(-2,1),
 	Vector2i(-1,-2), Vector2i(-2,-1), Vector2i(1,-2), Vector2i(2,-1)]
 const RIGHTS = {0:2, 7:1, 56:8, 63:4}
+const FEN_PIECES = "kqrbnp.PNBRQK"
+const FEN_RIGHTS = "KQkq"
 
 var board := PackedInt32Array()
 var turn := 1
 var rights := 15
 var ep := -1
 var halfmove := 0
+var fullmove := 1
 var history: Array[Dictionary] = []
 var repetitions := {}
 var moves: Array[Dictionary] = []
@@ -44,6 +47,7 @@ func _init(source = null, ply := -1) -> void:
 		rights = source.rights
 		ep = source.ep
 		halfmove = source.halfmove
+		fullmove = source.fullmove
 		history = source.history.duplicate()
 		repetitions = source.repetitions.duplicate()
 		moves = source.moves
@@ -95,6 +99,86 @@ static func side(color: int) -> String:
 	return "White" if color == 1 else "Black"
 
 
+static func _fen_board(placement: String) -> PackedInt32Array:
+	var ranks := placement.split("/")
+	if ranks.size()!=8:
+		return PackedInt32Array()
+	var pieces := PackedInt32Array()
+	pieces.resize(64)
+	for rank in 8:
+		var file := 0
+		var gap := false
+		for c in ranks[7-rank]:
+			if c in "12345678":
+				if gap:
+					return PackedInt32Array()
+				file += c.to_int()
+				gap = true
+				continue
+			var piece := FEN_PIECES.find(c)-KING
+			if file>=8 or piece==0 or piece < -KING or (absi(piece)==PAWN and rank in [0,7]):
+				return PackedInt32Array()
+			pieces[rank*8+file] = piece
+			file += 1
+			gap = false
+		if file!=8:
+			return PackedInt32Array()
+	if pieces.count(KING)!=1 or pieces.count(-KING)!=1:
+		return PackedInt32Array()
+	return pieces
+
+
+## Start a fresh game from all six FEN fields. Invalid input leaves the game untouched.
+func load_fen(fen: String) -> bool:
+	var fields := fen.strip_edges().split(" ",false)
+	if fields.size()!=6 or fields[1] not in ["w","b"]:
+		return false
+	for counter in [fields[4],fields[5]]:
+		if not counter.is_valid_int() or counter[0] in "+-":
+			return false
+	if fields[5].to_int()<1:
+		return false
+	var pieces := _fen_board(fields[0])
+	if pieces.is_empty():
+		return false
+	var castling := 0
+	if fields[2]!="-":
+		for c in fields[2]:
+			var i := FEN_RIGHTS.find(c)
+			if i<0 or castling & (1<<i):
+				return false
+			castling |= 1<<i
+		for rook in RIGHTS:
+			var color := 1 if rook<8 else -1
+			var king := 4 if color==1 else 60
+			if castling & RIGHTS[rook] and (pieces[rook]!=color*ROOK or pieces[king]!=color*KING):
+				return false
+	var player := 1 if fields[1]=="w" else -1
+	var target := -1
+	if fields[3]!="-":
+		var name := fields[3]
+		if name.length()!=2 or name[0] not in "abcdefgh" or name[1]!=("6" if player==1 else "3"):
+			return false
+		target = "abcdefgh".find(name[0]) + (40 if player==1 else 16)
+		if pieces[target] or pieces[target+player*8] or pieces[target-player*8]!=-player*PAWN:
+			return false
+
+	var previous := board
+	board = pieces
+	if threatened(board.find(-player*KING),player):
+		board = previous
+		return false
+	turn = player
+	rights = castling
+	ep = target
+	halfmove = fields[4].to_int()
+	fullmove = fields[5].to_int()
+	history.clear()
+	refresh()
+	repetitions = {position_key():1}
+	return true
+
+
 func position_key() -> String:
 	# The first four FEN fields identify a position for both repetition and
 	# the opening book, even if the moves were played in a different order.
@@ -111,13 +195,13 @@ func position_key() -> String:
 			if empty:
 				placement += str(empty)
 				empty = 0
-			placement += "kqrbnp.PNBRQK"[piece+KING]
+			placement += FEN_PIECES[piece+KING]
 		if empty:
 			placement += str(empty)
 	var castling := ""
 	for i in 4:
 		if rights & (1<<i):
-			castling += "KQkq"[i]
+			castling += FEN_RIGHTS[i]
 	# A nominal en passant target only changes the position if it can be used.
 	var target := "-"
 	if ep >= 0:
@@ -266,6 +350,8 @@ func advance(m: Dictionary) -> void:
 		rights &= 12 if turn == 1 else 3
 	ep = (m.src+m.to)>>1 if absi(m.piece) == PAWN and absi(m.to-m.src)==16 else -1
 	halfmove = 0 if m.captured or absi(m.piece)==PAWN else halfmove+1
+	if turn==-1:
+		fullmove += 1
 	turn = -turn
 
 
@@ -303,7 +389,7 @@ func play(move: Dictionary) -> bool:
 	if result != "" or not moves.has(move):
 		return false
 	history.append({"board":board,"turn":turn,"check":check,"ep":ep,"rights":rights,"clock":halfmove,
-		"move":move,"san":_notation(move)})
+		"fullmove":fullmove,"move":move,"san":_notation(move)})
 	advance(move)
 	refresh()
 	if check:
@@ -332,6 +418,7 @@ func _rewind(ply: int) -> void:
 	ep = prev.ep
 	rights = prev.rights
 	halfmove = prev.clock
+	fullmove = prev.fullmove
 	refresh()
 
 

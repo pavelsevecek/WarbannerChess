@@ -12,13 +12,18 @@ const PRESETS = {
 var preset: String
 var increment_ms: int
 var remaining: Dictionary
-# One elapsed time per ply, including the turn still in progress.
+# Earlier moves establish the starting position and earn no clock increments.
+var start_ply: int
+var start_side: int:
+	get: return 1 if start_ply%2==0 else -1
+# One elapsed time per ply from start_ply, including the turn still in progress.
 var spent := PackedInt64Array([0])
 var _last_tick := -1
 
 
-func _init(control := UNLIMITED) -> void:
+func _init(control := UNLIMITED, ply := 0) -> void:
 	preset = control
+	start_ply = ply
 	var settings: Vector2i = PRESETS[preset]
 	increment_ms = settings.y*1000
 	remaining = {1:settings.x*60000, -1:settings.x*60000}
@@ -65,16 +70,17 @@ func undo(mover: int) -> void:
 
 
 func restore(times: Array, plies: int) -> bool:
-	if times.size()!=plies+1:
+	var played := plies-start_ply
+	if played<0 or times.size()!=played+1:
 		return false
-	var side := 1
+	var side := start_side
 	for i in times.size():
 		var ms = times[i]
 		if not ms is float or ms<0 or ms>=remaining[side] or ms!=floorf(ms):
 			return false
 		spent[-1] = int(ms)
 		remaining[side] -= int(ms)
-		if i<plies:
+		if i<played:
 			finish_move(side)
 			side = -side
 	return true

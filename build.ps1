@@ -1,4 +1,7 @@
-param([string]$Godot = $env:GODOT)
+param(
+    [string]$Godot = $env:GODOT,
+    [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Subfolder
+)
 
 $ErrorActionPreference = 'Stop'
 if (-not $Godot) {
@@ -17,11 +20,11 @@ function New-SourceArchive([string]$Path) {
     # Capture the working files used by Godot, even when building outside a Git checkout.
     $files = $documents + @(
         'project.godot', 'default_bus_layout.tres', 'export_presets.cfg',
-        'Build Warbanner Chess.cmd', 'Play Warbanner Chess.cmd', 'build.ps1',
+        'Build Warbanner Chess.cmd', 'build.ps1',
         '.gitignore', '.gitmodules', 'third_party/.gdignore', 'third_party/godot_notices.gd',
         $stockfish
     )
-    foreach ($folder in 'art', 'assets', 'docs', 'game', 'tests') {
+    foreach ($folder in 'art', 'assets', 'docs', 'game', 'tests', 'tools') {
         $files += Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot $folder) -Recurse -File -Force |
             Where-Object { $_.FullName -notmatch '\\__pycache__\\|\.blend\d|\.py[co]$' } |
             ForEach-Object { $_.FullName.Substring($PSScriptRoot.Length + 1).Replace('\', '/') }
@@ -41,6 +44,7 @@ function New-SourceArchive([string]$Path) {
 }
 
 $dist = Join-Path $PSScriptRoot 'dist'
+if ($Subfolder) { $dist = Join-Path $dist $Subfolder }
 New-Item -ItemType Directory -Force $dist | Out-Null
 $archive = Join-Path $PSScriptRoot $stockfish
 $sha256 = '3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7'
