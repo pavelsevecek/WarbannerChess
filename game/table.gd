@@ -4,6 +4,7 @@ const Stage = preload("res://game/stage.gd")
 const Chess = preload("res://game/chess.gd")
 const HUD = preload("res://game/hud.gd")
 const Stockfish = preload("res://game/stockfish.gd")
+const OpeningBook = preload("res://game/opening_book.gd")
 const HistoryHint = preload("res://game/history_hint.gd")
 const Autosave = preload("res://game/autosave.gd")
 const Campaign = preload("res://game/campaign.gd")
@@ -15,10 +16,14 @@ const MAX_PREMOVES := 5
 const PUZZLE_ADVANCE_SECONDS := 1.5
 const MUSIC_FADE_SECONDS := 1.6
 const TRACK_OVERLAP := 8.
+const SKIP_FADE_SECONDS := .35
 const MATCH_TRACKS = [
 	preload("res://assets/long_watch.ogg"),
 	preload("res://assets/lanterns.ogg"),
 	preload("res://assets/stone_and_sky.ogg"),
+	preload("res://assets/orchard_gate.ogg"),
+	preload("res://assets/bells_at_dusk.ogg"),
+	preload("res://assets/weavers_road.ogg"),
 ]
 const MENU_GAIN := 2.
 # Each slider defaults to the original mix (0 dB on its bus).
@@ -115,8 +120,13 @@ var _starting_game := false
 var started := false
 var computer_side := 0
 var difficulty := 1
+var opponent_opening := ""
 var menu_computer := true
-var menu_color := 1
+var menu_opponent_opening := ""
+var menu_color := 1:
+	set(value):
+		menu_color = value
+		menu_opponent_opening = OpeningBook.for_side(menu_opponent_opening,-menu_color)
 var menu_level := 1
 var menu_time := MatchClock.UNLIMITED
 var _previous_setup := {}
@@ -143,8 +153,11 @@ var piece_audio: Dictionary[StringName,AudioStreamPlayer] = {}
 var menu_music := MusicTrack.new(preload("res://assets/silent_court.ogg"))
 var match_music := MusicTrack.new()
 var incoming_music := MusicTrack.new()
+var current_track: AudioStreamOggVorbis
 var _music_queue: Array[AudioStream] = []
 var _match_gain := 0.
+var _playlist_in_menu := false
+var _skip_left := 0.
 
 
 class MusicTrack extends AudioStreamPlayer:
@@ -172,6 +185,7 @@ func _load_match(saved: Dictionary) -> void:
 	clock = saved.clock if not saved.is_empty() else MatchClock.new()
 	computer_side = saved.get("computer_side",0)
 	difficulty = saved.get("difficulty",1)
+	opponent_opening = saved.get("opponent_opening","")
 	evaluate_moves = saved.get("evaluate_moves",false)
 	show_opening = saved.get("show_opening",menu_show_opening)
 	stage.flipped = computer_side==1
@@ -196,6 +210,7 @@ func _ready() -> void:
 		menu_computer = computer_side!=0
 		menu_color = -computer_side if menu_computer else 1
 		menu_level = difficulty
+		menu_opponent_opening = opponent_opening
 		menu_time = clock.preset
 		menu_evaluate = evaluate_moves
 		menu_show_opening = show_opening
@@ -432,8 +447,14 @@ func _process(delta: float) -> void:
 		if not _ungraded.is_empty():
 			_poll_analysis()
 	# Choosing a promotion for a premove mustn't stop the opponent's clock or search.
-	if not _hint_position and (busy or (hud.board_blocked and hud.modal!="promote") or not computer_turn()):
-		return
+	if not _hint_position:
+		if busy or (hud.board_blocked and hud.modal!="promote") or not computer_turn():
+			return
+		if not in_campaign and not opponent_opening.is_empty():
+			var reply := OpeningBook.reply(game,opponent_opening)
+			if not reply.is_empty():
+				execute(reply)
+				return
 	var state := _hint_position if _hint_position else game
 	var level: Dictionary = campaign_level if in_campaign else Stockfish.LEVELS[difficulty]
 	if _hint_position:
@@ -491,15 +512,13 @@ func _start_game(path: String) -> void:
 				_reset_campaign_board()
 			computer_side = -menu_color if menu_computer else 0
 			difficulty = menu_level
+			opponent_opening = menu_opponent_opening if menu_computer and not review_start else ""
 			evaluate_moves = menu_computer and menu_evaluate
 			show_opening = menu_show_opening
 			game = review_start if review_start else Chess.new()
 			clock = MatchClock.new(menu_time,game.history.size())
 			if random_visuals:
-				var armies := Stage.ARMIES.keys()
-				for team in [1,-1]:
-					stage.set_piece_set(team,armies.pick_random())
-				stage.environment = Stage.ENVIRONMENTS.keys().pick_random()
+				_randomize_visuals()
 			if random_visuals or review_start:
 				_save_settings()
 			review_start = null
@@ -613,6 +632,7 @@ func _set_campaign_step(index: int) -> void:
 	campaign_index = index
 	var step := campaign.game_step(index)
 	campaign_level = Stockfish.campaign_level(step.elo)
+	opponent_opening = ""
 	evaluate_moves = false
 	computer_side = -step.side
 	stage.set_piece_set(step.side,campaign.army)
@@ -626,6 +646,7 @@ func _suspend_match() -> Dictionary:
 	if started and game.result.is_empty():
 		_save()
 	var previous := {"game":game, "clock":clock, "computer_side":computer_side,
+		"opponent_opening":opponent_opening,
 		"difficulty":difficulty, "evaluate_moves":evaluate_moves, "show_opening":show_opening,
 		"index":campaign_index, "level":campaign_level, "pending":_campaign_review_pending,
 		"analyzing":not _ungraded.is_empty(), "started":started, "ply":view_ply,
@@ -662,13 +683,13 @@ func _close_archive() -> void:
 	_before_archive = {}
 	_previous_setup = previous.setup
 	hud.modal = "campaign"
-	_restore_visuals(previous.visuals)
 	_restore_match(previous)
 	if not in_campaign:
 		_regular_visuals = {}
 
 
 func _restore_match(previous: Dictionary) -> void:
+	_restore_visuals(previous.visuals)
 	_load_match(previous)
 	campaign_index = previous.index
 	campaign_level = previous.level
@@ -715,9 +736,12 @@ func _start_puzzle(entry: Array, daily := false) -> void:
 		_before_puzzle = _suspend_match()
 		clock = MatchClock.new()
 		computer_side = 0
+		opponent_opening = ""
 		evaluate_moves = false
 		show_opening = false
 		started = true
+	if random_visuals and (not puzzle or puzzle.row!=entry):
+		_randomize_visuals()
 	puzzle = next
 	puzzle_advance_progress = 0.
 	game = puzzle.game
@@ -850,11 +874,12 @@ func _save(accepted: Chess = null) -> void:
 		return
 	var moves := position.uci_history() if position.result.is_empty() else PackedStringArray()
 	save_failed = not Autosave.write(save_path,moves,computer_side,difficulty,clock,evaluate_moves,
-		position.history,show_opening)
+		position.history,show_opening,opponent_opening)
 
 
 func _setup_values() -> Dictionary:
 	return {"computer":menu_computer, "color":menu_color, "difficulty":menu_level,
+		"opponent_opening":menu_opponent_opening,
 		"time_control":menu_time, "evaluate_moves":menu_evaluate, "show_opening":menu_show_opening}
 
 
@@ -865,6 +890,8 @@ func _apply_setup(options: Dictionary) -> void:
 	var color = options.get("color")
 	if (color is int or color is float) and abs(color)==1:
 		menu_color = int(color)
+	if options.has("opponent_opening"):
+		menu_opponent_opening = OpeningBook.for_side(options.opponent_opening,-menu_color)
 	var level = options.get("difficulty")
 	if (level is int or level is float) and level>=0 and level<Stockfish.LEVELS.size() and level==int(level):
 		menu_level = int(level)
@@ -874,6 +901,16 @@ func _apply_setup(options: Dictionary) -> void:
 		menu_evaluate = options.evaluate_moves
 	if options.get("show_opening") is bool:
 		menu_show_opening = options.show_opening
+
+
+func _randomize_visuals() -> void:
+	# Spawning pieces also uses randomness for their idle animations.
+	var armies := Stage.ARMIES.keys()
+	var white: String = armies.pick_random()
+	var black: String = armies.pick_random()
+	stage.environment = Stage.ENVIRONMENTS.keys().pick_random()
+	stage.set_piece_set(1,white)
+	stage.set_piece_set(-1,black)
 
 
 func _visuals() -> Dictionary:
@@ -889,11 +926,21 @@ func _restore_visuals(visuals: Dictionary) -> void:
 	stage.night = visuals.night
 
 
+func _save_visual_choice(key: String) -> void:
+	# Only explicit choices carry back to the match suspended by a puzzle.
+	if puzzle:
+		_before_puzzle.visuals[key] = _visuals()[key]
+	_save_settings()
+
+
 func _save_settings() -> void:
 	if settings_path.is_empty():
 		return
 	var settings := _setup_values()
 	settings.merge(_regular_visuals if in_campaign else _visuals())
+	if puzzle:
+		for key in ["white_piece_set","black_piece_set","environment"]:
+			settings[key] = _before_puzzle.visuals[key]
 	settings.puzzle_auto_advance = puzzle_auto_advance
 	settings.sound = sound
 	settings.music_volume = music_volume
@@ -954,14 +1001,42 @@ func _next_track() -> AudioStream:
 	if _music_queue.is_empty():
 		_music_queue.assign(MATCH_TRACKS)
 		_music_queue.shuffle()
-		# A new shuffle must not start with the track that just played.
+		# If the last song comes up first, swap it into a random later slot.
 		if _music_queue.size()>1 and _music_queue.back()==match_music.stream:
-			return _music_queue.pop_at(randi_range(0,_music_queue.size()-2))
+			var i := randi_range(0,_music_queue.size()-2)
+			_music_queue[-1] = _music_queue[i]
+			_music_queue[i] = match_music.stream
 	return _music_queue.pop_back()
 
 
+func _finish_track() -> void:
+	# Keep the incoming player's position as it takes over.
+	match_music.set_level(0.)
+	match_music.stream = null
+	match_music.resume_at = 0.
+	var old := match_music
+	match_music = incoming_music
+	incoming_music = old
+	_skip_left = 0.
+
+
+func _skip_track() -> void:
+	if current_track==menu_music.stream:
+		# Leave the menu loop for the playlist until the next visit to setup.
+		_playlist_in_menu = true
+	else:
+		# Skip the displayed song, even on a second click during a fade.
+		if current_track==incoming_music.stream:
+			_finish_track()
+		_skip_left = SKIP_FADE_SECONDS
+	_mix_music(0.)
+
+
 func _mix_music(delta: float) -> void:
-	var menu := hud.modal in ["new","resume","puzzles"] or (not in_campaign and hud.modal in ["campaign","campaign_setup","challenge"])
+	var menu := hud.setup_open or hud.modal=="puzzles" or (not in_campaign and hud.modal in ["campaign","campaign_setup","challenge"])
+	if not menu:
+		_playlist_in_menu = false
+	menu = menu and not _playlist_in_menu
 	var step := delta/MUSIC_FADE_SECONDS if sound else 1.
 	var menu_target := MENU_GAIN if sound and menu else 0.
 	menu_music.set_level(move_toward(menu_music.volume_linear,menu_target,step*MENU_GAIN))
@@ -974,22 +1049,23 @@ func _mix_music(delta: float) -> void:
 	var pos := match_music.get_playback_position() if match_music.playing else match_music.resume_at
 	var left := match_music.stream.get_length()-pos
 	var ended := match_music.volume_linear>0. and not match_music.playing
-	if (left<TRACK_OVERLAP or ended) and not incoming_music.stream:
+	if _skip_left>0.:
+		# Run the same crossfade faster, without seeking to the end of the song.
+		_skip_left = maxf(0.,_skip_left-delta) if sound and not menu else 0.
+		left = minf(left,TRACK_OVERLAP*_skip_left/SKIP_FADE_SECONDS)
+	if (left<=TRACK_OVERLAP or ended) and not incoming_music.stream:
 		incoming_music.stream = _next_track()
 	if left<=0. or ended:
-		# The incoming track is already playing. Swap the players without seeking.
-		match_music.set_level(0.)
-		match_music.stream = null
-		match_music.resume_at = 0.
-		var old := match_music
-		match_music = incoming_music
-		incoming_music = old
+		_finish_track()
 		left = match_music.stream.get_length()
 
 	# Equal-power crossfade within the shared match volume envelope.
 	var angle := maxf(0.,1.-left/TRACK_OVERLAP)*PI*.5
 	match_music.set_level(_match_gain*cos(angle))
 	incoming_music.set_level(_match_gain*sin(angle))
+	# Show a requested song immediately, or follow the louder half of a natural fade.
+	var lead := incoming_music if _skip_left>0. or angle>PI*.25 else match_music
+	current_track = menu_music.stream if menu else lead.stream
 
 
 func _stop_sounds() -> void:
@@ -1176,7 +1252,7 @@ func _action(key: String) -> void:
 	if busy and key=="cancel" and hud.modal in ["","promote"]:
 		_clear_premoves()
 		return
-	if busy and key not in ["reset","flip","sound","volume","panel","day","night"] \
+	if busy and key not in ["reset","flip","sound","volume","skip_track","panel","day","night"] \
 			and not (hud.modal=="promote" and key.is_valid_int()):
 		return
 	if hud.modal in ["campaign_setup","campaign","challenge"]:
@@ -1190,6 +1266,12 @@ func _action(key: String) -> void:
 		return
 	if hud.modal=="puzzles":
 		_puzzle_menu(key)
+		return
+	if hud.modal=="openings":
+		if key.begins_with("opening_"):
+			menu_opponent_opening = OpeningBook.for_side(key.trim_prefix("opening_"),-menu_color)
+			_save_settings()
+		hud.modal = "new"
 		return
 	if in_campaign and key in ["visuals","new","puzzles"]:
 		return
@@ -1332,6 +1414,8 @@ func _action(key: String) -> void:
 			hover = -1
 			orbiting = false
 			panning = false
+		"skip_track":
+			_skip_track()
 		"sound":
 			sound = not sound
 			_save_settings()
@@ -1374,6 +1458,9 @@ func _action(key: String) -> void:
 # Only standalone games expose custom rules, appearance and engine assistance.
 func _single_match_action(key: String) -> void:
 	match key:
+		"choose_opening":
+			if hud.modal=="new" and menu_computer and not review_start:
+				hud.modal = "openings"
 		"puzzles":
 			if hud.modal in ["new","resume"]:
 				if not puzzles:
@@ -1392,13 +1479,13 @@ func _single_match_action(key: String) -> void:
 				_save()
 		_ when key.get_slice("_",0) in ["white","black"] and key.get_slice("_",1) in Stage.ARMIES:
 			stage.set_piece_set(1 if key.begins_with("white_") else -1,key.get_slice("_",1))
-			_save_settings()
+			_save_visual_choice(key.get_slice("_",0)+"_piece_set")
 		_ when key.begins_with("environment_"):
 			stage.environment = key.trim_prefix("environment_")
-			_save_settings()
+			_save_visual_choice("environment")
 		"day","night":
 			stage.night = key=="night"
-			_save_settings()
+			_save_visual_choice("night")
 		"coordinates":
 			show_coordinates = not show_coordinates
 			_save_settings()
@@ -1428,6 +1515,7 @@ func _single_match_action(key: String) -> void:
 			engine.close()
 			_clear_hint()
 			computer_side = 0
+			opponent_opening = ""
 			_clear_premoves()
 			evaluate_moves = false
 			_save()

@@ -125,6 +125,8 @@ func check_challenge_buttons(wins: int, active := false) -> void:
 func test_setup_and_resume() -> void:
 	await open_table()
 	verify(table.hud.hits.has("campaign"),"new game offers campaign")
+	await click("choose_opening")
+	await click("opening_sicilian")
 	for key in ["evaluate","local","time_5+3","white_japanese","black_egyptians",
 			"environment_desert","night","confirm"]:
 		table._action(key)
@@ -137,6 +139,7 @@ func test_setup_and_resume() -> void:
 	await process_frame
 	await process_frame
 	verify(table.hud.modal=="campaign_setup","saved game offers campaign setup")
+	verify(not table.hud.hits.has("choose_opening"),"campaign setup has no opening picker")
 	verify(table.hud.ARMY_LABELS.knights=="English","castle army uses the English label")
 	verify(Campaign.TIERS==["Easy","Medium","Hard"] and Campaign.TOTAL==210,"three tiers of 70 games")
 	var opponents := ["celts","egyptians","vikings","romans","knights","eastern","japanese"]
@@ -156,6 +159,10 @@ func test_setup_and_resume() -> void:
 		and table.clock.is_running() and table.campaign_level.elo==400,"start at 400 Elo on the chosen clock")
 	var saved := Campaign.read(campaign_path)
 	verify(saved and saved.army=="eastern","army saved before the first move")
+	verify(table.menu_opponent_opening=="sicilian" and table.opponent_opening.is_empty(),
+		"campaign leaves the single-game preference inactive")
+	# Even a stale opening on the board must not bypass the campaign engine after 1. e4.
+	table.opponent_opening = table.menu_opponent_opening
 	await table.execute(table.game.find_uci("e2e4"))
 	await wait_for_opponent(2)
 	await check_no_undo()
@@ -186,6 +193,7 @@ func test_setup_and_resume() -> void:
 	var board: PackedInt32Array = table.game.board
 	var spent: int = table.clock.spent[-1]
 	await click("main_menu")
+	verify(table.menu_opponent_opening=="sicilian","leaving campaign preserves the single-game opening")
 	verify(table.campaign_index==-1 and table.menu_time=="5+3" and not table.menu_computer and table.menu_evaluate,
 		"regular setup survives campaign play")
 	await open_table()
@@ -204,6 +212,8 @@ func test_setup_and_resume() -> void:
 		"missing Stockfish leaves the existing run intact")
 	await click("cancel")
 	await click("campaign_play")
+	verify(table.opponent_opening.is_empty() and table.menu_opponent_opening=="sicilian",
+		"resuming campaign ignores the saved opening preference")
 	verify(table.game.board==board and table.clock.preset=="3+2" and table.clock.spent[-1]>=spent
 		and table.campaign.army=="eastern","cancel replacement and resume the same position, clock and army")
 

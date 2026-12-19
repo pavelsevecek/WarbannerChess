@@ -4,6 +4,7 @@ extends Control
 const Chess = preload("res://game/chess.gd")
 const Stage = preload("res://game/stage.gd")
 const Stockfish = preload("res://game/stockfish.gd")
+const OpeningBook = preload("res://game/opening_book.gd")
 const MatchClock = preload("res://game/match_clock.gd")
 const Campaign = preload("res://game/campaign.gd")
 const PuzzleBook = preload("res://game/puzzle_book.gd")
@@ -40,6 +41,7 @@ const SLIDE_SECONDS := .28
 const HINT_SPEED := 4.0
 const OPENING_HOLD_MOVES := 4
 const OPENING_FADE_SECONDS := 2.
+const NO_OPENING := "No preference"
 
 var table
 var game: Chess
@@ -69,6 +71,8 @@ var modal := "":
 			banner.hide()
 var board_blocked: bool:
 	get: return modal!="" or visuals_open
+var setup_open: bool:
+	get: return modal in ["new","openings","resume"]
 var _show_evaluation_toggle: bool:
 	get: return not table.in_campaign and table.computer_side!=0 and game.result.is_empty()
 var _progress_time := 0.
@@ -78,6 +82,7 @@ var _hint_path := PackedInt32Array()
 var _hint_started := 0
 var _opening_text := ""
 var _opening_fade := 0.
+var _opening_previews := {}
 var vignette := ColorRect.new()
 
 
@@ -117,7 +122,7 @@ func _process(delta: float) -> void:
 
 
 func _slide_panel(delta: float) -> void:
-	var target := 1. if modal in ["new","resume"] or panel_open else 0.
+	var target := 1. if setup_open or panel_open else 0.
 	if _panel_progress==target:
 		return
 	# A second click reverses the same curve from the current position.
@@ -315,17 +320,26 @@ func _setup(x: float, cx: float) -> void:
 			_choice(rect,Chess.side(color).to_lower(),chosen)
 			_king(rect.position+Vector2(32,19),i==0,14)
 			_text(Chess.side(color),rect.position+Vector2(61,25),18,PALE,sans)
-		_section(x,287,"DIFFICULTY")
+		if not table.review_start:
+			_section(x,287,"COMPUTER OPENING")
+			var rect := Rect2(x+28,298,278,38)
+			var id: String = table.menu_opponent_opening
+			_choice(rect,"choose_opening",not id.is_empty())
+			var label: String = NO_OPENING if id.is_empty() else OpeningBook.OPENINGS[id].name
+			_text(label,rect.position+Vector2(13,25),18,PALE if id.is_empty() else GOLD,sans)
+			var arrow := rect.position+Vector2(257,19)
+			draw_polyline(PackedVector2Array([arrow-Vector2(4,7),arrow+Vector2(3,0),arrow+Vector2(-4,7)]),GOLD,2.,true)
+		var top := 287 if table.review_start else 359
+		_section(x,top,"DIFFICULTY (ELO)")
+		var step := 72 if table.review_start else 39
 		for i in Stockfish.LEVELS.size():
 			var level: Dictionary = Stockfish.LEVELS[i]
-			var rect := Rect2(x+28,298+i*36,278,32)
+			var rect := Rect2(x+28+i%2*144,top+11+i/2*step,134,step-5)
 			var chosen: bool = table.menu_level==i
 			_choice(rect,"level"+str(i),chosen)
-			_text(level.name,rect.position+Vector2(20,22),18,GOLD if chosen else PALE,sans)
-			_text("≈ %d Elo" % level.elo,rect.position+Vector2(166,22),16,PALE if chosen else MUTED,sans,true)
-			for bar in 4:
-				var h := 6+bar*4
-				draw_rect(Rect2(rect.position+Vector2(230+bar*8,25-h),Vector2(5,h)),GOLD if bar<=i else EDGE)
+			var center := rect.get_center()
+			_text(level.name,center+Vector2(-57,6),17,GOLD if chosen else PALE,sans)
+			_text("≈ %d" % level.elo,center+Vector2(32,5),15,PALE if chosen else MUTED,sans,true)
 		_toggle(x,444,"evaluate","Evaluate my moves",table.menu_evaluate)
 	else:
 		_king(Vector2(cx-61,270),true,32)
@@ -737,7 +751,7 @@ func _footer_link(x: float, width: float, action: String, label: String, active 
 
 
 func _audio_buttons(x: float) -> void:
-	var divider := x+(268 if modal in ["new","resume"] else 229)
+	var divider := x+(268 if setup_open else 229)
 	_footer_link(divider-92,92,"volume","Volume",volume_open)
 	var box := Rect2(divider,size.y-44,46,40)
 	hits["sound"] = box
@@ -787,8 +801,9 @@ func _animation_slider(cx: float, y: float) -> void:
 
 func _volume_popup() -> void:
 	var left := size.x-WIDTH
-	var y := size.y-FOOTER_HEIGHT-198.
-	volume_box = Rect2(left+19,y,WIDTH-32,198)
+	var height := 242.
+	var y := size.y-FOOTER_HEIGHT-height
+	volume_box = Rect2(left+19,y,WIDTH-32,height)
 	# Keep the speaker accessible while the controls underneath are covered.
 	hits.clear()
 	draw_rect(Rect2(left+7,0,WIDTH-7,size.y),Color("04090b9c"))
@@ -806,6 +821,18 @@ func _volume_popup() -> void:
 	draw_line(Vector2(x,y+51),Vector2(volume_box.end.x-26,y+51),EDGE)
 	_volume_slider("music_volume","Music",table.music_volume,y+103)
 	_volume_slider("effects_volume","Sound effects",table.effects_volume,y+165)
+	draw_line(Vector2(x,y+192),Vector2(volume_box.end.x-26,y+192),EDGE)
+	_text("♫",Vector2(x,y+223),19,GOLD,symbols)
+	_text(table.current_track.tags.title,Vector2(x+27,y+223),18,PALE,serif)
+	var skip := Rect2(volume_box.end.x-60,y+196,42,42)
+	hits["skip_track"] = skip
+	var c := skip.get_center()
+	var hover := skip.has_point(mouse)
+	draw_circle(c,17.,Color("29383b") if hover else Color("182429"),true,-1.,true)
+	draw_circle(c,17.,GOLD if hover else EDGE,false,1.5,true)
+	var tint := PALE if table.pressed=="skip_track" else GOLD
+	draw_colored_polygon(PackedVector2Array([c+Vector2(-6,-7),c+Vector2(4,0),c+Vector2(-6,7)]),tint)
+	draw_rect(Rect2(c+Vector2(5,-7),Vector2(2.5,14)),tint)
 
 
 func _mode_buttons(x: float, y: float) -> void:
@@ -830,7 +857,7 @@ func _sidebar(x: float) -> void:
 	draw_rect(Rect2(x+6,0,1,bottom),Color("514934"))
 	_rook(Vector2(cx,36))
 	_text("WARBANNER CHESS",Vector2(cx,87),25,PALE,title,true)
-	if modal in ["new","resume"]:
+	if setup_open:
 		if not table.busy:
 			if not table.in_campaign:
 				_footer_link(x+20,78,"visuals","Visuals")
@@ -842,7 +869,7 @@ func _sidebar(x: float) -> void:
 		_footer_link(x+59,78,"visuals","Visuals",false,not table.busy)
 	if not volume_open:
 		_audio_buttons(x)
-	if modal=="new":
+	if modal in ["new","openings"]:
 		_setup(x,cx)
 		return
 	if table.puzzle:
@@ -912,6 +939,37 @@ func _menu_dialog(heading: String, dimensions: Vector2) -> Rect2:
 	draw_line(Vector2(x,top+136),Vector2(rect.end.x-40,top+136),EDGE)
 	_diamond(Vector2(size.x*.5,top+136),5,GOLD)
 	return rect
+
+
+func _opening_dialog() -> void:
+	var side: int = -table.menu_color
+	var ids := [""]
+	for id: String in OpeningBook.OPENINGS:
+		if OpeningBook.OPENINGS[id].side==side:
+			ids.append(id)
+	var rect := _menu_dialog("Computer opening   ·   "+Chess.side(side),Vector2(866,320+ids.size()*48))
+	var left := rect.position.x+40
+	var cx := rect.get_center().x
+	var top := rect.position.y+172
+	_text("OPENING",Vector2(left+44,top),13,GOLD,caption)
+	_text("MAIN LINE",Vector2(left+286,top),13,GOLD,caption)
+	for i in ids.size():
+		var id: String = ids[i]
+		var box := Rect2(left,top+12+i*48,rect.size.x-80,42)
+		var chosen: bool = id==table.menu_opponent_opening
+		_choice(box,"opening_"+id,chosen)
+		var mark := box.position+Vector2(22,21)
+		draw_arc(mark,7,0,TAU,32,GOLD if chosen else EDGE,1.5,true)
+		if chosen:
+			draw_circle(mark,4,GOLD,true,-1.,true)
+		var label: String = NO_OPENING if id.is_empty() else OpeningBook.OPENINGS[id].name
+		_text(label,box.position+Vector2(44,27),18,GOLD if chosen else PALE,sans)
+		if not _opening_previews.has(id):
+			_opening_previews[id] = "Stockfish chooses from the first move." if id.is_empty() else OpeningBook.preview(id)
+		_text(_opening_previews[id],box.position+Vector2(286,27),17,PALE if chosen else MUTED,sans)
+	var note := "Stockfish takes over on %s after its fifth move or if you leave the supported lines."
+	_text(note % Stockfish.LEVELS[table.menu_level].name,Vector2(cx,rect.end.y-104),17,MUTED,sans,true)
+	_button(Rect2(cx-101,rect.end.y-78,202,46),"cancel","Back")
 
 
 func _puzzle_dialog() -> void:
@@ -1468,6 +1526,9 @@ func _draw() -> void:
 			_text("Could not save game",Vector2(board_width*.5,size.y-32),18,RED,sans,true,5)
 		else:
 			_move_grade(board_width)
+	elif modal=="openings":
+		_opening_dialog()
+		return
 	elif modal=="puzzles":
 		_puzzle_dialog()
 		return
@@ -1477,7 +1538,7 @@ func _draw() -> void:
 	elif modal in ["campaign_setup","campaign"]:
 		_campaign_dialog()
 		return
-	elif modal not in ["new","resume"]:
+	elif not setup_open:
 		_dialog()
 	var show_clocks: bool = modal!="new" and table.clock.preset!=MatchClock.UNLIMITED
 	if show_clocks:

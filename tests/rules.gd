@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Chess = preload("res://game/chess.gd")
+const OpeningBook = preload("res://game/opening_book.gd")
 var failures := 0
 
 
@@ -69,8 +70,38 @@ func test_fen() -> void:
 		and state.repetitions[before]==1,"failed FEN load preserves the game")
 
 
+func test_opening_book() -> void:
+	for id: String in OpeningBook.OPENINGS:
+		var opening: Dictionary = OpeningBook.OPENINGS[id]
+		for variation: String in opening.lines:
+			var state := Chess.new()
+			var replies := 0
+			for uci in variation.split(" "):
+				var move := state.find_uci(uci)
+				var reply := OpeningBook.reply(state,id)
+				if state.turn==opening.side:
+					verify(reply==move,id+" replies "+uci+" in "+variation)
+					replies += 1
+				else:
+					verify(reply.is_empty(),id+" never plays for the human")
+				verify(state.play(move),"legal "+id+" move "+uci)
+			if state.reason=="Checkmate":
+				verify(state.winner==opening.side and replies<=5,id+" delivers mate during the opening")
+				continue
+			verify(replies==5 and state.turn!=opening.side,id+" ends after five computer moves")
+			state.play(state.moves[0])
+			verify(OpeningBook.reply(state,id).is_empty(),id+" releases the next turn")
+	verify(OpeningBook.preview("ruy_lopez")=="1. e4 e5   2. Nf3 Nc6   3. Bb5 a6   4. Ba4 Nf6   5. O-O",
+		"preview includes move numbers and castling")
+	var state := Chess.new()
+	line(state,"d2d4")
+	for id in ["sicilian","","unknown"]:
+		verify(OpeningBook.reply(state,id).is_empty(),"no forced reply to d4 for "+id)
+
+
 func _init() -> void:
 	test_fen()
+	test_opening_book()
 	var state := Chess.new()
 	verify(state.position_key()=="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -","opening position key")
 	verify(perft(state,3)==8902,"initial perft(3)")

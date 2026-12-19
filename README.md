@@ -1,6 +1,6 @@
 # Warbanner Chess
 
-![Two samurai armies face off on a lantern-lit chessboard in a Japanese temple garden.](docs/warbanner-chess.png)
+![Two samurai armies face off on a lantern-lit chessboard in a Japanese garden.](docs/warbanner-chess.png)
 
 Warbanner Chess is a free, open-source 3D chess game. Play locally with a friend, face Stockfish, take on the [210-game campaign](docs/campaign.md) or solve [10,000 offline puzzles](docs/gameplay.md#puzzles).
 

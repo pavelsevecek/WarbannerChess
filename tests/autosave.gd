@@ -92,6 +92,12 @@ func test_replay() -> void:
 		verify(saved.game.history==game.history and saved.game.repetitions==game.repetitions,"history "+line)
 	verify(Autosave.write(save_path,["f2f3","e7e5","g2g4","d8h4"],0,1),"save mate")
 	verify(Autosave.read(save_path).is_empty(),"no unfinished game after checkmate")
+	for invalid in ["italian","obsolete",42]:
+		SaveFile.write(save_path,{"version":1,"moves":["e2e4"],"computer_side":-1,
+			"difficulty":2,"opponent_opening":invalid})
+		var saved := Autosave.read(save_path)
+		verify(saved.get("opponent_opening")=="" and saved.difficulty==2,
+			"ignore an invalid or wrong-color opening without losing the match")
 	for invalid in [-1.,0.5,2.,"1"]:
 		verify(Autosave.replay({"moves":["e2e4"],"start_ply":invalid},"Unlimited").is_empty(),
 			"reject invalid starting ply "+str(invalid))
@@ -139,8 +145,10 @@ func test_settings() -> void:
 	click_at(table.hud.hits.opening.get_center())
 	verify(table.menu_show_opening and not table.menu_evaluate,"opening switch is independent of evaluation")
 	table._set_volume("effects_volume",47)
-	for action in ["black","level3","time_5+3","evaluate","sound"]:
+	for action in ["black","level3","time_5+3","evaluate","sound","choose_opening","opening_london"]:
 		table._action(action)
+	await process_frame
+	await process_frame
 	await open_visuals()
 	var day: Rect2 = table.hud.hits.day
 	var white: Rect2 = table.hud.hits.white_eastern
@@ -165,17 +173,19 @@ func test_settings() -> void:
 	verify(not table.sound and not table.menu_music.playing,"restore mute before menu music starts")
 	verify(table.music_volume==0 and table.effects_volume==47,"master mute preserves both levels")
 	verify(table.menu_computer and table.menu_color==-1 and table.menu_level==3
-		and table.menu_time=="5+3" and table.menu_evaluate and table.menu_show_opening,
+		and table.menu_time=="5+3" and table.menu_evaluate and table.menu_show_opening
+		and table.menu_opponent_opening=="london",
 		"remember choices before starting")
 	table._action("local")
 	table._action("confirm")
-	verify(table.show_opening and not table.evaluate_moves,"local play can show openings without the engine")
+	verify(table.show_opening and not table.evaluate_moves and table.opponent_opening.is_empty(),
+		"local play can show openings without the engine")
 	await open_table()
 	verify(table.hud.modal=="new" and not table.menu_computer and table.menu_time=="5+3",
 		"local preferences survive without any moves")
 	verify(table.hud.hits.has("opening") and not table.hud.hits.has("evaluate"),"local setup switches")
 	table._action("computer")
-	verify(table.menu_color==-1 and table.menu_level==3 and table.menu_evaluate,
+	verify(table.menu_color==-1 and table.menu_level==3 and table.menu_evaluate and table.menu_opponent_opening=="london",
 		"local play keeps computer choices")
 
 	# An unfinished game owns its rules, even if the next game's setup differs.
@@ -299,11 +309,12 @@ func test_settings() -> void:
 		and table.stage.pieces[58].has_meta("archer"),"restore Black's Celtic archer against the Romans")
 
 	SaveFile.write(settings_path,{"computer":"false","color":0,"difficulty":1.5,"night":"yes","environment":"obsolete",
+		"opponent_opening":"obsolete",
 		"white_piece_set":"obsolete","black_piece_set":"eastern","show_opening":"false","random_visuals":"yes","animation_speed":0,
 		"time_control":"obsolete","evaluate_moves":1,"sound":false,"music_volume":"quiet","effects_volume":120})
 	await open_table()
 	verify(table.menu_computer and table.menu_color==1 and table.menu_level==1 and table.menu_time=="Unlimited"
-		and not table.menu_evaluate and table.menu_show_opening and not table.sound,
+		and not table.menu_evaluate and table.menu_show_opening and not table.sound and table.menu_opponent_opening.is_empty(),
 		"ignore invalid choices independently")
 	verify(table.music_volume==45 and table.effects_volume==80,"invalid volumes fall back safely")
 	verify(table.stage.animation_speed==1.,"invalid animation speed cannot stall a move")

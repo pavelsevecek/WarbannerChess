@@ -4,9 +4,9 @@ Run commands from the project folder with `GODOT` set to the Godot executable. T
 
 ## Music and sound effects
 
-*The Silent Court* plays during setup and on the saved-game screen. During play, Warbanner Chess shuffles three five-minute pieces, *The Long Watch*, *Lanterns on the Water* and *Stone and Sky*. Each plays once per shuffle, with an eight-second crossfade and no consecutive repeats. The music softens while the result banner is visible.
+*The Silent Court* plays during setup and on the saved-game screen. During play, Warbanner Chess shuffles six five-minute pieces, *The Long Watch*, *Lanterns on the Water*, *Stone and Sky*, *The Orchard Gate*, *Bells at Dusk* and *The Weaver's Road*. Each plays once per shuffle, with an eight-second crossfade and no consecutive repeats. The music softens while the result banner is visible.
 
-Run `python art/music.py` to render all four pieces with NumPy and FFmpeg. To render just the two newer tracks, run `python art/music.py ffmpeg lanterns stone_and_sky`. Replace `ffmpeg` with the path to the executable if needed. The script also writes MP3 listening copies if the `.preview` folder exists.
+Run `python art/music.py` to render all seven pieces with NumPy and FFmpeg. To render just the three newer tracks, run `python art/music.py ffmpeg orchard_gate bells_at_dusk weavers_road`. Replace `ffmpeg` with the path to the executable if needed. The script also writes MP3 listening copies if the `.preview` folder exists.
 
 Each piece has three variations on its footsteps, hoofbeats or rolling wheels. The pace follows its stride or wheel rotation. On captures the sound starts with the wind-up, so the blade, arrow, staff, ram or scepter lands on the animation's contact frame.
 
@@ -45,9 +45,9 @@ Use `-- celts` for the Celtic army or `-- celts_rook` for the hillfort alone. Th
 
 The `-- board` target rebuilds the battlefield. The square centers sit close to ground level, with the strongest relief in the wheel tracks outside the grid. `art/terrain.py` generates the 4K color and normal maps, fine grain and surface map. The surface channels store grass coverage, roughness and path coverage in red, green and blue respectively. The Blender scripts for the meadow, stockades, woodland and two camps all sample the same elevation function. In Godot, the foreground trees and tents are cut away at shallow angles to keep the board visible. Run `tests/field_view.gd` in place of `tests/view.gd` for camera and terrain inspection shots.
 
-Use `-- landscapes` to regenerate the desert, tundra, Roman forum, castle courtyard, Japanese temple garden and Persian palace garden, plus the shared sand ripple and ice fracture map. The temple garden has a wooden playing surface. The forum, courtyard and palace garden use level stone paving. The other landscapes follow the original field's elevation.
+Use `-- landscapes` to regenerate the desert, tundra, Roman forum, castle courtyard, Japanese garden and Persian palace, plus the shared sand ripple and ice fracture map. The Japanese garden has a wooden playing surface. The forum, courtyard and palace use level stone paving. The other landscapes follow the original field's elevation.
 
-After importing the assets, run `& $env:GODOT --path . --fixed-fps 30 --script art/landscape_previews.gd` to refresh all **Visuals** thumbnails. To update a single preview, append `-- garden` for the palace garden, `-- coast` for the Roman forum or `-- volcanic` for the Japanese temple garden. These keys preserve compatibility with saved games. Import the new images before playing.
+After importing the assets, run `& $env:GODOT --path . --fixed-fps 30 --script art/landscape_previews.gd` to refresh all **Visuals** thumbnails. To update a single preview, append `-- garden` for the Persian palace, `-- coast` for the Roman forum or `-- volcanic` for the Japanese garden. These keys preserve compatibility with saved games. Import the new images before playing.
 
 Run `& $env:GODOT --path . --resolution 1440x900 --script tests/field_view.gd -- --environments` to capture the selector, day and night views, move highlights and low camera angles for all seven environments in `.preview`.
 

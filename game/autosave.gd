@@ -3,6 +3,7 @@ extends RefCounted
 
 const Chess = preload("res://game/chess.gd")
 const MatchClock = preload("res://game/match_clock.gd")
+const OpeningBook = preload("res://game/opening_book.gd")
 const SaveFile = preload("res://game/save_file.gd")
 const Stockfish = preload("res://game/stockfish.gd")
 const VERSION = 1
@@ -27,6 +28,7 @@ static func read(path: String) -> Dictionary:
 		return {}
 	saved.computer_side = computer_side
 	saved.difficulty = int(level)
+	saved.opponent_opening = OpeningBook.for_side(data.get("opponent_opening"),computer_side)
 	saved.evaluate_moves = computer_side!=0 and data.get("evaluate_moves") is bool and data.evaluate_moves
 	return saved
 
@@ -59,7 +61,8 @@ static func replay(data: Dictionary, preset: String, computer_side := 0) -> Dict
 
 
 static func write(path: String, moves: PackedStringArray, computer_side: int, difficulty: int,
-		clock: MatchClock = null, evaluate_moves := false, history: Array = [], show_opening := false) -> bool:
+		clock: MatchClock = null, evaluate_moves := false, history: Array = [], show_opening := false,
+		opponent_opening := "") -> bool:
 	if moves.is_empty():
 		return not FileAccess.file_exists(path) or DirAccess.remove_absolute(path)==OK
 	var data := encode(moves,clock,show_opening)
@@ -69,6 +72,8 @@ static func write(path: String, moves: PackedStringArray, computer_side: int, di
 	if clock and clock.preset!=MatchClock.UNLIMITED:
 		data.time_control = clock.preset
 	if computer_side!=0:
+		if not opponent_opening.is_empty():
+			data.opponent_opening = opponent_opening
 		if evaluate_moves:
 			data.evaluate_moves = true
 		var grades := {}

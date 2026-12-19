@@ -11,8 +11,8 @@ Play 10 games in each area on **Easy**, then visit all seven again on **Medium**
 | Vikings | Snowy tundra | 21–30 | 91–100 | 161–170 |
 | Romans | Roman forum | 31–40 | 101–110 | 171–180 |
 | English | Castle courtyard | 41–50 | 111–120 | 181–190 |
-| Middle Eastern | Persian palace garden | 51–60 | 121–130 | 191–200 |
-| Japanese | Japanese temple garden | 61–70 | 131–140 | 201–210 |
+| Middle Eastern | Persian palace | 51–60 | 121–130 | 191–200 |
+| Japanese | Japanese garden | 61–70 | 131–140 | 201–210 |
 
 ## Challenges
 
@@ -21,6 +21,8 @@ To skip ahead, select **Challenge** in a later section during setup or in the pr
 Your first win is provisional. Choose **Play second game** to continue, even after restarting. A loss or draw in either game restores your previous game and clocks. You must replay both games on your next attempt.
 
 ## Difficulty and restrictions
+
+Campaign opponents choose their moves at the campaign difficulty from the first turn. Your **Computer opening** preference only applies to single games.
 
 The target starts at 400 Elo and rises by 100 points per section. The final section starts at 2400 and reaches 2500 in game 210. Ratings are estimates. Every campaign opponent takes mate in one when available. **Undo is disabled** throughout the campaign. Hints and move grades are unavailable during play, including when you browse earlier moves.
 

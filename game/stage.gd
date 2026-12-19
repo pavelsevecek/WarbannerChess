@@ -9,8 +9,8 @@ const BoardOccluder = preload("res://game/board_occluder.gd")
 # Keep the original "coast" and "volcanic" keys in saved matches and settings.
 const ENVIRONMENTS := {
 	"forest":"Forest", "desert":"Desert", "tundra":"Snowy tundra",
-	"coast":"Roman forum", "castle":"Castle courtyard", "volcanic":"Japanese temple garden",
-	"garden":"Persian palace garden",
+	"coast":"Roman forum", "castle":"Castle courtyard", "volcanic":"Japanese garden",
+	"garden":"Persian palace",
 }
 const ARMIES = {
 	"knights": [null, preload("res://assets/pawn.glb"), preload("res://assets/knight.glb"),

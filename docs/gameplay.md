@@ -35,7 +35,7 @@ The clock starts for the side to move when play begins. Both clocks stay visible
 
 ## Settings and saved games
 
-Warbanner Chess remembers your opponent type, color, difficulty, time control, move evaluation, opening display, each side's piece set, environment, lighting and sound in `%APPDATA%\Warbanner Chess\settings.json`. Choices are saved as you change them, even before the first move. Backing out of **New game** restores your previous setup and keeps any appearance or sound changes. **Continue game** restores the saved match and clocks with your current appearance settings.
+Warbanner Chess remembers your opponent type, color, difficulty, computer opening, time control, move evaluation, opening display, each side's piece set, environment, lighting and sound in `%APPDATA%\Warbanner Chess\settings.json`. Choices are saved as you change them, even before the first move. Backing out of **New game** restores your previous setup and keeps any appearance or sound changes. **Continue game** restores the saved match and clocks with your current appearance settings.
 
 Warbanner Chess saves after every move and undo. Reopen an unfinished match and choose **Continue game** to pick up where you left off, or **New game** to change the setup. The saved match stays available until you click **Start game** and the new match starts. If Stockfish is due to move, it waits for you to continue. The save is stored in `%APPDATA%\Warbanner Chess\autosave.json`.
 
@@ -46,6 +46,14 @@ If you played under an earlier project name, close the game and copy any missing
 ## Computer difficulty
 
 The menu shows approximate Elo targets. Easy is 800, Normal is 1200, Hard is 1600 and Expert is 2000. Hard and Expert use Stockfish's Elo limiter directly. Easy and Normal use its 1320 minimum and let it choose from more candidate moves at depth one. These estimates can differ from ratings on chess websites.
+
+## Computer opening
+
+In a new **Computer** game, choose your color, then open **Computer opening** to see openings for the other side. Each preview shows the main line for both colors. For example, play White, choose **Sicilian Defense** and start with **1. e4**. Black replies **1...c5**.
+
+To practice defending against Scholar’s Mate, play Black and choose **Wayward Queen Attack**. After **1. e4 e5 2. Qh5 Nc6 3. Bc4**, White threatens mate on f7. Try **3...g6 4. Qf3 Nf6**. Playing **3...Nf6** too soon allows **4. Qxf7#**.
+
+You choose every move for your side. The computer follows the opening for its first five moves, including some common variations. After its fifth move, or sooner if you leave the supported lines, Stockfish plays at your chosen difficulty. The default **No preference** lets Stockfish choose from the start. **Show opening** only controls the name displayed on the board.
 
 ## Hints
 

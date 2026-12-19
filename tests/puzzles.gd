@@ -71,6 +71,7 @@ func test_match() -> void:
 	await click("confirm")
 	await move("e2e4")
 	var match_game: Chess = table.game
+	var match_visuals: Dictionary = table._visuals()
 	var clock = table.clock
 	table._action("new")
 	await click("puzzles")
@@ -100,6 +101,7 @@ func test_match() -> void:
 	verify(table.puzzles.rating==rating and table.puzzles.streak==1,"Practice preserves result")
 	await click("puzzle_next")
 	verify(table.puzzle.row!=puzzle.row and not table.puzzle.practice,"Next matching puzzle")
+	verify(table._visuals()==match_visuals,"Puzzles keep the selected visuals by default")
 	await click("puzzle_menu")
 	verify(not table.puzzle and table.hud.modal=="puzzles" and table.game==match_game,
 		"Leaving restores the suspended game")
@@ -114,13 +116,34 @@ func test_resume() -> void:
 	await open_table()
 	verify(table.hud.modal=="resume","Unfinished match still saved")
 	var original := FileAccess.get_file_as_string(path)
+	await click("visuals")
+	await click("random_visuals")
+	await click("night")
+	await click("cancel")
+	var match_visuals: Dictionary = table._visuals()
 	await click("puzzles")
 	verify(table.puzzles.streak==1 and table.puzzles.solved==1,"Puzzle progress survives restart")
+	seed(42)
 	await click("puzzle_daily")
 	verify(table.puzzle.daily and table.puzzle.row==table.puzzles.daily(),"Daily matches local date")
+	verify(table._visuals()!=match_visuals and table.stage.night,"Daily puzzle randomizes the board and keeps lighting")
+	var draws: Array[Dictionary] = []
+	for i in 5:
+		seed(100+i)
+		await click("puzzle_next")
+		draws.append(table._visuals())
+	for key in ["white_piece_set","black_piece_set","environment"]:
+		verify(draws.any(func(draw): return draw[key]!=draws[0][key]),key+" varies between puzzles")
+	await click("visuals")
+	await click("white_eastern")
+	await click("cancel")
+	match_visuals.white_piece_set = "eastern"
 	await click("puzzle_menu")
+	verify(table._visuals()==match_visuals,"Only manual visual choices carry back to the match")
 	await click("cancel")
 	verify(table.hud.modal=="resume" and not table.started,"Back to saved game")
+	await open_table()
+	verify(table._visuals()==match_visuals,"Saving settings in a puzzle keeps random picks out of the saved match")
 	await click("puzzles")
 	# Real Lichess position with a knight promotion on the last move.
 	table._start_puzzle(["11fTg","8/1pr1pk2/p2P3R/P1p5/4KP2/8/8/8 b - - 0 49",
@@ -150,6 +173,9 @@ func test_resume() -> void:
 	verify(table.puzzles.rating<rating,"Revealing the first hint ends the rated attempt")
 	await move("g6h6")
 	verify(table.puzzle.solved and table.game.reason=="Checkmate","Alternative mate accepted")
+	var solved_visuals: Dictionary = table._visuals()
+	await click("puzzle_replay")
+	verify(table._visuals()==solved_visuals,"Replaying the same puzzle keeps its visuals")
 	table._action("cancel")
 	verify(table.hud.modal=="puzzles" and FileAccess.get_file_as_string(path)==original,
 		"Escape leaves the saved match unchanged")
@@ -162,8 +188,10 @@ func test_auto_advance() -> void:
 	await click("puzzles")
 	await click("puzzle_level_"+str(PuzzleBook.ADAPTIVE))
 	await click("puzzle_theme_mateIn1")
+	seed(42)
 	await click("puzzle_play")
 	var first = table.puzzle
+	var first_visuals: Dictionary = table._visuals()
 	verify(absi(int(first.row[3])-table.puzzles.rating)<=100 and "mateIn1" in first.row[4].split(" "),
 		"Adaptive level and theme selected from the menu")
 	var wait_time: float = table.PUZZLE_ADVANCE_SECONDS+.2
@@ -178,8 +206,10 @@ func test_auto_advance() -> void:
 	await create_timer(wait_time).timeout
 	verify(table.puzzle==first,"Open dialog pauses advance")
 	table._action("cancel")
+	seed(1234)
 	await create_timer(wait_time).timeout
 	var second = table.puzzle
+	verify(table._visuals()!=first_visuals,"Auto-advance randomizes the next board")
 	verify(second.row!=first.row and absi(int(second.row[3])-table.puzzles.rating)<=100
 		and "mateIn1" in second.row[4].split(" ") and table.view_ply==1,"Advance once at the updated rating")
 	await move(second.line[1])

@@ -238,8 +238,10 @@ func test_music() -> void:
 	var menu: AudioStreamPlayer = table.menu_music
 	var music: AudioStreamPlayer = table.match_music
 	verify(menu.stream.loop and is_equal_approx(menu.stream.get_length(),80.),"menu loop")
+	verify(table.current_track.tags.title=="The Silent Court","menu track title while muted")
 	for track in table.MATCH_TRACKS:
 		verify(not track.loop and is_equal_approx(track.get_length(),300.),"five-minute playlist track")
+		verify(not track.tags.get("title","").is_empty(),"playlist track has a display title")
 	verify(not menu.playing and not music.playing,"muted startup")
 	click_button("sound")
 	table._mix_music(2.)
@@ -250,9 +252,11 @@ func test_music() -> void:
 	verify(menu.playing and music.playing,"crossfade on start")
 	table._mix_music(2.)
 	verify(not menu.playing and music.playing,"only match music after fade")
+	verify(table.current_track==music.stream,"volume shows the match track")
 	table._action("new")
 	table._mix_music(2.)
 	verify(menu.playing and not music.playing,"new game reopens menu")
+	verify(table.current_track==menu.stream,"volume returns to the menu track")
 	table._action("cancel")
 	table._mix_music(.4)
 	table._action("sound")
@@ -269,19 +273,28 @@ func test_playlist() -> void:
 	verify(first.playing and second.playing and first.stream!=second.stream,"overlap distinct tracks")
 	verify(is_equal_approx(first.volume_linear,second.volume_linear) and
 		is_equal_approx(first.volume_linear**2+second.volume_linear**2,1.),"equal power at midpoint")
+	first.seek(first.stream.get_length()-table.TRACK_OVERLAP*.25)
+	table._mix_music(0.)
+	verify(table.current_track==second.stream,"volume follows the louder incoming track")
 	table._action("sound")
 	verify(not first.playing and not second.playing,"mute stops both sides of overlap")
+	verify(table.current_track==second.stream,"mute preserves the track title")
 	table._action("sound")
 	table._mix_music(2.)
 	table._action("new")
 	table._mix_music(2.)
 	verify(table.menu_music.playing and not first.playing and not second.playing,"setup suspends both tracks")
+	table._action("skip_track")
+	table._mix_music(2.)
+	verify(not table.menu_music.playing and table.current_track==second.stream and table.hud.setup_open,
+		"skipping the menu theme resumes the playlist without starting a game")
 	table._action("cancel")
 	table._mix_music(2.)
 	verify(first.playing and second.playing,"resume both tracks")
 
 	var seen := []
-	for i in 7:
+	# Play two complete shuffles and check the first handoff into the third.
+	for i in 2*table.MATCH_TRACKS.size()+1:
 		if seen.size()==table.MATCH_TRACKS.size():
 			seen.clear()
 		var current: AudioStreamPlayer = table.match_music
@@ -293,8 +306,40 @@ func test_playlist() -> void:
 		while table.match_music==current and Time.get_ticks_msec()<deadline:
 			await process_frame
 		verify(table.match_music==next and next.playing and not current.playing,"handoff without replay")
+		verify(table.current_track==next.stream,"volume follows each handoff")
 		verify(next.stream!=seen.back(),"no adjacent repeats across shuffle boundaries")
 	table._action("sound")
+
+
+func test_skip_track() -> void:
+	var previous: AudioStream = table.current_track
+	click_button("skip_track")
+	verify(table.current_track!=previous and table.hud.volume_open and table.selected==12,
+		"skip changes the title without closing Volume or dropping selection")
+	verify(not table.sound and not table.match_music.playing and not table.incoming_music.playing,
+		"skipping a muted track stays silent")
+	click_button("sound")
+	table._mix_music(2.)
+	verify(table.match_music.playing and table.match_music.stream==table.current_track,
+		"unmute plays the chosen song")
+	# A skip midway through a transition applies to the song named in the popup.
+	for fraction in [.75,.25]:
+		table.match_music.seek(table.match_music.stream.get_length()-table.TRACK_OVERLAP*fraction)
+		table._mix_music(0.)
+		var incoming: AudioStream = table.incoming_music.stream
+		previous = table.current_track
+		click_button("skip_track")
+		verify(table.current_track!=previous and (table.current_track==incoming)==(fraction>.5),
+			"skip follows the displayed title on either side of a crossfade")
+		table._mix_music(table.SKIP_FADE_SECONDS)
+		verify(table.match_music.playing and table.match_music.stream==table.current_track
+			and not table.incoming_music.playing,"skip completes with one player")
+	click_button("skip_track")
+	previous = table.current_track
+	click_button("skip_track")
+	verify(table.current_track!=previous,"a second click during the short fade advances again")
+	table._mix_music(table.SKIP_FADE_SECONDS)
+	click_button("sound")
 
 
 func test_volume() -> void:
@@ -309,6 +354,7 @@ func test_volume() -> void:
 	click_button("volume")
 	await process_frame
 	await process_frame
+	test_skip_track()
 	var bar: Rect2 = table.hud.hits.music_volume
 	click_at(bar.get_center(),true)
 	var drag := InputEventMouseMotion.new()

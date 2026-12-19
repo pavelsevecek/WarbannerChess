@@ -299,17 +299,27 @@ def felt(at, key, level, pan):
     place(at, level*wave*env, pan, 1.11, rng.uniform(-.046, .046))
 
 
+def held_notes(harmony, beats, part):
+    # Carry common tones across chord changes, including the loop point.
+    notes = [chord[part] for chord in harmony]
+    for i, key in enumerate(notes):
+        if key == notes[i-1]:
+            continue
+        count = 1
+        while notes[(i+count) % len(notes)] == key:
+            count += 1
+        yield i*beats, count*beats, key
+
+
+def viols(harmony, beats, levels, variation=(.91, 1.08)):
+    for part, level in enumerate(levels):
+        for at, duration, key in held_notes(harmony, beats, part):
+            viol(at, duration, key, part, level*rng.uniform(*variation))
+
+
 def long_watch():
     assert len(watch) == 60
-    for part, level in enumerate([.29, .149, .105, .064]):
-        notes = [voices[ch][part] for ch in watch]
-        for i, key in enumerate(notes):
-            if key == notes[i-1]:
-                continue
-            count = 1
-            while notes[(i+count) % len(notes)] == key:
-                count += 1
-            viol(i*12, count*12, key, part, level*rng.uniform(.91, 1.08))
+    viols([voices[ch] for ch in watch], 12, [.29, .149, .105, .064])
 
     # One phrase per minute. Fragments of the menu's A–F–E–D line float
     # between the sustained parts, with long rests where only the bows move.
@@ -401,17 +411,9 @@ def lanterns():
     ]
     # The high voice is a pipe, the other three are bowed. Hand off
     # common tones without beginning a new bow at every measure.
-    for part, level in enumerate([.186, .128, .083, .065]):
-        for i, key in enumerate(row[part] for row in harmony):
-            if harmony[i-1][part] == key:
-                continue
-            count = 1
-            while harmony[(i+count) % len(harmony)][part] == key:
-                count += 1
-            if part == 3:
-                flute(i*20, count*20, key, level, .17)
-            else:
-                viol(i*20, count*20, key, part, level*rng.uniform(.89, 1.06))
+    viols(harmony, 20, [.186, .128, .083], (.89, 1.06))
+    for at, beats, key in held_notes(harmony, 20, 3):
+        flute(at, beats, key, .065, .17)
 
     # Broken reflections of the upper voice on opposite sides of the hall.
     # The spacing opens out as the harmony darkens, then gathers again.
@@ -543,6 +545,215 @@ def stone_and_sky():
         viol(at, beats, key, 1, .065)
 
 
+def orchard_gate():
+    # Each chord spans three bars of 6/8. The harp climbs in fifths
+    # and turns back by step. In the middle the flute takes over the climb.
+    d = (38, 45, 52)
+    dm = (38, 53, 57)
+    c = (36, 52, 55)
+    g = (43, 50, 59)
+    f = (41, 48, 57)
+    am = (33, 52, 60)
+    em = (40, 50, 55)
+    bb = (34, 50, 57)
+    gm = (43, 50, 58)
+    sus = (33, 52, 57)
+    # Two viol chords, harp (offset, key), flute (offset, key, length).
+    phrases = [
+        (d, dm, [(0,50),(3,57),(5,64),(9,62),(15,57),(21,53),(27,57)],
+         [(16,69,4),(21,65,4),(26,64,3),(30,62,6)]),
+        (c, g, [(0,48),(3,55),(5,62),(9,60),(12,55),(20,50),(27,55)],
+         [(18,59,5),(24,62,5),(30,67,5)]),
+        (f, am, [(0,53),(3,60),(5,67),(9,65),(15,60),(18,57),(21,64),(23,60),(27,57)], []),
+        (em, dm, [(3,55),(9,62),(18,57),(23,53),(30,50)],
+         [(1,59,7),(9,57,4),(14,55,4),(20,53,6),(27,50,7)]),
+
+        (d, g, [(0,57),(3,62),(5,69),(9,64),(12,62),(18,55),(23,59),(27,62)],
+         [(17,62,6),(24,64,4),(30,59,5)]),
+        (c, f, [(2,52),(5,55),(9,60),(12,62),(14,67),(21,60),(27,53)],
+         [(16,67,4),(21,69,6),(28,67,3),(32,65,4)]),
+        (g, em, [(0,55),(3,62),(5,71),(9,69),(15,67),(18,64),(23,62),(27,59),(30,55)], []),
+        (am, c, [(2,52),(9,57),(15,60),(21,55),(27,52)],
+         [(4,64,6),(11,60,5),(18,62,8),(27,60,6)]),
+
+        (g, c, [(3,50),(9,55),(15,59),(20,60),(27,55)],
+         [(0,55,5),(6,62,5),(12,69,5),(18,67,8),(28,64,6)]),
+        (em, am, [(0,52),(5,59),(9,62),(12,67),(17,64),(23,60),(30,57)],
+         [(15,59,5),(21,60,6),(28,64,5)]),
+        (f, g, [(0,53),(6,57),(12,60),(18,55),(23,62),(27,59),(32,55)],
+         [(0,60,4),(5,67,5),(11,72,6),(18,71,5),(24,69,4),(29,67,6)]),
+        (c, em, [(0,64),(3,67),(5,72),(9,67),(14,62),(18,59),(27,52)], []),
+
+        # The same turn with B flat in place of B natural.
+        (dm, bb, [(0,57),(5,65),(9,64),(12,62),(18,50),(24,57),(32,53)],
+         [(15,62,7),(23,58,5),(29,57,6)]),
+        (gm, f, [(0,55),(3,62),(5,70),(9,69),(15,67),(20,60),(27,57)],
+         [(18,65,8),(28,60,6)]),
+        (bb, gm, [(3,50),(9,53),(12,57),(18,55),(21,62),(26,58),(30,55)],
+         [(1,62,6),(8,65,8),(18,67,5),(24,65,4),(29,62,5)]),
+        (dm, sus, [(0,53),(5,57),(9,62),(18,57),(24,52)],
+         [(12,57,6),(20,52,10)]),
+
+        (d, dm, [(0,50),(3,57),(5,64),(9,62),(15,57),(20,53),(27,57)],
+         [(16,69,5),(22,65,5),(28,64,3),(32,62,6)]),
+        (c, g, [(0,48),(5,55),(9,60),(14,64),(18,59),(23,62),(27,67)],
+         [(9,60,6),(17,59,7),(26,55,7)]),
+        (f, am, [(0,53),(3,60),(5,67),(9,65),(15,60),(21,57),(27,52)],
+         [(18,64,7),(27,60,6)]),
+        (sus, d, [(0,57),(5,64),(12,62),(19,57),(27,50)],
+         [(1,57,9),(12,52,6),(20,50,9)]),
+    ]
+    harmony = [chord for phrase in phrases for chord in phrase[:2]]
+    assert len(harmony)*18 == 720
+    viols(harmony, 18, [.205, .128, .083])
+    for i, (_, _, harp, air) in enumerate(phrases):
+        swell = [.93, 1, 1.08, .95, .86][i//4]
+        for offset, key in harp:
+            level = .167 if offset%9 == 0 else .129
+            felt(i*36+offset, key, level*swell*rng.uniform(.9,1.06), -.29)
+        for offset, key, beats in air:
+            level = .068 if key < 62 else .049
+            flute(i*36+offset, beats, key, level*swell, .32)
+
+
+def bell(at, key, level, pan):
+    # A soft mallet excites the upper modes briefly. Below them the two
+    # near-unison modes beat slowly over a hum an octave below the strike.
+    t = clock(16.).astype('f')
+    f = hz(key)
+    wave = np.zeros_like(t)
+    for ratio, weight, decay in [(.5,.26,.29), (1.,.82,.36), (1.002,.38,.31),
+                                 (1.19,.16,.94), (1.506,.23,.73), (2.003,.27,.62),
+                                 (2.514,.09,1.3), (2.997,.07,1.8), (4.16,.04,2.3)]:
+        wave += weight*np.sin(TAU*f*ratio*t+rng.random())*np.exp(-decay*t)
+    wave *= rise(t/.073)*(1-rise((t-12)/4))
+    place(at, level*wave, pan, 1.36)
+
+
+def bells_at_dusk():
+    # Two viols under a wordless evening call. The bass descends from D
+    # to A, then the choir carries the same contour a fourth higher in G minor.
+    harmony = [
+        (38,45), (38,53), (36,52), (34,50), (43,50), (33,52),
+        (43,50), (34,41), (33,48), (36,43), (38,45), (41,50),
+        (39,46), (38,41), (36,43), (34,43), (33,48), (36,43),
+        (41,48), (40,48), (38,45), (43,50), (34,50), (33,52),
+        (38,45), (34,50), (36,52), (43,50), (33,52), (38,45),
+    ]
+    viols(harmony, 24, [.216, .145])
+
+    # The first bell sounds the rising fourth. Leave room for it to decay
+    # before the lower singers enter. The answers come in earlier as the choir grows.
+    calls = [
+        [(15,57,10), (25,62,20), (48,60,16), (65,57,21),
+         (90,58,16), (106,55,12), (120,52,16)],
+        [(4,50,12), (16,55,13), (29,58,16), (48,57,20),
+         (73,55,11), (84,52,11), (96,53,18), (117,50,21)],
+        [(0,58,11), (11,63,12), (24,62,21), (46,60,22),
+         (71,58,16), (88,55,9), (97,57,20), (120,55,10), (130,52,13)],
+        [(0,53,17), (17,57,12), (29,55,14), (48,53,13), (61,57,11),
+         (73,58,13), (86,62,19), (106,57,13), (121,52,18)],
+        [(3,57,11), (14,62,22), (37,60,20), (57,55,11),
+         (73,58,12), (85,55,10), (96,52,19), (117,50,21)],
+    ]
+    answers = [
+        [(51,67,15), (69,65,24), (97,62,19)],
+        [(32,62,17), (51,65,16), (69,64,22), (98,62,29)],
+        [(1,67,18), (23,65,24), (49,63,12), (61,67,20),
+         (82,62,14), (97,60,15), (120,64,20)],
+        [(0,65,12), (12,69,12), (25,67,18), (46,65,20),
+         (71,62,16), (87,65,24), (117,64,18)],
+        [(28,65,15), (47,64,13), (62,62,28), (100,57,20)],
+    ]
+    bells = [
+        [(2,57), (9,62), (37,50), (76,53), (99,55), (130,57)],
+        [(7,55), (19,62), (53,60), (81,55), (102,50)],
+        [(5,51), (15,58), (34,53), (55,55), (78,50), (104,53), (129,60)],
+        [(6,53), (27,60), (52,57), (65,62), (101,58), (124,52)],
+        [(3,57), (10,62), (32,53), (68,55), (99,57), (124,50)],
+    ]
+    assert len(calls) == len(answers) == len(bells) == 5 and len(harmony) == 30
+    for i, (call, answer, tolls) in enumerate(zip(calls, answers, bells)):
+        start = i*144
+        vowel = [.41, .6, .87, .73, .32][i]
+        for at, key, beats in call:
+            choir(start+at, beats, key, .156, -.18, vowel)
+        for at, key, beats in answer:
+            choir(start+at, beats, key, .083, .23, vowel*.8)
+        for at, key in tolls:
+            bell(start+at, key, .126 if key < 60 else .096, -.28 if key < 55 else .31)
+
+
+def weavers_road():
+    # Six variations on a descending bass. The lute groups five slow
+    # pulses as three and two, then turns the accent around on the way home.
+    # Each chord gives the two bowed parts and three courses for the lute.
+    d = (38,45,50,57,64)
+    dm = (38,53,50,57,65)
+    c = (36,52,48,55,62)
+    bb = (34,50,46,53,62)
+    a = (33,48,45,52,60)
+    g = (43,50,50,58,62)
+    f = (41,48,53,57,60)
+    e = (40,48,52,55,60)
+    sus = (33,52,45,57,62)
+    g6 = (43,50,50,59,64)
+    em = (40,50,47,55,62)
+    ground = [
+        [d,  c, bb, a,   g,  f, e,  sus],
+        [dm, c, bb, a,   g,  f, e,  sus],
+        [f,  e, dm, c,   bb, a, g,  c],
+        [f,  e, dm, c,   g6, f, em, a],
+        [dm, c, bb, a,   g,  f, g,  sus],
+        [dm, c, bb, a,   g,  f, sus,d],
+    ]
+    harmony = [chord for row in ground for chord in row]
+    viols(harmony, 15, [.213, .119])
+    # Leave the last two pulses clear for the upper strings at each cadence.
+    picking = [
+        [(0,2,1), (3,3,.68), (9,4,.78)],
+        [(0,2,1), (3,3,.62), (6,4,.56), (9,3,.8), (12,2,.52)],
+        [(0,2,.9), (.19,3,.64), (6,4,.78), (12,3,.59)],
+        [(0,2,1), (3,4,.67), (6,3,.82), (9,4,.67), (12,3,.57)],
+        [(0,2,1), (3,3,.59), (6,4,.82), (10.5,3,.65), (12,2,.44)],
+        [(0,2,.9), (6,3,.75), (9,4,.53)],
+    ]
+    for i, chord in enumerate(harmony):
+        for offset, course, weight in picking[i//8]:
+            if i%4 == 3 and offset >= 9:
+                continue
+            lute(i*15+offset, chord[course], .324*weight*rng.uniform(.91,1.06), -.28, 1.38)
+
+    # The viola first traces the bass in fifths. Over the F major variation
+    # it rises against the bass, joined by a second, quieter lute on the right.
+    lines = [
+        [(8,57,12), (21,55,8), (30,53,14), (46,52,10),
+         (65,58,9), (75,57,13), (91,55,8), (101,52,12)],
+        [(1,57,8), (9,62,10), (20,60,9), (31,58,12), (44,57,12),
+         (60,55,9), (69,58,8), (78,57,10), (90,60,12), (105,57,13)],
+        [(0,57,12), (15,60,10), (29,62,14), (46,64,12),
+         (60,65,9), (70,62,7), (77,60,13), (93,58,8), (103,55,13)],
+        [(2,60,11), (15,64,10), (28,65,13), (43,67,14),
+         (61,64,10), (73,60,13), (90,59,10), (101,55,7), (109,57,10)],
+        [(0,62,12), (14,60,7), (22,55,8), (31,53,9), (40,50,6), (47,52,10),
+         (61,55,9), (71,58,6), (78,60,11), (91,62,11), (105,57,12)],
+        [(1,57,13), (16,55,12), (31,53,11), (45,52,12),
+         (62,50,10), (75,53,12), (89,52,12), (104,50,12)],
+    ]
+    assert len(lines) == len(picking) == len(ground) and len(harmony)*15 == 720
+    for i, line in enumerate(lines):
+        for at, key, beats in line:
+            viol(i*120+at, beats, key, 2, .116 if key < 60 else .089)
+    for at, notes in [
+        (115,[57,60,62]), (175,[60,57,55]), (232,[64,62,57]),
+        (268,[57,60,62]), (295,[67,64,62]), (325,[65,62,58]), (350,[62,60,55]),
+        (385,[60,64,69]), (414,[67,62,59]), (445,[65,60,59]), (472,[60,57,53]),
+        (531,[57,55,52]), (590,[64,62,57]),
+    ]:
+        for offset, key, level in zip([0, 3, 4.5], notes, [.205, .157, .13]):
+            lute(at+offset, key, level, .33, 1.45)
+
+
 def room(ambient):
     # Circular convolution keeps the reverb audible across the loop point.
     stretch = 1.76 if ambient else 1.
@@ -594,6 +805,9 @@ if __name__ == "__main__":
         (long_watch, "The Long Watch", 300, 1098, -21),
         (lanterns, "Lanterns on the Water", 300, 7812, -21),
         (stone_and_sky, "Stone and Sky", 300, 2147, -21),
+        (orchard_gate, "The Orchard Gate", 300, 4638, -21),
+        (bells_at_dusk, "Bells at Dusk", 300, 8391, -21),
+        (weavers_road, "The Weaver's Road", 300, 3352, -21),
     ]:
         if sys.argv[2:] and piece.__name__ not in sys.argv[2:]:
             continue

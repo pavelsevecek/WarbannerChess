@@ -296,6 +296,7 @@ func test_play_from_here() -> void:
 	await click("time_3+2")
 	verify(table.menu_computer and table.menu_color==-1 and not table.hud.hits.has("local"),
 		"review defaults to playing the side to move against Stockfish")
+	verify(not table.hud.hits.has("choose_opening"),"no opening choice from a reviewed position")
 	await click("confirm")
 	verify(table.game!=original and original.history.size()==6 and table.game.board==original.history[5].board
 		and table.view_ply==5 and not table.in_history() and table.computer_side==1 and table.stage.flipped,
@@ -329,6 +330,93 @@ func test_play_from_here() -> void:
 	verify(table.clock.start_ply==4 and not table.can_undo(),"untimed games keep the undo limit on reload")
 
 
+func finish_opening(line: String, continuation: String, level: int) -> void:
+	var moves := line.split(" ")
+	for i in range(table.game.history.size(),moves.size(),2):
+		table.execute(table.game.find_uci(moves[i]))
+		await wait_for_turn(i+2)
+		if table.game.uci_history()!=moves.slice(0,i+2):
+			verify(false,"expected "+moves[i+1]+" in "+table.opponent_opening)
+			return
+	table.execute(table.game.find_uci(continuation))
+	await wait_for_turn(moves.size()+1)
+	await check_reply(level)
+
+
+func test_opponent_openings() -> void:
+	await click("new")
+	await click("computer")
+	await click("white")
+	await click("level0")
+	if not table.menu_evaluate:
+		await click("evaluate")
+	if table.menu_show_opening:
+		await click("opening")
+	await click("choose_opening")
+	await click("opening_sicilian")
+	verify(table.hud.modal=="new" and table.menu_opponent_opening=="sicilian","choose a Black defense")
+	await click("confirm")
+	table.execute(table.game.find_uci("e2e4"))
+	await wait_for_turn(2)
+	verify(not table.show_opening and table.game.uci_history()=="e2e4 c7c5".split(" "),
+		"Black plays the Sicilian with opening names hidden")
+	verify(table.game.history[0].get("grade") in Stockfish.GRADES,"evaluate the player's move during the opening")
+	open_table()
+	verify(table.menu_opponent_opening=="sicilian" and table.opponent_opening=="sicilian",
+		"restore the opening preference and saved game")
+	await click("new")
+	await click("choose_opening")
+	await click("cancel")
+	verify(table.hud.modal=="new" and table.menu_opponent_opening=="sicilian","back keeps the current defense")
+	await click("choose_opening")
+	await click("opening_")
+	verify(table.menu_opponent_opening.is_empty() and table.opponent_opening=="sicilian",
+		"clearing the preference leaves the saved match intact")
+	await click("cancel")
+	verify(table.menu_opponent_opening=="sicilian","cancel restores the selected defense")
+	await click("resume")
+	# Leave the line, then undo and follow it to the end.
+	table.execute(table.game.find_uci("h2h3"))
+	await wait_for_turn(3)
+	await check_reply(0)
+	table._action("undo")
+	await finish_opening("e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6","c1e3",0)
+
+	await click("panel")
+	await click("new")
+	await click("black")
+	verify(table.menu_opponent_opening.is_empty(),"changing sides clears a Black defense")
+	await click("level2")
+	await click("evaluate")
+	await click("choose_opening")
+	await process_frame
+	await process_frame
+	for id: String in table.OpeningBook.OPENINGS:
+		verify(table.hud.hits.has("opening_"+id)==(table.OpeningBook.OPENINGS[id].side==1),
+			"offer only White openings when the player is Black")
+	await click("opening_italian")
+	await click("confirm")
+	await wait_for_turn(1)
+	verify(table.game.uci_history()[0]=="e2e4","White starts the Italian Game")
+	await finish_opening("e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d3","d7d6",2)
+
+	await click("panel")
+	await click("new")
+	await click("level0")
+	await click("choose_opening")
+	await click("opening_wayward_queen")
+	await click("confirm")
+	await wait_for_turn(1)
+	for move in ["e7e5","b8c6","g8f6"]:
+		var ply: int = table.game.history.size()
+		table.execute(table.game.find_uci(move))
+		await wait_for_turn(ply+2)
+	verify(table.game.reason=="Checkmate" and table.game.history.back().san=="Qxf7#",
+		"the Wayward Queen Attack punishes 3...Nf6 even on Easy")
+	table._action("undo")
+	await finish_opening("e2e4 e7e5 d1h5 b8c6 f1c4 g7g6 h5f3 g8f6 g1e2","f8g7",0)
+
+
 func run() -> void:
 	test_hint_path()
 	verify(Stockfish.parse_score("info depth 14 score cp -25 nodes 123")==-25,"signed centipawns")
@@ -349,6 +437,7 @@ func run() -> void:
 	verify(table.hud.modal=="new" and table.selected==-1,"setup blocks play")
 	await click("computer")
 	verify(not table.menu_evaluate and table.hud.hits.has("evaluate"),"review defaults off")
+	verify(table.menu_opponent_opening.is_empty(),"no opening preference by default")
 	for i in 4:
 		await click("level"+str(i))
 		verify(Stockfish.LEVELS[table.menu_level].elo==800+i*400,"Elo for button %d" % i)
@@ -514,6 +603,7 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	verify(not table.hud.hits.has("evaluate"),"no review in local setup")
+	verify(not table.hud.hits.has("choose_opening"),"no computer opening in local setup")
 	await click("confirm")
 	await create_timer(1.5,true,false,true).timeout
 	verify(table.computer_side==0 and table.game.history.is_empty(),"no late move in local game")
@@ -657,6 +747,7 @@ func run() -> void:
 	await click("cancel")
 	OS.set_environment("STOCKFISH_PATH",original_path)
 	await test_play_from_here()
+	await test_opponent_openings()
 
 	DirAccess.remove_absolute(save_path)
 	DirAccess.remove_absolute(settings_path)
