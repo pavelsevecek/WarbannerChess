@@ -6,6 +6,7 @@ const Stockfish = preload("res://game/stockfish.gd")
 
 var _engine := Stockfish.new()
 var _position: Chess
+var _next_entry := {}
 var _best := {}
 var shown := false
 var failed := false
@@ -29,6 +30,7 @@ func prepare(game: Chess, ply: int) -> void:
 		return
 	failed = false
 	_position = Chess.new(game,ply)
+	_next_entry = game.history[ply] if ply<game.history.size() else {}
 
 
 func poll(path: String) -> void:
@@ -44,8 +46,12 @@ func poll(path: String) -> void:
 	elif _engine.score!=null:
 		# A position search reports the score for the side about to move.
 		score = _engine.score*_position.turn
-		if not _best.is_empty() and not _position.history.is_empty():
-			_position.history.back().eval_cp = score
+		if not _best.is_empty():
+			if not _position.history.is_empty():
+				_position.history.back().eval_cp = score
+			# The best reply is the baseline for grading the following move.
+			if not _next_entry.is_empty():
+				_next_entry.review_hint = _engine.review_hint(_best)
 	if failed or not _best.is_empty():
 		_position = null
 
@@ -54,6 +60,7 @@ func clear() -> void:
 	# Drop the old pipe so a late bestmove can never reach the next position.
 	_engine.close()
 	_position = null
+	_next_entry = {}
 	_best = {}
 	score = null
 	shown = false

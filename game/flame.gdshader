@@ -1,16 +1,31 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, fog_disabled;
 
-instance uniform vec3 drift = vec3(0.);
 varying vec3 entry;
 varying vec3 ray;
-varying float phase;
+instance uniform float phase = 0.;
+instance uniform bool wrap_weapon = false;
+instance uniform vec2 trail = vec2(0.);
+varying float t;
+varying vec3 drift;
 const int STEPS = 16;
 
 void vertex() {
+	// Anchor the base to the wick. Heat rises even when a wrist or arrow turns.
+	float size = length(MODEL_MATRIX[0].xyz);
+	// Wrap the base of the fire around the weapon's edge or crest.
+	// Stretch along the path of a flying projectile without narrowing the flame.
+	vec3 axis = vec3(trail.x,1.,trail.y);
+	vec3 right = normalize(vec3(1.,-trail.x,0.));
+	mat3 basis = mat3(right,axis,normalize(cross(right,axis)));
+	vec3 center = MODEL_MATRIX[3].xyz + axis*(wrap_weapon ? .29 : .43)*size;
+	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(center+size*(basis*VERTEX),1.);
 	entry = VERTEX;
-	ray = VERTEX - (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD,1.)).xyz;
-	phase = dot(NODE_POSITION_WORLD.xz,vec2(1.7,3.1));
+	vec3 eye = transpose(basis)*(CAMERA_POSITION_WORLD-center)/size;
+	eye.y /= dot(axis,axis);
+	ray = VERTEX-eye;
+	t = TIME+phase+float(INSTANCE_ID)*.317;
+	drift = vec3(.06*sin(5.*t)+.02*sin(12.3*t),.05*sin(9.7*t),.05*sin(6.7*t));
 }
 
 float hash(vec3 p) {
@@ -33,7 +48,6 @@ void fragment() {
 	vec3 exit_dist = (.5 - sign(dir)*entry)/max(abs(dir),vec3(.0001));
 	float step_size = min(exit_dist.x,min(exit_dist.y,exit_dist.z))/float(STEPS);
 	vec3 p = entry + dir*step_size*.5 + vec3(0.,.5,0.);
-	float t = TIME+phase;
 	vec3 fire = vec3(0.);
 	for (int i=0; i<STEPS; i++) {
 		float lean = smoothstep(.1,.65,p.y);
@@ -43,12 +57,13 @@ void fragment() {
 		vec3 flow = vec3(xz*8.,h*4.2-5.*t);
 		float eddy = noise3(flow)+.38*noise3(flow*2.4)-.69;
 		float heat = 1.-length(xz)*4.85-h*h*1.46 + (.7+h)*eddy;
+		if (wrap_weapon) heat -= 1.-smoothstep(.02,.25,h);
 		float flame = smoothstep(.0,.35,heat)*smoothstep(.04,.16,h)*(1.-smoothstep(.8,1.,p.y));
 		vec3 tint = mix(vec3(2.,.04,.003),vec3(9.,1.2,.03),smoothstep(.08,.48,heat));
 		tint += vec3(7.,5.,1.3)*smoothstep(.49,.84,heat);
 		fire += tint*flame;
 		p += dir*step_size;
 	}
-	ALBEDO = fire*step_size*2.5;
+	ALBEDO = fire*step_size*(wrap_weapon ? vec3(1.42,1.,.68) : vec3(2.5));
 	ALPHA = 1.;
 }

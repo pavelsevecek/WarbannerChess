@@ -76,21 +76,27 @@ The squares light up in order from the piece to its destination. A gold pulse fo
 
 ## Move evaluation and review
 
-**Evaluate my moves** is off by default. Enable it in computer game setup or in the sidebar during play. After you move, your grade appears below the board and beside the move in the history. Your saved game keeps the setting and completed grades. Undo removes the grade with its move.
+In **Local player** and **Computer** games, Stockfish automatically grades completed moves in the background while you think. The computer’s replies and hints take priority. By default, grades stay hidden until the game ends.
 
-After a **Local player** or **Computer** match, the sidebar opens and Stockfish reviews both sides, even with **Evaluate my moves** off. In a campaign, choose **Review game** or open a saved win. The breakdown shows how many moves earned each grade for White, Black and both sides combined. The counts update as analysis runs and cover the whole game while you browse. Click a move or press ← or → to see its grade below the board.
+To see your own grades during a **Computer** game, turn on **Evaluate my moves** in setup or the sidebar. Both clocks pause while Stockfish grades your move during the animation. Your grades appear below the board and beside your moves in the history. Your saved game keeps the setting and your live grades. Undo removes the grade with its move.
+
+When the game ends, the sidebar opens with the grades earned so far. Stockfish finishes grading the remaining moves, giving priority to the move you’re viewing.
+
+Stockfish also grades moves in the background during campaign games. Grades and position evaluations stay hidden until you choose **Review game** after the match. You can also open a saved win from the campaign progress window.
+
+The breakdown shows how many moves earned each grade for White, Black and both sides combined. The counts update as analysis runs and cover the whole game while you browse. Click a move or press ← or → to see its grade below the board.
 
 The evaluation bar on the left follows the position you’re reviewing, including the starting position. A positive score favors White and a negative score favors Black. Scores are in pawns. **+M** or **−M** means White or Black has a forced mate. The bar flips with the board. Use **Show eval bar** in the review sidebar to hide it. It starts on and remembers your choice.
 
 A gold book marks a **Book move** for either side while the moves match a line in **Computer opening**, excluding the Wayward Queen Attack. For example, **1. e4 e5** earns two books. **2. Qh5** leaves the book. This works even with **No preference** selected or **Show opening** off.
 
-For other moves, Stockfish compares the move with its first choice from the same position, without the opponent's Elo limit. Live reviews run during move animations with both clocks paused. Each move gets one grade.
+For other moves, Stockfish compares what you played with its first choice from the same position. Background and postgame analysis use the same full-strength searches of 300 ms each. Stockfish can reuse a completed hint search if it had at least 300 ms at full strength. Each move gets one grade.
 
 - **Brilliant (!!)** rewards a sound sacrifice. The move newly offers a knight, bishop, rook or queen for a net loss of at least two pawns after captures and recaptures on that square. The opponent can decline. The move must be within 0.2 pawns of the best evaluation and leave the player no worse than half a pawn behind. Another move winning by at least three pawns rules out Brilliant.
 - **Best (★)** marks Stockfish’s first choice when it doesn’t qualify as Brilliant.
 - **Good move (✓)** loses less than one pawn of evaluation. A **Mistake (?)** loses one to under two pawns. A **Blunder (??)** loses two or more.
 
-These grades are estimates from short searches. The review prioritizes the selected move and keeps grades earned during play.
+These grades are estimates from short searches.
 
 ### Play from a reviewed position
 
@@ -106,6 +112,6 @@ If a position has no entry, the last recognized name stays on screen. After four
 
 ## Offline play
 
-The standalone game works offline. The first time Warbanner Chess needs Stockfish for an opponent, history hint or postgame review, it checks the bundled Stockfish 19 archive and unpacks the engine, authors and license into `%APPDATA%\Godot\app_userdata\Warbanner Chess\stockfish-19`. Stockfish runs as a separate process.
+The standalone game works offline. The first time Warbanner Chess needs Stockfish for an opponent, hint or move analysis, it checks the bundled Stockfish 19 archive and unpacks the engine, authors and license into `%APPDATA%\Godot\app_userdata\Warbanner Chess\stockfish-19`. Stockfish runs as a separate process.
 
 [Back to Warbanner Chess](../README.md)

@@ -101,6 +101,14 @@ func wait_for_grades() -> void:
 			await process_frame
 
 
+func wait_for_background_search() -> void:
+	var deadline := Time.get_ticks_msec()+10000
+	while table._review_engine._state!=Stockfish.State.SEARCHING and Time.get_ticks_msec()<deadline:
+		await process_frame
+	verify(table._review_position!=null and table._review_engine._level==Stockfish.REVIEW
+		and table._review_engine._search_ms==300,"background review runs at the full search budget")
+
+
 func request_hint(early := false) -> void:
 	var position: String = table.game.position_key()
 	var history: PackedStringArray = table.game.uci_history()
@@ -428,6 +436,86 @@ func test_opponent_openings() -> void:
 	await finish_opening("e2e4 e7e5 d1h5 b8c6 f1c4 g7g6 h5f3 g8f6 g1e2","f8g7",0)
 
 
+func test_background() -> void:
+	# Resume with two off-book moves and a live clock.
+	var clock := Stockfish.MatchClock.new("3 min")
+	clock.spent = PackedInt64Array([100,200,0])
+	table.Autosave.write(save_path,["f2f3","e7e5"],-1,0,clock)
+	open_table()
+	await click("resume")
+	verify(table._hint_position!=null and table._review_position==null,"live hint gets the first search")
+	await wait_for_background_search()
+	var hint: Dictionary = table.engine.review_hint(table._cached_hint)
+	verify(not hint.is_empty() and table.clock.is_running() and table.live_turn(),
+		"the player can move while earlier moves are being graded")
+	await table.execute(table.game.find_uci("g2g4"))
+	verify(table.game.history[2].get("review_hint")==hint and table._review_position==null
+		and table._review_engine._state==Stockfish.State.OFF and table.computer_turn(),
+		"keep the completed hint and yield to the opponent")
+	table._action("undo")
+	await wait_for_background_search()
+	table._view_history(0)
+	table._action("hint")
+	await process_frame
+	await process_frame
+	verify(table.hint_pending and table._review_position==null,"a requested history hint preempts review")
+	await wait_for_hint()
+	table._view_history(2)
+	var deadline := Time.get_ticks_msec()+10000
+	while not table.game.history[1].has("review_grade") and Time.get_ticks_msec()<deadline:
+		await process_frame
+	var first: Dictionary = table.game.history[0]
+	var second: Dictionary = table.game.history[1]
+	verify(first.get("review_grade") in Stockfish.GRADES and second.get("review_grade") in Stockfish.GRADES
+		and first.get("eval_cp") is int and second.get("eval_cp") is int,"resume and grade both sides")
+	verify(not table.analyzing and table._review_position==null and table._review_engine._state==Stockfish.State.IDLE
+		and not first.has("grade") and not second.has("grade"),"caught up and idle with no live labels")
+	table._action("evaluate")
+	var saved: Dictionary = table.Autosave.read(save_path)
+	verify(table.move_grade(0)=="" and table.move_grade(1)=="" and not saved.game.history[0].has("grade"),
+		"turning on live grades does not reveal or save hidden reviews")
+	table._action("resign")
+	table._action("confirm_resign")
+	verify(not table.analyzing and table.move_grade(0)==first.get("review_grade")
+		and table.move_grade(1)==second.get("review_grade"),"show cached grades immediately when the game ends")
+
+	# A timeout pauses automatic retries. A working hint lets grading resume.
+	table.Autosave.write(save_path,["f2f3","e7e5"],0,0)
+	open_table()
+	await click("resume")
+	await wait_for_background_search()
+	table._review_engine._review_deadline = Time.get_ticks_msec()-1
+	await process_frame
+	await process_frame
+	verify(table._background_failed and table._review_position==null and table.live_turn(),
+		"a background timeout leaves play available")
+	table._view_history(0)
+	table._action("hint")
+	await wait_for_hint()
+	table._view_history(2)
+	await wait_for_background_search()
+	# Finish a local game with a search in progress. No work should be lost.
+	var active: Chess = table._review_position
+	table._action("resign")
+	table._action("confirm_resign")
+	verify(table.analyzing and table._review_position==active,"continue the active search in postgame review")
+	await wait_for_grades()
+
+	# The clock can shorten a hint. A fast hint must never lower review accuracy.
+	var engine := Stockfish.new()
+	engine.path = table.engine.path
+	clock.remaining[1] = 6000
+	var game := Chess.new()
+	var move := {}
+	deadline = Time.get_ticks_msec()+10000
+	while move.is_empty() and engine.error.is_empty() and Time.get_ticks_msec()<deadline:
+		move = engine.poll_move(game,Stockfish.HINT,clock)
+		await process_frame
+	verify(not move.is_empty() and engine._search_ms==200 and engine.review_hint(move).is_empty(),
+		"a clock-limited 200 ms hint cannot replace a 300 ms review")
+	engine.close()
+
+
 func test_brilliant() -> void:
 	# 9.Qg8+!! Rxg8 10.Nf7#. Only the queen sacrifice wins.
 	var moves := "e2e4 e7e5 g1f3 g8f6 d2d4 f8c5 d4e5 e8g8 f3g5 d7d6 g5f7 f6e4 d1d5 b8c6 f7h6 g8h8".split(" ")
@@ -460,8 +548,8 @@ func test_brilliant() -> void:
 	await table.execute(table.game.find_uci("h6f7"))
 	verify(table.game.reason=="Checkmate" and table.move_grade(18)=="Best","the follow-up mate is Best")
 	var counts: Dictionary = table.move_counts()
-	verify(counts.Brilliant==Vector2i(1,0) and counts.Best==Vector2i(1,0) and counts["Book move"]==Vector2i(2,1),
-		"live grades and opening moves count once while other moves are pending")
+	verify(counts.Brilliant.x>=1 and counts.Best.x>=1 and counts["Book move"]==Vector2i(2,1),
+		"include live grades and opening moves alongside completed background reviews")
 	await wait_for_grades()
 	counts = table.move_counts()
 	var totals := Vector2i.ZERO
@@ -755,6 +843,8 @@ func run() -> void:
 	await click("panel")
 	await click("evaluate")
 	table.execute(table.game.find_uci("d8h4"))
+	verify(not table.reviewing and table._grade==Stockfish.BEST,
+		"reuse the full-strength hint without another search for the mating move")
 	await wait_for_turn(4)
 	verify(table.game.reason=="Checkmate" and not table.can_hint() and not table.can_play_from_here(),
 		"checkmate cannot be continued")
@@ -819,12 +909,14 @@ func run() -> void:
 		"cancel keeps the selected position, grades and local setup")
 	await click("latest")
 	verify(table.hud._grade_index()==3 and table.move_grade(3)=="Best","label the mating move at Latest")
+	var original_grade: String = table.move_grade(0)
 	await click("undo")
 	verify(not table.hud._show_breakdown and table.game.history.all(func(entry): return not entry.has("grade")),
 		"undo removes local postgame grades")
 
 	OS.set_environment("STOCKFISH_PATH","res://.preview/no-such-engine")
 	table.engine.path = ""
+	await table.execute(table.game.find_uci("a7a6"))
 	await click("resign")
 	await click("confirm_resign")
 	verify(table.can_play_from_here(),"a resignation leaves a playable position")
@@ -834,8 +926,8 @@ func run() -> void:
 	await wait_for_eval()
 	verify(table.review_score()==null,"uncached positions show no score without Stockfish")
 	await click("history_1")
-	verify(table.view_ply==1 and table.move_grade(0)==Stockfish.UNAVAILABLE and not table.busy,
-		"missing Stockfish leaves the finished game browsable")
+	verify(table.view_ply==1 and table.move_grade(0)==original_grade and table.move_grade(3)==Stockfish.UNAVAILABLE
+		and not table.busy,"missing Stockfish preserves cached grades and leaves the new move unavailable")
 	await click("play_from_here")
 	await click("confirm")
 	verify(table.engine_missing and table.game.reason=="Resignation" and table.view_ply==1,
@@ -845,6 +937,7 @@ func run() -> void:
 	await test_play_from_here()
 	await test_opponent_openings()
 	await test_brilliant()
+	await test_background()
 
 	DirAccess.remove_absolute(save_path)
 	DirAccess.remove_absolute(settings_path)

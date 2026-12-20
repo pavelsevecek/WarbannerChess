@@ -75,6 +75,25 @@ func press_hint_key() -> void:
 	table._input(key)
 
 
+func check_hidden_review() -> void:
+	verify(not table.can_show_eval_bar() and table.review_score()==null and not table.history_hint.searching
+		and not table.hud.hits.has("eval_bar") and not table.hud._show_breakdown and not table.analyzing,
+		"hide the evaluation, breakdown and analysis progress until Review game")
+	for i in table.game.history.size():
+		verify(table.move_grade(i)=="" and not table.game.history[i].has("grade"),
+			"hide the grade of campaign ply %d" % (i+1))
+
+
+func wait_for_background() -> void:
+	var deadline := Time.get_ticks_msec()+15000
+	while table._next_review<table.game.history.size() and Time.get_ticks_msec()<deadline:
+		await process_frame
+	verify(table._next_review==table.game.history.size() and table._review_position==null
+		and table.game.history.all(func(entry): return entry.get("review_grade") in Stockfish.GRADES),
+		"campaign background grading catches up with the committed moves")
+	check_hidden_review()
+
+
 func check_no_assistance() -> void:
 	await process_frame
 	await process_frame
@@ -85,12 +104,8 @@ func check_no_assistance() -> void:
 	verify(not table.can_hint() and not table.hint_pending and table.hint_move.is_empty()
 		and table._hint_position==null and not table.history_hint.shown and not table.evaluate_moves,
 		"no hints during play or at the final position")
-	if table.game.result.is_empty():
-		verify(not table.can_show_eval_bar() and not table.hud.hits.has("eval_bar") and not table.history_hint.searching,
-			"no evaluation bar in live campaign history")
-		for i in table.game.history.size():
-			verify(table.move_grade(i)=="" and not table.game.history[i].has("grade"),
-				"live campaign history has no grades")
+	if table.game.result.is_empty() or table._campaign_review_pending:
+		check_hidden_review()
 
 
 func check_no_undo() -> void:
@@ -229,9 +244,8 @@ func check_result(wins: int, resumed := false, challenge := -1) -> void:
 	verify(table.hud.modal=="campaign" and table.hud.hits.has("campaign_play")==(wins<Campaign.TOTAL),
 		"result opens progress with the appropriate next action")
 	check_challenge_buttons(wins,challenge>=0)
-	verify(table._ungraded.is_empty() and table._review_position==null
-		and table.game.history.all(func(entry): return not entry.has("grade")),
-		"campaign analysis waits for Review game")
+	verify(table.hud.hits.has("campaign_review"),"offer Review game from campaign results")
+	check_hidden_review()
 	var saved := Campaign.read(campaign_path)
 	verify(saved and saved.wins==wins and table.campaign.wins==wins and saved.challenge==challenge
 		and saved.match_data.is_empty()!=resumed,
@@ -283,21 +297,36 @@ func test_results() -> void:
 		await table.execute(table.game.find_uci(move))
 	verify(table.game.result=="Draw","threefold repetition")
 	await check_result(0)
-	await click("cancel")
+	await click("campaign_review")
 	verify(table.can_show_eval_bar() and table.review_score()==0,"the drawn position has a level bar")
 	table._action("campaign")
 	await click("campaign_play")
 	for move in "e2e4 f7f6 d2d4 g7g5".split(" "):
 		await table.execute(table.game.find_uci(move))
+	await wait_for_background()
+	var grade: String = table.game.history[1].get("review_grade","")
+	var score: Variant = table.game.history[1].get("eval_cp")
+	verify(table.clock.is_running() and table.live_turn() and table._review_engine._level==Stockfish.REVIEW
+		and score is int,"grade at full strength while the campaign player thinks")
+	table._view_history(2)
+	await check_no_assistance()
+	table._action("latest")
 	table.execute(table.game.find_uci("d1h5"))
 	var saved := Campaign.read(campaign_path)
 	verify(table.busy and saved and saved.wins==1,"save the win during the mating animation")
 	while table.busy:
 		await process_frame
 	await check_result(1)
-	await click("cancel")
-	verify(table.move_grade(0)=="Book move" and table.move_grade(1)=="Analyzing…" and not table.can_undo(),
-		"Review game recognizes e4 immediately and analyzes the deviation")
+	await wait_for_background()
+	# Dismissing the progress screen with Esc must not reveal the review.
+	table._action("cancel")
+	table._view_history(2)
+	await check_no_assistance()
+	table._action("campaign")
+	await click("campaign_review")
+	verify(table.move_grade(0)=="Book move" and table.move_grade(1)==grade and table.review_score()==score
+		and not table.analyzing and not table.can_undo(),"Review game reveals the cached grades and score immediately")
+	table._action("latest")
 	table._action("undo")
 	await check_no_assistance()
 	table._view_history(1)
@@ -395,13 +424,13 @@ func test_challenge() -> void:
 	table._action("confirm_resign")
 	await check_result(1,true)
 	verify(table.campaign.match_data.clock.remaining==remaining,"restore the exact paused clocks after defeat")
-	await click("cancel")
+	await click("campaign_review")
 	table._view_history(1)
 	await click("hint")
-	verify(table.hint_pending and not table._ungraded.is_empty(),"challenge review supports hints during grading")
+	verify(table.hint_pending and table.allows_analysis(),"challenge review supports history hints")
 	table._action("campaign")
 	await click("campaign_play")
-	verify(table._ungraded.is_empty() and table._review_position==null and table.move_grade(0)==""
+	verify(table._ungraded.is_empty() and table.review_score()==null and table.move_grade(0)==""
 		and table.history_hint._position==null and table.hint_move.is_empty() and not table.can_hint(),
 		"resuming the interrupted game clears challenge review grades and hints")
 	verify(table.campaign_index==1 and table.game.board==original and table.clock.is_running()
@@ -409,8 +438,9 @@ func test_challenge() -> void:
 	table._action("campaign")
 	remaining = table.clock.remaining.duplicate()
 	await win_first_challenge_game()
-	await click("cancel")
-	verify(table.campaign_index==90 and table.move_grade(0)=="Book move" and table.move_grade(1)=="Analyzing…" and not table.can_undo(),
+	await click("campaign_review")
+	await wait_for_review()
+	verify(table.campaign_index==90 and table.move_grade(0)=="Book move" and table.move_grade(1) in Stockfish.GRADES and not table.can_undo(),
 		"review game 91 immediately without unlocking its tile")
 	await open_table()
 	await click("campaign")
@@ -437,8 +467,10 @@ func test_challenge() -> void:
 		"both challenge wins become reviewable while skipped games stay unavailable")
 	await check_archive(90)
 	await check_archive(91)
-	await click("cancel")
-	verify(table.campaign_index==91 and table.stage.environment=="tundra" and table.move_grade(0)=="Analyzing…",
+	check_hidden_review()
+	await click("campaign_review")
+	await wait_for_review()
+	verify(table.campaign_index==91 and table.stage.environment=="tundra" and table.move_grade(0) in Stockfish.GRADES,
 		"Review game still analyzes the latest victory after opening an earlier win")
 	table._action("campaign")
 	await click("campaign_play")

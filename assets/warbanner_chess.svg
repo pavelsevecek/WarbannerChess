@@ -1,57 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <defs>
-    <radialGradient id="enamel" cx="45%" cy="28%" r="78%">
-      <stop stop-color="#244853"/>
-      <stop offset="0.65" stop-color="#101f26"/>
-      <stop offset="1" stop-color="#081014"/>
-    </radialGradient>
-    <linearGradient id="rim" x2="0.28" y2="1">
-      <stop stop-color="#ffedb1"/>
-      <stop offset="0.4" stop-color="#ae8043"/>
-      <stop offset="0.78" stop-color="#795126"/>
-      <stop offset="1" stop-color="#dfbb76"/>
-    </linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="0.9" y2="0.45">
-      <stop stop-color="#f0b04f"/>
-      <stop offset="0.38" stop-color="#fff1b8"/>
-      <stop offset="0.68" stop-color="#f3bf60"/>
-      <stop offset="1" stop-color="#cb8030"/>
-    </linearGradient>
-    <linearGradient id="band">
-      <stop stop-color="#c9812d"/>
-      <stop offset="0.25" stop-color="#ffecaa"/>
-      <stop offset="0.62" stop-color="#df9e39"/>
-      <stop offset="0.88" stop-color="#ffd87f"/>
-      <stop offset="1" stop-color="#bc7128"/>
-    </linearGradient>
-  </defs>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 52 52">
+  <rect width="52" height="52" rx="11" fill="#10191d"/>
 
-  <rect x="3" y="3" width="250" height="250" rx="53" fill="#081014"/>
-  <rect x="8" y="8" width="240" height="240" rx="48" fill="url(#enamel)" stroke="url(#rim)" stroke-width="4"/>
-
-  <path fill="#040c10" d="M53 48H87V75H110V48H146V75H169V48H203V93L181 111H171L187 181H193L203 198H53L63 181H69L85 111H75L53 93Z M53 205H203L210 224H46Z"/>
-
-  <!-- Battlements -->
-  <path fill="url(#gold)" d="M53 40H87V67H110V40H146V67H169V40H203V85L181 103H75L53 85Z"/>
-  <path fill="#ffe598" d="M53 40 62 47V80L53 85Z M110 40 118 47V73L110 67Z M169 40 177 47V73L169 67Z"/>
-  <path fill="#c37a28" d="M87 40 80 47V73L87 67Z M146 40 138 47V73L146 67Z M203 40 194 47V80L203 85Z"/>
-  <path fill="#fff5c8" d="M53 40H87L80 47H62Z M110 40H146L138 47H118Z M169 40H203L194 47H177Z M87 67H110L118 73H80Z M146 67H169L177 73H138Z"/>
-  <path fill="#e7a340" d="M53 85H203L181 103H75Z"/>
-  <path fill="#ffe598" d="M53 85H95L106 103H75Z"/>
-  <path fill="#ad6022" d="M161 85H203L181 103H150Z"/>
-  <path fill="#fff0b2" d="M62 80H194L203 85H53Z"/>
-
-  <!-- Tapered shaft and enamel inlay -->
-  <path fill="url(#gold)" d="M84 110H172L187 173H69Z"/>
-  <path fill="#ffe598" d="M84 110H106L95 173H69Z"/>
-  <path fill="#c37a28" d="M150 110H172L187 173H161Z"/>
-  <path fill="url(#band)" d="M128 112 154 141 128 170 102 141Z"/>
-  <path fill="#081014" d="M128 119 147 141 128 163 109 141Z"/>
-  <path fill="#265460" d="M128 119 132 137 109 141Z"/>
-  <path fill="#14343d" d="M109 141 132 137 128 163Z"/>
-
-  <!-- Stepped foot -->
-  <path fill="url(#band)" d="M63 173H193L203 190H53Z M53 197H203L210 216H46Z"/>
-  <path fill="#fff0b2" d="M63 173H193L196 178H60Z M53 197H203L198 202H58Z"/>
-  <path fill="#99571f" d="M46 216 55 211H201L210 216Z"/>
+  <!-- Keep the rook in the same local coordinates as _rook() in game/hud.gd. -->
+  <g transform="translate(26 28)" fill="#dfbb76">
+    <path d="M-17 -22H-9V-16H-4V-22H4V-16H9V-22H17V-12L12 -8H-12L-17 -12Z"/>
+    <path d="M-10 -6H10L13 8H15L17 12H-17L-15 8H-13Z"/>
+    <path d="M0 -4L5 1L0 6L-5 1Z" fill="#081014"/>
+    <path d="M-17 14H17L19 18H-19Z"/>
+  </g>
 </svg>

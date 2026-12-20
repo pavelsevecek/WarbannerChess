@@ -136,7 +136,7 @@ def export(name):
     bpy.ops.export_scene.gltf(filepath=str(OUT/(name+".glb")), export_format='GLB',
         export_animations=not scenery, export_animation_mode='NLA_TRACKS',
         export_frame_step=1, export_force_sampling=True, export_image_format='NONE',
-        export_vertex_color='ACTIVE' if name.endswith('knight') or scenery or name.startswith(('egyptians_','celts_')) else 'MATERIAL',
+        export_vertex_color='ACTIVE' if name.endswith('knight') or name=="night_gear" or scenery or name.startswith(('egyptians_','celts_')) else 'MATERIAL',
         # The bowstring has constant, non-rest transforms in some clips.
         export_optimize_animation_keep_anim_object=(name=="egyptians_knight" or
             name.endswith("_bishop") and name.partition("_")[0] in ARCHERS),

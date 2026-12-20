@@ -4,7 +4,7 @@ extends Node3D
 signal piece_sound(cue: StringName)
 
 const Chess = preload("res://game/chess.gd")
-const Torches = preload("res://game/torches.gd")
+const NightPiece = preload("res://game/night_piece.gd")
 const BoardOccluder = preload("res://game/board_occluder.gd")
 # Keep the original "coast" and "volcanic" keys in saved matches and settings.
 const ENVIRONMENTS := {
@@ -133,7 +133,7 @@ var env := Environment.new()
 var sky := ProceduralSkyMaterial.new()
 var key := DirectionalLight3D.new()
 var rim := DirectionalLight3D.new()
-var torches: Torches
+var _gear: NightPiece.Gear
 var night := false:
 	set(value):
 		if night==value:
@@ -141,8 +141,10 @@ var night := false:
 		night = value
 		if is_node_ready():
 			_apply_lighting()
-			if night:
-				torches.frame(camera.position)
+			# A moving piece temporarily has no entry in the square map.
+			for model in get_children():
+				if model.has_meta("piece") and not model.is_queued_for_deletion():
+					_dress(model)
 
 
 func _ready() -> void:
@@ -451,7 +453,6 @@ func _lights() -> void:
 	world.environment = env
 	add_child(world)
 	add_child(key)
-	key.shadow_enabled = true
 	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	key.directional_shadow_max_distance = 39.
 	key.shadow_bias = .022
@@ -461,23 +462,29 @@ func _lights() -> void:
 
 
 func _apply_lighting() -> void:
-	sky.sky_top_color = Color("203765") if night else Color("7c99ba")
+	sky.sky_top_color = Color("36558a") if night else Color("7c99ba")
 	sky.sky_horizon_color = Color("86ace3") if night else Color("ffe7bf")
 	sky.ground_horizon_color = Color("354972") if night else Color("ceb495")
 	sky.ground_bottom_color = Color("14172c") if night else Color("36303a")
 	env.fog_light_color = Color("243758") if night else Color("b4b4a4")
 	env.fog_depth_begin = 32.
 	env.fog_depth_end = 47.
-	env.ambient_light_energy = .54 if night else .38
+	# A little blue fill keeps empty squares readable even with just two kings.
+	env.ambient_light_color = Color("779ef8") if night else Color.BLACK
+	env.ambient_light_sky_contribution = .68 if night else 1.
+	env.ambient_light_energy = 1.4 if night else .38
 	env.glow_enabled = night
-	key.rotation_degrees = Vector3(-51,-56,0) if night else Vector3(-38,-56,0)
-	key.light_color = Color("6da4ff") if night else Color("ffdfaf")
-	key.light_energy = .85 if night else 2.35
-	# Soften the shadow map without a per-pixel blocker search.
-	key.shadow_blur = 1.5 if night else 1.
-	rim.rotation_degrees = Vector3(-17,156,0) if night else Vector3(-33,145,0)
-	rim.light_color = Color("a7caff") if night else Color("b2d9ff")
-	rim.light_energy = .78 if night else .71
+	# At night only the pieces cast light against the cool ambient sky.
+	key.visible = not night
+	key.shadow_enabled = not night
+	rim.visible = not night
+	key.rotation_degrees = Vector3(-38,-56,0)
+	key.light_color = Color("ffdfaf")
+	key.light_energy = 2.35
+	key.shadow_blur = 1.
+	rim.rotation_degrees = Vector3(-33,145,0)
+	rim.light_color = Color("b2d9ff")
+	rim.light_energy = .71
 	if environment=="desert":
 		env.fog_light_color = Color("40364b") if night else Color("efbb85")
 		if not night:
@@ -528,14 +535,6 @@ func _apply_lighting() -> void:
 			key.rotation_degrees = Vector3(-55,-34,0)
 			key.shadow_blur = 1.25
 	_temple.set_shader_parameter("lit",night)
-	if night and not torches:
-		torches = Torches.new()
-		add_child(torches)
-		torches.setup(siege_materials[1])
-	if torches:
-		torches.set_environment(environment)
-		torches.visible = night
-		torches.set_process(night)
 
 
 func frame() -> void:
@@ -550,12 +549,9 @@ func frame() -> void:
 	var near_h := view_height*camera.near/DIST
 	camera.set_frustum(near_h,Vector2(near_h*.5*panel_width/size.y,0),camera.near,camera.far)
 	_frame_scenery()
-	if night:
-		torches.frame(camera.position)
 
 
 func _paint(model: Node, team: int) -> void:
-	var piece := model.has_meta("piece")
 	var surface_material: Material = soldier_materials[team] if model.has_node("AnimationPlayer") else materials[team]
 	if model.has_meta("siege"):
 		surface_material = siege_materials[team]
@@ -564,10 +560,6 @@ func _paint(model: Node, team: int) -> void:
 	elif model.has_meta("king"):
 		surface_material = sovereign[team]
 	for mesh in model.find_children("*","MeshInstance3D",true,false):
-		# The ground and woods receive torchlight, but don't redraw those
-		# field-sized meshes into every moving light's shadow map.
-		if piece or mesh.name=="Outworks" or mesh.name.begins_with("Standard"):
-			mesh.layers |= Torches.SHADOW_CASTERS
 		var portrait: StringName = mesh.get_parent().name if mesh.name.ends_with("Eyelid") else mesh.name
 		if mesh.name == "Vestments":
 			mesh.material_override = vestments[team]
@@ -665,7 +657,22 @@ func spawn(sq: int, piece: int) -> Node3D:
 	for clip in ["walk","idle"]:
 		player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	_rest_pose(model)
+	if night:
+		_dress(model)
 	return model
+
+
+func _dress(model: Node3D) -> void:
+	if night:
+		if not _gear:
+			_gear = NightPiece.Gear.new()
+		var team := signi(model.get_meta("piece"))
+		NightPiece.new().equip(model,piece_set(team),_gear,soldier_materials[team])
+	else:
+		var equipment: NightPiece = model.get_meta("night_piece")
+		model.remove_meta("night_piece")
+		equipment.restore_day_equipment()
+		equipment.free()
 
 
 func _place(model: Node3D, sq: int) -> void:
@@ -1204,10 +1211,12 @@ func perform(move: Dictionary) -> void:
 		# Give the collapse time to settle on the ground before fading.
 		var settle := 1.12 if victim.has_meta("foot_soldier") else 1.4
 		fall.tween_interval(1.5 if victim.has_meta("siege") or victim.has_meta("queen") else settle)
-		var meshes := victim.find_children("*","MeshInstance3D",true,false)
 		fall.tween_method(func(fade: float):
-			for mesh in meshes:
+			# A lighting change during the fall can swap the victim's equipment.
+			for mesh in victim.find_children("*","GeometryInstance3D",true,false):
 				mesh.transparency = fade
+			if victim.has_meta("night_piece"):
+				victim.get_meta("night_piece").opacity = 1.-fade
 		,0.,1.,.23)
 		await fall.finished
 		if flight.is_valid():

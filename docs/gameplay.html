@@ -92,19 +92,25 @@
 <p>The squares light up in order from the piece to its destination. A gold pulse follows the path, pauses on the mint-green landing square, then repeats. Knights trace an L. You can still play any legal move, and your clock keeps running in timed games.</p>
 
 <h3>Move evaluation and review</h3>
-<p><strong>Evaluate my moves</strong> is off by default. Enable it in computer game setup or in the sidebar during play. After you move, your grade appears below the board and beside the move in the history. Your saved game keeps the setting and completed grades. Undo removes the grade with its move.</p>
+<p>In <strong>Local player</strong> and <strong>Computer</strong> games, Stockfish automatically grades completed moves in the background while you think. The computer’s replies and hints take priority. By default, grades stay hidden until the game ends.</p>
 
-<p>After a <strong>Local player</strong> or <strong>Computer</strong> match, the sidebar opens and Stockfish reviews both sides, even with <strong>Evaluate my moves</strong> off. In a campaign, choose <strong>Review game</strong> or open a saved win. The breakdown shows how many moves earned each grade for White, Black and both sides combined. The counts update as analysis runs and cover the whole game while you browse. Click a move or press <code>←</code> or <code>→</code> to see its grade below the board.</p>
+<p>To see your own grades during a <strong>Computer</strong> game, turn on <strong>Evaluate my moves</strong> in setup or the sidebar. Both clocks pause while Stockfish grades your move during the animation. Your grades appear below the board and beside your moves in the history. Your saved game keeps the setting and your live grades. Undo removes the grade with its move.</p>
+
+<p>When the game ends, the sidebar opens with the grades earned so far. Stockfish finishes grading the remaining moves, giving priority to the move you’re viewing.</p>
+
+<p>Stockfish also grades moves in the background during campaign games. Grades and position evaluations stay hidden until you choose <strong>Review game</strong> after the match. You can also open a saved win from the campaign progress window.</p>
+
+<p>The breakdown shows how many moves earned each grade for White, Black and both sides combined. The counts update as analysis runs and cover the whole game while you browse. Click a move or press <code>←</code> or <code>→</code> to see its grade below the board.</p>
 
 <p>The evaluation bar on the left follows the position you’re reviewing, including the starting position. A positive score favors White and a negative score favors Black. Scores are in pawns. <strong>+M</strong> or <strong>−M</strong> means White or Black has a forced mate. The bar flips with the board. Use <strong>Show eval bar</strong> in the review sidebar to hide it. It starts on and remembers your choice.</p>
 <p>A gold book marks a <strong>Book move</strong> for either side while the moves match a line in <strong>Computer opening</strong>, excluding the Wayward Queen Attack. For example, <strong>1. e4 e5</strong> earns two books. <strong>2. Qh5</strong> leaves the book. This works even with <strong>No preference</strong> selected or <strong>Show opening</strong> off.</p>
-<p>For other moves, Stockfish compares the move with its first choice from the same position, without the opponent's Elo limit. Live reviews run during move animations with both clocks paused. Each move gets one grade.</p>
+<p>For other moves, Stockfish compares what you played with its first choice from the same position. Background and postgame analysis use the same full-strength searches of 300 ms each. Stockfish can reuse a completed hint search if it had at least 300 ms at full strength. Each move gets one grade.</p>
 <ul>
 <li><strong>Brilliant (!!)</strong> rewards a sound sacrifice. The move newly offers a knight, bishop, rook or queen for a net loss of at least two pawns after captures and recaptures on that square. The opponent can decline. The move must be within 0.2 pawns of the best evaluation and leave the player no worse than half a pawn behind. Another move winning by at least three pawns rules out Brilliant.</li>
 <li><strong>Best (★)</strong> marks Stockfish’s first choice when it doesn’t qualify as Brilliant.</li>
 <li><strong>Good move (✓)</strong> loses less than one pawn of evaluation. A <strong>Mistake (?)</strong> loses one to under two pawns. A <strong>Blunder (??)</strong> loses two or more.</li>
 </ul>
-<p>These grades are estimates from short searches. The review prioritizes the selected move and keeps grades earned during play.</p>
+<p>These grades are estimates from short searches.</p>
 
 <h3>Opening names</h3>
 <p><strong>Show opening</strong> is on by default. You can turn it off in single-game setup or in the sidebar during any game, including a campaign. The game checks the position you’re viewing against its offline opening list, regardless of move order. For example, <strong>1. d4 d5</strong> shows <strong>Queen’s Pawn Game</strong>, <strong>2. c4</strong> changes it to <strong>Queen’s Gambit</strong>, and <strong>2...c6</strong> changes it to <strong>Slav Defense</strong>.</p>
@@ -112,4 +118,4 @@
 <p>If a position has no entry, the last recognized name stays on screen. After four turns without a name change, counting each player's move, it fades out over two seconds. A new opening or variation brings it back immediately. Queued premoves temporarily take its place.</p>
 
 <h3>Offline play</h3>
-<p>The standalone game works offline. The first time Warbanner Chess needs Stockfish for an opponent, history hint or postgame review, it checks the bundled Stockfish 19 archive and unpacks the engine, authors and license into <code>%APPDATA%\Godot\app_userdata\Warbanner Chess\stockfish-19</code>. Stockfish runs as a separate process.</p>
+<p>The standalone game works offline. The first time Warbanner Chess needs Stockfish for an opponent, hint or move analysis, it checks the bundled Stockfish 19 archive and unpacks the engine, authors and license into <code>%APPDATA%\Godot\app_userdata\Warbanner Chess\stockfish-19</code>. Stockfish runs as a separate process.</p>

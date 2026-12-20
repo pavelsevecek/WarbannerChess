@@ -123,6 +123,7 @@ func test_timed_game() -> void:
 	host._view_history(1)
 	verify(host.in_history() and not host.can_hint() and not host.can_play_from_here(),"review without assistance")
 	verify(not host.can_show_eval_bar() and not host.history_hint.searching,"no evaluation bar in LAN history")
+	verify(host._review_position==null and host._next_review==0,"no background grading in LAN games")
 	move(guest,"g1f3")
 	await expect_line("e2e4 e7e5 g1f3")
 	host._action("latest")

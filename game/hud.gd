@@ -1529,7 +1529,10 @@ func _campaign_actions(at: Vector2, setup: bool, finished: bool, won: bool) -> v
 		right.position.x -= 234
 	if playing:
 		_button(left,"main_menu","Main menu",complete)
-		_button(right,"cancel","Review game" if finished else "Return to game",not finished)
+		if finished:
+			_button(right,"campaign_review","Review game")
+		else:
+			_button(right,"cancel","Return to game",true)
 	else:
 		_button(left,"cancel","Back")
 		_button(right,"new_campaign","New campaign",complete)

@@ -24,7 +24,7 @@ Your first win is provisional. Choose **Play second game** to continue, even aft
 
 Campaign opponents choose their moves at the campaign difficulty from the first turn. Your **Computer opening** preference only applies to single games.
 
-The target starts at 400 Elo and rises by 100 points per section. The final section starts at 2400 and reaches 2500 in game 210. Ratings are estimates. Every campaign opponent takes mate in one when available. **Undo is disabled** throughout the campaign. Hints and move grades are unavailable during play, including when you browse earlier moves.
+The target starts at 400 Elo and rises by 100 points per section. The final section starts at 2400 and reaches 2500 in game 210. Ratings are estimates. Every campaign opponent takes mate in one when available. **Undo is disabled** throughout the campaign. Hints are unavailable during play, even when you browse earlier moves.
 
 Below Stockfish's 1320 minimum, opponents choose from a wider pool of moves and avoid allowing mate in one whenever a defense exists. After you capture a piece, their chance of prioritizing a legal recapture rises from about 45% at 400 Elo to about 90% just below 1320 Elo. They can still choose to recapture during normal play. Below 800 Elo, opponents also mix in random moves.
 
@@ -34,7 +34,9 @@ Open **Campaign** in the sidebar to pause the clocks and see your progress. Gree
 
 Click an **underlined game number** to review a previous win, even after restarting Warbanner Chess. The board opens at the final position with the move history visible. Choose **Back to campaign** to return to the progress window. Your current game or challenge stays paused while you review. Skipped games and wins from older saves without move records have no replay.
 
-After a campaign game or challenge, choose **Review game** to have Stockfish analyze both sides without the opponent's Elo limit. Click a move in the history or press ← or → to see its grade below the board. Stockfish prioritizes the selected move. To see what Stockfish would have played instead, step back one move with ← and press **H** or click **Hint**. You can return to **Campaign** and move on at any time.
+Stockfish grades both sides in the background while you think, without the opponent’s Elo limit. Grades and position evaluations stay hidden until you choose **Review game** after a campaign game or challenge. Stockfish then finishes any remaining analysis, giving priority to the selected move.
+
+Click a move in the history or press ← or → to see its grade below the board. To see what Stockfish would have played instead, step back one move with ← and press **H** or click **Hint**. You can return to **Campaign** and move on at any time.
 
 ## Saving and resuming
 

@@ -172,7 +172,8 @@ func test_settings() -> void:
 	verify(not table.show_coordinates,"restore hidden coordinates before the first move")
 	verify(table.stage.environment=="desert","restore desert before the first move")
 	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="eastern","restore mixed armies before the first move")
-	verify(table.stage.night and table.stage.torches.visible,"restore night before the first move")
+	verify(table.stage.night and table.stage.pieces[8].has_meta("night_piece")
+		and table.stage.pieces[56].has_meta("night_piece"),"restore both armies' night equipment before the first move")
 	verify(not table.sound and not table.menu_music.playing,"restore mute before menu music starts")
 	verify(table.music_volume==0 and table.effects_volume==47,"master mute preserves both levels")
 	verify(table.menu_computer and table.menu_color==-1 and table.menu_level==3

@@ -137,7 +137,10 @@ var _grade := ""
 var _ungraded: Array[int] = []
 var analyzing: bool:
 	get: return not _ungraded.is_empty()
+var _review_engine := Stockfish.new()
 var _review_position: Chess
+var _next_review := 0
+var _background_failed := false
 var _analysis_failures := 0
 var preparing := Thread.new()
 var _starting_game := false
@@ -337,6 +340,7 @@ func _exit_tree() -> void:
 	if preparing.is_started():
 		preparing.wait_to_finish()
 	history_hint.clear()
+	_review_engine.close()
 	engine.close()
 
 
@@ -353,6 +357,7 @@ func in_history() -> bool:
 
 
 func allows_analysis() -> bool:
+	# Campaign grading runs privately until the player opens the review.
 	return not puzzle and not in_lan and (not in_campaign or (not game.result.is_empty() and not _campaign_review_pending))
 
 
@@ -361,6 +366,8 @@ func can_show_eval_bar() -> bool:
 
 
 func review_score() -> Variant:
+	if not allows_analysis():
+		return null
 	# Scores are always from White's perspective. A resignation or a lost clock
 	# still leaves a playable position, unlike mate or a drawn board.
 	if not in_history() and not game.result.is_empty():
@@ -481,6 +488,8 @@ func can_hint() -> bool:
 
 func _prepare_hint(state: Chess) -> void:
 	if not in_campaign and computer_side!=0 and state.turn!=computer_side and state.result.is_empty():
+		if _review_position:
+			_cancel_review()
 		_hint_position = state
 
 
@@ -502,7 +511,7 @@ func can_undo() -> bool:
 
 
 func _prepare_engine() -> bool:
-	# Local history hints and postgame analysis can request the same unpack.
+	# Hints and move grading can request the same unpack in local games.
 	return preparing.is_started() or preparing.start(Stockfish.executable)==OK
 
 
@@ -528,10 +537,18 @@ func _process(delta: float) -> void:
 				_start_game(path)
 		else:
 			engine.path = path
+			_background_failed = path.is_empty()
 	if not preparing.is_started():
-		history_hint.poll(engine.path)
-		if analyzing:
+		if history_hint.searching:
+			if _review_position and (history_hint.pending or game.result.is_empty()):
+				_cancel_review()
+			history_hint.poll(engine.path)
+			if not history_hint.searching and not history_hint.failed:
+				_background_failed = false
+		if analyzing and not history_hint.pending:
 			_poll_analysis()
+		elif _next_review<game.history.size() and (game.result.is_empty() or _campaign_review_pending):
+			_poll_background()
 	# Choosing a promotion for a premove mustn't stop the opponent's clock or search.
 	if not _hint_position:
 		if busy or (hud.board_blocked and hud.modal!="promote") or not computer_turn():
@@ -559,6 +576,7 @@ func _process(delta: float) -> void:
 	elif not move.is_empty():
 		if _hint_position:
 			_cached_hint = move
+			_background_failed = false
 			_hint_position = null
 		else:
 			execute(move)
@@ -658,7 +676,7 @@ func _campaign_action(key: String) -> void:
 			challenge_target = index
 			challenge_from_setup = setup
 			hud.modal = "challenge"
-	elif key=="cancel":
+	elif key in ["cancel","campaign_review"]:
 		engine_missing = false
 		if setup and campaign:
 			hud.modal = "campaign"
@@ -666,7 +684,7 @@ func _campaign_action(key: String) -> void:
 			hud.modal = _campaign_origin
 			if hud.modal=="" and game.result.is_empty():
 				clock.start()
-			elif _campaign_review_pending:
+			elif key=="campaign_review" and _campaign_review_pending:
 				_start_analysis()
 	elif key=="campaign_play":
 		if setup or (campaign.wins<Campaign.TOTAL and (not in_campaign or not game.result.is_empty())):
@@ -971,10 +989,17 @@ func _finish_game() -> void:
 		lan.close()
 	elif in_campaign:
 		_show_progress = true
-		# Wait for Review game so advancing or retrying skips the searches.
+		# Keep grading behind the results screen without revealing the scores.
 		_campaign_review_pending = true
 	else:
 		_start_analysis()
+
+
+func _cached_review(index: int) -> String:
+	var entry := game.history[index]
+	if not entry.has("review_grade") and OpeningBook.is_book_move(game,index):
+		entry.review_grade = Stockfish.BOOK
+	return entry.get("review_grade","")
 
 
 func _start_analysis(open_panel := true) -> void:
@@ -986,29 +1011,81 @@ func _start_analysis(open_panel := true) -> void:
 		var entry := game.history[i]
 		if entry.get("grade") in Stockfish.GRADES:
 			continue
-		if OpeningBook.is_book_move(game,i):
-			entry.grade = Stockfish.BOOK
+		var grade := _cached_review(i)
+		if not grade.is_empty():
+			entry.grade = grade
 			entry.postgame = true
 		else:
 			_ungraded.append(i)
-	if analyzing and engine.path.is_empty():
+	if not analyzing:
+		_cancel_review()
+	elif engine.path.is_empty():
 		_prepare_engine()
 	_prepare_review_eval()
+
+
+func _cancel_review() -> void:
+	_review_position = null
+	_review_engine.close()
 
 
 func _stop_analysis() -> void:
 	_campaign_review_pending = false
 	_ungraded.clear()
-	_review_position = null
+	_cancel_review()
+	_next_review = 0
+	_background_failed = false
 	_analysis_failures = 0
 	engine.close()
 
 
-func _record_grade(entry: Dictionary, grade: String) -> void:
-	entry.grade = grade
+func _record_score(entry: Dictionary, grade: String, source: Stockfish) -> void:
 	# poll_grade finishes with the score of the played move, from the mover's side.
-	if grade!=Stockfish.BOOK and grade!=Stockfish.UNAVAILABLE and engine.score!=null:
-		entry.eval_cp = engine.score*entry.turn
+	if grade!=Stockfish.BOOK and grade!=Stockfish.UNAVAILABLE and source.score!=null:
+		entry.eval_cp = source.score*entry.turn
+
+
+func _poll_review(index: int) -> String:
+	if not _review_position:
+		_review_position = Chess.new(game,index)
+		_review_engine.path = engine.path
+	var entry := game.history[index]
+	var grade := _review_engine.poll_grade(_review_position,entry.move,entry.get("review_hint",{}))
+	if not grade.is_empty():
+		_review_position = null
+		if grade!=Stockfish.UNAVAILABLE:
+			# Keep the result with this exact move, out of live labels and autosaves.
+			entry.review_grade = grade
+			entry.erase("review_hint")
+			_record_score(entry,grade,_review_engine)
+	return grade
+
+
+func _poll_background() -> void:
+	if not started or puzzle or in_lan:
+		return
+	if _background_failed or computer_turn() or _hint_position or history_hint.searching:
+		return
+	if not _review_position:
+		if busy or (hud.board_blocked and not _campaign_review_pending):
+			return
+		# Walk the committed line once, including moves restored from a save.
+		while _next_review<game.history.size():
+			if game.history[_next_review].get("grade") not in Stockfish.GRADES and _cached_review(_next_review).is_empty():
+				break
+			_next_review += 1
+		if _next_review==game.history.size():
+			return
+		if engine.path.is_empty():
+			_background_failed = not _prepare_engine()
+			return
+	var grade := _poll_review(_next_review)
+	if grade==Stockfish.UNAVAILABLE:
+		# Wait for a successful hint or postgame review before trying again.
+		_background_failed = true
+		_cancel_review()
+	elif not grade.is_empty():
+		_next_review += 1
 
 
 func _poll_analysis() -> void:
@@ -1017,18 +1094,18 @@ func _poll_analysis() -> void:
 	if engine.path.is_empty():
 		_stop_analysis()
 		return
-	if not _review_position:
-		var index: int = view_ply-1 if _ungraded.has(view_ply-1) else _ungraded.back()
-		_review_position = Chess.new(game,index)
-	var idx := _review_position.history.size()
-	var entry := game.history[idx]
-	var grade := engine.poll_grade(_review_position,entry.move)
+	var idx: int
+	if _review_position:
+		idx = _review_position.history.size()
+	else:
+		idx = view_ply-1 if _ungraded.has(view_ply-1) else _ungraded.back()
+	var grade := _poll_review(idx)
 	if grade.is_empty():
 		return
-	_record_grade(entry,grade)
+	var entry := game.history[idx]
+	entry.grade = grade
 	entry.postgame = true
 	_ungraded.erase(idx)
-	_review_position = null
 	# A broken executable should not be relaunched for every remaining move.
 	_analysis_failures = _analysis_failures+1 if grade==Stockfish.UNAVAILABLE else 0
 	if _ungraded.is_empty() or _analysis_failures>=2:
@@ -1345,10 +1422,10 @@ func _submit(move: Dictionary) -> void:
 		_update_input_position()
 
 
-func _review_move(move: Dictionary) -> void:
+func _review_move(move: Dictionary, hint: Dictionary) -> void:
 	reviewing = true
 	while _grade.is_empty():
-		_grade = engine.poll_grade(game,move)
+		_grade = engine.poll_grade(game,move,hint)
 		if _grade.is_empty():
 			await get_tree().process_frame
 	reviewing = false
@@ -1400,7 +1477,12 @@ func _play_move(move: Dictionary) -> void:
 	if busy or not game.result.is_empty() or not game.moves.has(move) or (not in_lan and _tick_clock()):
 		return
 	clock.finish_move(game.turn)
+	var hint := engine.review_hint(_cached_hint)
 	_clear_hint()
+	# Yield immediately to a live grade or the computer's reply. In local play
+	# an earlier committed move can finish grading during the animation.
+	if computer_side!=0 and _review_position:
+		_cancel_review()
 	busy = true
 	# Lock in the accepted move even if the app closes during the animation.
 	_after_move = Chess.new(game)
@@ -1416,7 +1498,7 @@ func _play_move(move: Dictionary) -> void:
 		# Analyze the reply during the animation without advancing the live board.
 		_prepare_hint(_after_move)
 	elif grade_move and _grade.is_empty():
-		_review_move(move)
+		_review_move(move,hint)
 	if live:
 		await stage.perform(move)
 	while reviewing:
@@ -1424,7 +1506,10 @@ func _play_move(move: Dictionary) -> void:
 	game.play(move)
 	_after_move = null
 	if not _grade.is_empty():
-		_record_grade(game.history.back(),_grade)
+		game.history.back().grade = _grade
+		_record_score(game.history.back(),_grade,engine)
+	elif not hint.is_empty():
+		game.history.back().review_hint = hint
 	busy = false
 	if live:
 		view_ply = game.history.size()
@@ -1654,6 +1739,7 @@ func _action(key: String) -> void:
 			if can_undo():
 				clock.pause()
 				_clear_hint()
+				_cancel_review()
 				if not game.result.is_empty():
 					_stop_analysis()
 					# Only live grades belong in a resumed match and its autosave.
@@ -1667,6 +1753,7 @@ func _action(key: String) -> void:
 					clock.undo(game.turn)
 					if game.turn!=computer_side:
 						break
+				_next_review = mini(_next_review,game.history.size())
 				_save()
 				_refresh()
 				clock.start()

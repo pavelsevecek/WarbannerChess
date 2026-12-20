@@ -168,6 +168,7 @@ func test_resume() -> void:
 	table._action("undo")
 	table._view_history(1)
 	verify(table.view_ply==3 and table.hint_move.is_empty(),"No history, undo or stale hint")
+	verify(table._review_position==null and table._next_review==0,"No background grading in puzzles")
 	await move("d6e7")
 	table.sound = true
 	await move("e7e8q")

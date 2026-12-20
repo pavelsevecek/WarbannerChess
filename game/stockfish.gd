@@ -43,6 +43,7 @@ var _process_info := {}
 var _pipe: FileAccess
 var _buffer := ""
 var _deadline := 0
+var _search_ms := 0
 var _review_deadline := 0
 var _best_score: Variant = null
 var _review_alternatives := ""
@@ -185,15 +186,28 @@ func _finish_grade(result: String) -> String:
 	return result
 
 
-# Start unrestricted. A second search scores either the played move or,
-# for a winning sacrifice, the best alternative. Both start on the mover's turn.
-func poll_grade(game: Chess, move: Dictionary) -> String:
+# Only a completed full-strength hint can replace the unrestricted search.
+# Short clocks can cut a hint below the normal review budget.
+func review_hint(move: Dictionary) -> Dictionary:
+	if _state!=State.IDLE or _level!=HINT or _search_ms<REVIEW.ms or score==null or move.is_empty():
+		return {}
+	return {"move":move, "score":score}
+
+
+# A second search scores either the played move or, for a winning sacrifice,
+# the best alternative. Both searches start on the mover's turn.
+func poll_grade(game: Chess, move: Dictionary, hint := {}) -> String:
+	var choice := {}
 	if _review_deadline==0:
 		_review_deadline = Time.get_ticks_msec()+2500
-	var search_moves := _review_alternatives
-	if _best_score!=null and search_moves.is_empty():
-		search_moves = Chess.uci(move)
-	var choice := poll_move(game,REVIEW,null,search_moves)
+		if not hint.is_empty():
+			choice = hint.move
+			score = hint.score
+	if choice.is_empty():
+		var search_moves := _review_alternatives
+		if _best_score!=null and search_moves.is_empty():
+			search_moves = Chess.uci(move)
+		choice = poll_move(game,REVIEW,null,search_moves)
 	if not error.is_empty() or Time.get_ticks_msec()>=_review_deadline:
 		# An optional search for alternatives can fail after Best was confirmed.
 		var confirmed: Variant = _best_score if not _review_alternatives.is_empty() else null
@@ -303,6 +317,7 @@ func _search(game: Chess, clock: MatchClock, search_moves: String) -> void:
 			var target := floori(left/30.+clock.increment_ms*.8)
 			budget = clampi(mini(target,left-100),1,budget)
 		var restrict := " searchmoves "+search_moves if not search_moves.is_empty() else ""
+		_search_ms = budget
 		_send("go movetime %d" % budget+restrict)
 	_state = State.SEARCHING
 

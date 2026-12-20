@@ -77,6 +77,7 @@ func verify_piece_sets(white: String, black: String) -> void:
 			"visible "+prefix+role+" on "+Chess.square_name(sq))
 		verify(model.has_meta("archer")==(absi(board[sq])==Chess.BISHOP and army in ARCHER_ARMIES),
 			"archer assignment on "+Chess.square_name(sq))
+		verify(model.has_meta("night_piece")==stage.night,"lighting on "+Chess.square_name(sq))
 
 
 func verify_poses(mated_side := 0, playing := false) -> void:
@@ -546,16 +547,68 @@ func test_lighting() -> void:
 		"hiding coordinates preserves the current selection and keeps Visuals open")
 	var daylight := stage.key.light_energy
 	var pawn: Node3D = stage.pieces[12]
+	var glove := pawn.find_child("LeftGauntlet",true,false) as MeshInstance3D
+	var day_mesh := glove.mesh
+	var bracer := stage.pieces[1].find_child("LeftRiderVambrace",true,false) as MeshInstance3D
+	var mounted_mesh := bracer.mesh if bracer else null
 	click_button("night")
-	verify(stage.night and stage.key.light_energy<daylight,"night softens the main light")
+	verify(stage.night and not stage.key.visible and not stage.rim.visible,"night disables the daylight rig")
+	verify(stage.find_children("*","OmniLight3D",true,false).size()==stage.pieces.size(),
+		"no fixed lights around the board")
+	for model: Node3D in stage.pieces.values():
+		var lights := model.find_children("*","OmniLight3D",true,false)
+		verify(lights.size()==1 and lights[0].is_visible_in_tree() and lights[0].light_energy>0.,
+			"one light on "+model.scene_file_path)
+		var mount: Node3D = model.get_meta("night_piece")
+		if model.has_meta("archer") or model.has_meta("camel") or model.has_meta("shot"):
+			var spent := 37.
+			if model.has_meta("shot"):
+				verify(mount.get_parent()==model.get_meta("shot") and mount.has_node("WeaponFire")
+					and not mount.has_node("Lantern"),"the siege projectile carries the fire")
+				spent = Stage.BOLT_SPENT+1. if model.has_meta("ballista") else Stage.STONE_SPENT+1.
+			else:
+				verify(mount.get_parent().name=="FlightArrow" and mount.has_node("Flame"),
+					"fire travels with the arrow")
+			var player: AnimationPlayer = model.get_node("AnimationPlayer")
+			player.play("attack",0.)
+			player.seek(spent/30.,true)
+			player.pause()
+			await process_frame
+			await process_frame
+			verify(not lights[0].is_visible_in_tree(),"spent projectile goes dark during reload")
+			player.play("idle",0.)
+			player.advance(0.)
+			await process_frame
+			await process_frame
+			verify(lights[0].is_visible_in_tree(),"fresh projectile is lit")
+		elif model.has_meta("mounted") or model.has_meta("foot_soldier"):
+			verify(mount.get_parent().name.ends_with("Gauntlet") and mount.has_node("Torch")
+				and mount.has_node("Flame"),"a lit torch in the free hand")
+		elif model.has_meta("siege"):
+			verify(mount.has_node("Lantern") and mount.has_node("Panes"),"lantern on the siege engine")
+		else:
+			var weapon := "Scepter" if model.has_meta("king") else "BattleStaff"
+			if model.has_meta("queen"):
+				weapon = "BattleAxe" if model.has_meta("battle_axe") else "Greatsword"
+			var fire := mount.get_node_or_null("WeaponFire") as MultiMeshInstance3D
+			verify(mount.get_parent().name==weapon and fire!=null and fire.multimesh.instance_count>0
+				and not mount.has_node("Gem"),"fire follows the "+weapon)
+			if weapon=="Greatsword":
+				verify(not model.find_child("BackScabbard",true,false).visible,"exposed blade at night")
+	verify((glove.mesh==day_mesh)==(white_set=="japanese"),"remove the pawn's shield where present")
+	if bracer:
+		verify((bracer.mesh==mounted_mesh)==(white_set=="japanese"),"remove the rider's shield where present")
+	var torch: Node3D = pawn.get_meta("night_piece")
 	var camera := stage.camera.transform
 	const SCENERY := {"desert":"Palms","tundra":"Slate","coast":"Debris","castle":"Fortress",
 		"volcanic":"TemplePaths","garden":"Palace","forest":"Meadow"}
 	for landscape in SCENERY:
 		click_button("environment_"+landscape)
-		verify(stage.environment==landscape and stage.night and stage.torches.visible
+		verify(stage.environment==landscape and stage.night and torch.is_visible_in_tree()
 			and stage.camera.transform==camera and stage.pieces[12]==pawn and table.selected==12,
 			"switch to "+landscape+" at night without resetting the view or selection")
+		for light in stage.find_children("*","Light3D",true,false):
+			verify(not light.shadow_enabled,"no shadow maps at night in "+landscape)
 		for name in SCENERY:
 			verify(stage.find_child(SCENERY[name],true,false).visible==(landscape==name),
 				"visibility of "+SCENERY[name]+" in "+landscape)
@@ -578,36 +631,15 @@ func test_lighting() -> void:
 			var hall := stage.find_child("Temple"+side,true,false) as MeshInstance3D
 			verify(grove.visible==hall.visible and (landscape=="volcanic" or not grove.visible),
 				"cedars follow the "+side+" wall in "+landscape)
-		var lanterns: bool = landscape in ["garden","volcanic"]
-		verify(stage.torches.flames[0].visible!=lanterns
-			and stage.torches.fixtures[0].mesh.get_surface_count()==(2 if lanterns else 1),
-			"swap between lanterns and fire baskets in "+landscape)
-	verify(stage.torches.visible and stage.torches.lights.size()==12,"torchlight on all four sides")
-	var armor: MeshInstance3D = pawn.find_children("*","MeshInstance3D",true,false)[0]
-	var origins := PackedVector3Array()
-	for light in stage.torches.lights:
-		verify(light.shadow_enabled and light.shadow_blur>1. and (light.shadow_caster_mask & armor.layers)!=0,
-			"each torch casts soft piece shadows")
-		origins.append(light.position)
-	stage.torches._process(.17)
-	for i in origins.size():
-		var light := stage.torches.lights[i]
-		verify(light.position!=origins[i] and light.position.distance_to(origins[i])<.13,
-			"shadow source moves within its flame")
-		verify((light.shadow_caster_mask & stage.torches.fixtures[i].layers)==0,"basket does not block torchlight")
-	for edge in [Vector3.LEFT,Vector3.RIGHT,Vector3.FORWARD,Vector3.BACK]:
-		var count := 0
-		for fixture in stage.torches.fixtures:
-			if fixture.position.dot(edge)>4. and fixture.is_visible_in_tree():
-				count += 1
-		verify(count==3,"three visible torches on edge "+str(edge))
-		stage.torches.frame(edge*26.+Vector3.UP*6.6)
-		for fixture in stage.torches.fixtures:
-			verify(fixture.visible==(fixture.position.dot(edge)<4.),"only the near row fades at low angles")
-		stage.torches.frame(stage.camera.position)
 	click_button("day")
-	verify(not stage.night and stage.key.light_energy==daylight and not stage.torches.visible,
-		"day restores sunlight and hides the torches")
+	verify(not stage.night and stage.key.visible and stage.rim.visible and stage.key.shadow_enabled
+		and stage.key.light_energy==daylight,"day restores sunlight")
+	verify(glove.mesh==day_mesh and stage.find_children("*","OmniLight3D",true,false).is_empty(),
+		"day restores shields and removes the piece lights")
+	if bracer:
+		verify(bracer.mesh==mounted_mesh,"day restores the rider's original bracer")
+	for scabbard in stage.find_children("BackScabbard","Node3D",true,false):
+		verify(scabbard.visible,"day restores the queen's scabbard")
 	click_button("cancel")
 	await process_frame
 	await process_frame
@@ -789,6 +821,7 @@ func setup(position: Dictionary) -> void:
 
 func test_instant_moves() -> void:
 	var stage: Stage = table.stage
+	stage.night = true
 	table.animation_slider = table.ANIMATION_OFF
 	contacts.clear()
 	for line in ["e2e4 a7a5 e4e5 d7d5 e5d6", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 e1g1",
@@ -811,6 +844,7 @@ func test_instant_moves() -> void:
 	verify_poses()
 	table.animation_slider = 1.
 	verify_poses()
+	stage.night = false
 
 
 func test_battle_axe(model: Node3D, player: AnimationPlayer) -> void:
