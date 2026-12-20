@@ -14,6 +14,7 @@ The 3D scene renders at native resolution up to 2.3 million pixels (1920 × 1200
 $godot = $env:GODOT
 & $godot --headless --path . --import | Out-Host
 & $godot --headless --path . --script tests/rules.gd
+& $godot --headless --path . --script tests/mate_patterns.gd
 & $godot --headless --path . --script tests/puzzle_book.gd
 & $godot --headless --path . --script tests/puzzle_data.gd
 & $godot --headless --path . --script tests/puzzles.gd
@@ -39,5 +40,7 @@ The rules and gameplay tests cover the army combinations, animation clips, picki
 The LAN tests use TCP loopback. The connection test checks the version handshake, partial messages, timeouts and disconnects. The gameplay test needs port 42851 free. It runs two boards at different animation speeds and checks side assignment, premoves, underpromotion, invalid moves, clock increments, resignation, checkmate, timeout, disconnects and restoration of a suspended game.
 
 The puzzle tests check filters, daily selection, rating, streaks and saved progress. They replay all 10,000 solutions, check for duplicate positions and verify the balance of colors and difficulty levels. The menu and board test covers automatic replies, hints, retries, alternate mates, underpromotion and returning to a timed match.
+
+The mate tests check all 29 patterns for both colors. The puzzle replay compares the name shown on each final board with its Lichess mate tags. Any one of several tags can match. Two puzzles, `098RM` and `03PJo`, have two-bishop tags even though the bishop on c1 plays no part in the mate. The game leaves those positions unnamed.
 
 [Back to Warbanner Chess](../README.md)

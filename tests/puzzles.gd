@@ -178,14 +178,26 @@ func test_resume() -> void:
 	await move("e7e8n")
 	verify(table.puzzle.solved and table.puzzles.rating==rating and table.puzzles.streak==0,
 		"Underpromotion completes the puzzle without rating a retry")
-	# Two legal mates. The player can choose either.
-	table._start_puzzle(["mates","7k/5K2/6Q1/8/8/1p6/8/8 b - - 0 1","b3b2 g6g7",1000,"mateIn1"])
+	# The recorded solution is Qxh8#, but Qf7# traps the king between its rook and pawn.
+	table._start_puzzle(["mates","4Q1kr/8/5Bpp/8/8/8/8/2K5 b - - 1 20","g8h7 e8h8",1000,"mateIn1"])
 	await click("hint")
 	verify(table.puzzles.rating<rating,"Revealing the first hint ends the rated attempt")
-	await move("g6h6")
+	var hud = table.hud
+	verify(table.show_opening and hud._opening_text.is_empty(),"No named position before solving the puzzle")
+	await move("e8f7")
 	verify(table.puzzle.solved and table.game.reason=="Checkmate","Alternative mate accepted")
+	await process_frame
+	verify(hud._opening_text=="Epaulette Mate" and not hud.banner.visible,"Name the mate actually played without a banner")
+	await click("opening")
+	await process_frame
+	verify(hud._opening_text.is_empty(),"Hide named positions in puzzles")
+	await click("opening")
+	await process_frame
+	verify(hud._opening_text=="Epaulette Mate","Show the solved position again")
 	var solved_visuals: Dictionary = table._visuals()
 	await click("puzzle_replay")
+	await process_frame
+	verify(hud._opening_text.is_empty(),"Replay clears the mate name")
 	verify(table._visuals()==solved_visuals,"Replaying the same puzzle keeps its visuals")
 	table._action("cancel")
 	verify(table.hud.modal=="puzzles" and FileAccess.get_file_as_string(path)==original,

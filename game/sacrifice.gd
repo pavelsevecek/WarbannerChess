@@ -11,26 +11,32 @@ static func _gain(move: Dictionary) -> int:
 	return VALUE[absi(move.captured)]+promotion
 
 
-# Can the side to move gain at least 'needed' by exchanging on this square?
+# Can the side to move gain at least 'needed' by exchanging on this square
+# (or any square for the first capture if target is -1)?
 # Either side may stop. A recapture only refutes the gain if it takes back
 # more than the surplus, even after the next round of captures.
 static func _can_gain(game: Chess, target: int, needed: int) -> bool:
 	for capture in game.moves:
-		if capture.capture!=target:
+		if target>=0 and capture.capture!=target:
 			continue
 		var surplus := _gain(capture)-needed
 		if surplus<0:
 			continue
 		var reply := Chess.new(game)
 		reply.advance(capture)
-		if not reply.threatened(target,reply.turn):
+		if not reply.threatened(capture.to,reply.turn):
 			return true
 		# Even an insufficient-material draw can be an even exchange if
 		# the king defends the last minor piece.
 		reply.moves = reply.legal_moves()
-		if not _can_gain(reply,target,surplus+1):
+		if not _can_gain(reply,capture.to,surplus+1):
 			return true
 	return false
+
+
+# Unlike a new sacrifice, a blunder can leave an existing threat unanswered.
+static func loses_material(after: Chess, move: Dictionary, minimum: int) -> bool:
+	return after.result.is_empty() and _can_gain(after,-1,minimum+_gain(move))
 
 
 static func is_sacrifice(game: Chess, move: Dictionary) -> bool:

@@ -397,7 +397,7 @@ func _setup(x: float, cx: float) -> void:
 		_text("Click or drag to move.",Vector2(cx,409),17,PALE,sans,true)
 		_text("Press F to flip the board.",Vector2(cx,433),17,PALE,sans,true)
 		_text("Press F2 to toggle debug mode.",Vector2(cx,457),17,PALE,sans,true)
-	_toggle(x,478,"opening","Show opening",table.menu_show_opening)
+	_toggle(x,478,"opening","Show named positions",table.menu_show_opening)
 	var can_return: bool = table.started or not game.history.is_empty()
 	var bottom := size.y-FOOTER_HEIGHT
 	var start_y := bottom-92 if can_return else bottom-84
@@ -513,7 +513,7 @@ func _ledger(x: float) -> void:
 		if table.can_show_eval_bar():
 			_toggle(x,y,"eval_bar","Show eval bar",table.show_eval_bar)
 			y += 34
-		_toggle(x,y,"opening","Show opening",table.show_opening)
+		_toggle(x,y,"opening","Show named positions",table.show_opening)
 		top = y+52
 	_section(x,top,"MOVE HISTORY")
 	_text("#",Vector2(x+51,top+30),15,MUTED,sans,true)
@@ -574,6 +574,11 @@ func _premoves(board_width: float) -> void:
 
 
 func _advance_opening(delta: float) -> void:
+	# Keep the mate visible while its position is on the board.
+	if game.reason=="Checkmate" and not table.in_history():
+		_opening_text = table.mate_name()
+		_opening_fade = 0.
+		return
 	var label: String = table.opening_name()
 	if label!=_opening_text or label.is_empty() or game.history[table.view_ply-1].opening_age<OPENING_HOLD_MOVES:
 		_opening_fade = 0.
@@ -1305,7 +1310,7 @@ func _puzzle_sidebar(x: float, puzzle: Puzzle) -> void:
 	if puzzle.change:
 		points += "  (%+d)" % puzzle.change
 	for i in 3:
-		var y := 465+i*32
+		var y := 460+i*26
 		_text(["Puzzle rating","Streak","Best streak"][i],Vector2(x+31,y),17,MUTED,sans)
 		var value: String = [points,str(book.streak),str(book.best)][i]
 		_text(value,Vector2(x+WIDTH-31-sans.get_string_size(value,0,-1,18).x,y),18,PALE,sans)
@@ -1316,11 +1321,12 @@ func _puzzle_sidebar(x: float, puzzle: Puzzle) -> void:
 		explanation = "Practice complete" if puzzle.practice else "Solved on your first try"
 	elif puzzle.practice:
 		explanation = "Practice   ·   No further rating changes"
-	_text(explanation,Vector2(cx,563),16,RED if book.save_failed else GOLD,sans,true)
+	_text(explanation,Vector2(cx,541),16,RED if book.save_failed else GOLD,sans,true)
 
 	var bottom := size.y-FOOTER_HEIGHT
-	_toggle(x,bottom-262,"puzzle_auto_advance","Auto-advance",table.puzzle_auto_advance)
-	draw_line(Vector2(x+30,bottom-218),Vector2(x+WIDTH-30,bottom-218),EDGE)
+	_toggle(x,bottom-284,"opening","Show named positions",table.show_opening)
+	_toggle(x,bottom-250,"puzzle_auto_advance","Auto-advance",table.puzzle_auto_advance)
+	draw_line(Vector2(x+30,bottom-206),Vector2(x+WIDTH-30,bottom-206),EDGE)
 	var more := _puzzle_next_button(Rect2(x+28,bottom-194,278,48),puzzle)
 	if not more:
 		_text("Only puzzle in this selection",Vector2(cx,bottom-164),16,MUTED,sans,true)
@@ -1752,7 +1758,8 @@ func _draw() -> void:
 				var width := sans.get_string_size(turn,0,-1,18).x
 				_text(turn,Vector2(right-width,48),18,PALE,sans,false,5)
 		elif table.puzzle and table.puzzle.solved and stage.panel_width==0.:
-			_puzzle_next_button(Rect2(right-140,20,140,44),table.puzzle)
+			if _puzzle_next_button(Rect2(right-140,20,140,44),table.puzzle):
+				right -= 150.
 		if not table.premoves.is_empty():
 			_premoves(board_width)
 		elif table.show_opening:

@@ -13,6 +13,7 @@ const CAMPAIGN_MIN_ELO = 400
 const CAMPAIGN_MAX_ELO = 2500
 # Keep the move probabilities at a given Elo independent of the campaign range.
 const RANDOM_PLAY_ELO = 200
+const MAJOR_LOSS = 4 # A rook for a pawn, or worse.
 const HINT = {"ms":1000}
 const REVIEW = {"ms":300}
 const MATE_SCORE = 100000
@@ -39,6 +40,8 @@ var score: Variant = null
 var _state := State.OFF
 var _level := {}
 var _alternatives := PackedStringArray()
+var _random_move := false
+var _rechecking := false
 var _process_info := {}
 var _pipe: FileAccess
 var _buffer := ""
@@ -155,15 +158,18 @@ func _send(command: String) -> void:
 	_deadline = Time.get_ticks_msec()+10000
 
 
-func _configure(level: Dictionary) -> void:
-	_level = level
+func _set_strength(level: Dictionary) -> void:
 	if level.has("elo"):
 		_send("setoption name UCI_LimitStrength value true")
 		_send("setoption name UCI_Elo value %d" % maxi(MIN_ELO,level.elo))
 	else:
 		_send("setoption name UCI_LimitStrength value false")
-	# Reset both the candidate pool and search memory when switching roles.
 	_send("setoption name MultiPV value %d" % level.get("candidates",1))
+
+
+func _configure(level: Dictionary) -> void:
+	_level = level
+	_set_strength(level)
 	_send("ucinewgame")
 	_send("isready")
 	_state = State.READY
@@ -273,12 +279,6 @@ static func mate_in_one(game: Chess) -> Dictionary:
 	return {}
 
 
-static func allows_mate_in_one(game: Chess, move: Dictionary) -> bool:
-	var after := Chess.new(game)
-	after.play(move)
-	return not mate_in_one(after).is_empty()
-
-
 static func recaptures(game: Chess) -> PackedStringArray:
 	var replies := PackedStringArray()
 	if game.history.is_empty():
@@ -295,6 +295,8 @@ static func recaptures(game: Chess) -> PackedStringArray:
 func _search(game: Chess, clock: MatchClock, search_moves: String) -> void:
 	score = null
 	_alternatives.clear()
+	_random_move = false
+	_rechecking = false
 	# Replaying the full line also restores repetitions and special moves after undo.
 	var moves := game.uci_history()
 	_send("position startpos" if moves.is_empty() else "position startpos moves "+" ".join(moves))
@@ -306,6 +308,7 @@ func _search(game: Chess, clock: MatchClock, search_moves: String) -> void:
 		if _level.has("recapture_chance") and randf()<_level.recapture_chance:
 			choices = recaptures(game)
 		if choices.is_empty() and _level.has("random_chance") and randf()<_level.random_chance:
+			_random_move = true
 			choices.append(Chess.uci(game.moves.pick_random()))
 		# Let Stockfish choose among all legal ways to take back.
 		_send("go depth 1" if choices.is_empty() else "go depth 1 searchmoves "+" ".join(choices))
@@ -320,6 +323,31 @@ func _search(game: Chess, clock: MatchClock, search_moves: String) -> void:
 		_search_ms = budget
 		_send("go movetime %d" % budget+restrict)
 	_state = State.SEARCHING
+
+
+# Check only the proposed move per poll, including any preferred recapture.
+func _retry_candidate(game: Chess, move: Dictionary) -> bool:
+	var after := Chess.new(game)
+	after.play(move)
+	if _level.has("recapture_chance") and not mate_in_one(after).is_empty():
+		if _alternatives.is_empty():
+			for candidate in game.moves:
+				_alternatives.append(Chess.uci(candidate))
+		_alternatives.erase(Chess.uci(move))
+		if _alternatives.is_empty():
+			return false # Mate is unavoidable.
+		_random_move = false
+	elif _random_move or _rechecking or not Sacrifice.loses_material(after,move,MAJOR_LOSS):
+		return false
+	else:
+		# At 1320 the limiter picks at depth one even during a deeper search.
+		# Give Stockfish one short look without that handicap. A forced loss
+		# or a sound sacrifice can still be its best move.
+		_rechecking = true
+		_set_strength({})
+	var restrict := "" if _alternatives.is_empty() else " searchmoves "+" ".join(_alternatives)
+	_send(("go depth 5" if _rechecking else "go depth 1")+restrict)
+	return true
 
 
 func poll_move(game: Chess, level: Dictionary, clock: MatchClock, search_moves := "") -> Dictionary:
@@ -359,17 +387,10 @@ func poll_move(game: Chess, level: Dictionary, clock: MatchClock, search_moves :
 				var move := game.find_uci(uci)
 				if move.is_empty() or (not _alternatives.is_empty() and uci not in _alternatives):
 					error = "Stockfish returned an illegal move."
-				elif _level.has("recapture_chance") and allows_mate_in_one(game,move):
-					# Let Stockfish try the remaining moves without forcing another random pick.
-					# Check just its proposed defense per poll, not the whole tree in one frame.
-					if _alternatives.is_empty():
-						for candidate in game.moves:
-							_alternatives.append(Chess.uci(candidate))
-					_alternatives.erase(uci)
-					if not _alternatives.is_empty():
-						_send("go depth 1 searchmoves "+" ".join(_alternatives))
-						return {}
-					# Every legal move loses. Play the last one.
+				elif _level.has("candidates") and _retry_candidate(game,move):
+					return {}
+				if _rechecking:
+					_set_strength(_level)
 				_state = State.IDLE
 				return move
 	if not OS.is_process_running(_process_info.pid):

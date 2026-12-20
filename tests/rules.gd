@@ -150,10 +150,22 @@ func test_sacrifices() -> void:
 		verify(not move.is_empty() and Sacrifice.is_sacrifice(state,move)==example[2],example[3])
 
 
+func test_material_loss() -> void:
+	for example in [
+		["4k3/8/3q4/8/8/8/3Q4/3RK3",false,"Qxd4 Rxd4 trades queens"],
+		["4k3/8/3r4/8/8/8/3Q4/3RK3",true,"Rxd4 Rxd4 wins four pawns of material"],
+		["4k3/8/3r4/8/3p4/8/3Q4/3RK3",false,"count the pawn taken by Qxd4 before the exchange"],
+	]:
+		var state := position(example[0])
+		var move := state.find_uci("d2d4")
+		verify(state.play(move) and Sacrifice.loses_material(state,move,4)==example[1],example[2])
+
+
 func _init() -> void:
 	test_fen()
 	test_opening_book()
 	test_sacrifices()
+	test_material_loss()
 	var state := Chess.new()
 	verify(state.position_key()=="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -","opening position key")
 	verify(perft(state,3)==8902,"initial perft(3)")

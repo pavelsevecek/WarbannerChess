@@ -5,6 +5,7 @@ const Chess = preload("res://game/chess.gd")
 const HUD = preload("res://game/hud.gd")
 const Stockfish = preload("res://game/stockfish.gd")
 const OpeningBook = preload("res://game/opening_book.gd")
+const MatePatterns = preload("res://game/mate_patterns.gd")
 const HistoryHint = preload("res://game/history_hint.gd")
 const Autosave = preload("res://game/autosave.gd")
 const Campaign = preload("res://game/campaign.gd")
@@ -118,6 +119,7 @@ var hint_move: Dictionary:
 var evaluate_moves := false
 var menu_evaluate := false
 var show_eval_bar := true
+# Keep the existing opening preference in settings, saves and campaign records.
 var menu_show_opening := true
 var show_opening := menu_show_opening
 var show_coordinates := true
@@ -426,7 +428,7 @@ func move_counts() -> Dictionary:
 
 
 func opening_name() -> String:
-	if not show_opening or view_ply==0:
+	if not show_opening or puzzle or view_ply==0:
 		return ""
 	if not _openings:
 		_openings = load("res://game/openings.json")
@@ -443,6 +445,18 @@ func opening_name() -> String:
 		entry.opening_age = game.history[i-1].opening_age+1 if i>0 and entry.opening==label else 0
 		label = entry.opening
 	return label
+
+
+func mate_name() -> String:
+	if not show_opening or in_history() or game.reason!="Checkmate" or (puzzle and not puzzle.solved):
+		return ""
+	# The player can solve a puzzle with a different mate from the recorded line.
+	if game.history.is_empty():
+		return MatePatterns.identify(game)
+	var entry: Dictionary = game.history.back()
+	if not entry.has("mate_name"):
+		entry.mate_name = MatePatterns.identify(game)
+	return entry.mate_name
 
 
 func _view_history(ply: int) -> void:
@@ -910,7 +924,7 @@ func _start_puzzle(entry: Array, daily := false) -> void:
 		computer_side = 0
 		opponent_opening = ""
 		evaluate_moves = false
-		show_opening = false
+		show_opening = menu_show_opening
 		started = true
 	if random_visuals and (not puzzle or puzzle.row!=entry):
 		_randomize_visuals()
@@ -1607,7 +1621,7 @@ func _action(key: String) -> void:
 					if _show_hint:
 						_cached_hint = puzzle.hint()
 				return
-			"resign","new","campaign","opening","evaluate":
+			"resign","new","campaign","evaluate":
 				return
 	if key=="resign" and not live_turn():
 		return

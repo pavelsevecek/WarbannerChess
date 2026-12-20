@@ -10,6 +10,18 @@ var settings_path := "user://computer-settings-test-%d.json" % OS.get_process_id
 var failures := 0
 
 
+# Reproduce a particular random first choice with the real Stockfish process.
+# Follow-up searches must still be free to choose another move.
+class CandidateEngine extends Stockfish:
+	var candidate := ""
+
+	func _send(command: String) -> void:
+		if command=="go depth 1" and not candidate.is_empty():
+			command += " searchmoves "+candidate
+			candidate = ""
+		super(command)
+
+
 func _initialize() -> void:
 	call_deferred("run")
 
@@ -192,9 +204,11 @@ func test_mate_defense(engine: Stockfish, level: Dictionary) -> void:
 			verify(game.play(game.find_uci(move)),move)
 		var position := game.position_key()
 		var black := game.turn==-1
-		verify(Stockfish.allows_mate_in_one(game,game.find_uci("g8f6" if black else "g1f3")),
+		var knight := Chess.new(game)
+		var pawn := Chess.new(game)
+		verify(knight.play(game.find_uci("g8f6" if black else "g1f3")) and not Stockfish.mate_in_one(knight).is_empty(),
 			"attacking the queen with the knight allows Scholar's Mate")
-		verify(not Stockfish.allows_mate_in_one(game,game.find_uci("g7g6" if black else "g2g3")),
+		verify(pawn.play(game.find_uci("g7g6" if black else "g2g3")) and Stockfish.mate_in_one(pawn).is_empty(),
 			"blocking the queen prevents mate")
 		for i in 3:
 			var reply := await campaign_reply(engine,game,level)
@@ -263,6 +277,36 @@ func test_recaptures(engine: Stockfish) -> void:
 				"reject a recapture that allows mate")
 
 
+func test_queen_safety(engine: CandidateEngine) -> void:
+	# Campaign game 63 after 12.Bc7. The queen is already attacked, so
+	# 12...Ba8 13.Bxd8 is a loss even though Ba8 creates no new threat.
+	var game := Chess.new()
+	var line := ("d2d4 b7b6 c1f4 g8f6 e2e3 d7d5 g1f3 b8d7 c2c3 a7a6 f1d3 c7c6 h2h3 c6c5 "+
+		"b1d2 a8a7 e1g1 c5d4 c3d4 e7e6 a1c1 c8b7 f4c7")
+	for uci in line.split(" "):
+		verify(game.play(game.find_uci(uci)),uci)
+	for level in [Stockfish.campaign_level(1020),Stockfish.LEVELS[0],Stockfish.LEVELS[1]]:
+		engine.candidate = "b7a8"
+		var reply := await campaign_reply(engine,game,level)
+		var after := Chess.new(game)
+		verify(engine.candidate.is_empty() and after.play(reply)
+			and after.moves.all(func(m): return m.captured!=-Chess.QUEEN),
+			"reconsider 12...Ba8 and save the queen at %d Elo" % level.elo)
+	verify(game.uci_history()==line.split(" "),"checking the queen leaves the game intact")
+
+	# For each color the only recapture loses the queen to a knight.
+	var level := Stockfish.campaign_level(1000)
+	level.recapture_chance = 1.
+	for moves in ["e2e4 d7d5 b1c3 a7a6 e4d5","a2a3 e7e5 d2d4 b8c6 a3a4 e5d4"]:
+		game = Chess.new()
+		for uci in moves.split(" "):
+			verify(game.play(game.find_uci(uci)),uci)
+		var captures := Stockfish.recaptures(game)
+		var reply := await campaign_reply(engine,game,level)
+		verify(captures.size()==1 and not reply.is_empty() and Chess.uci(reply) not in captures,
+			"decline a losing queen recapture after "+moves)
+
+
 func test_campaign_strength() -> void:
 	var first := Stockfish.campaign_level(Stockfish.CAMPAIGN_MIN_ELO)
 	var last := Stockfish.campaign_level(2500)
@@ -280,8 +324,9 @@ func test_campaign_strength() -> void:
 	verify(Stockfish.campaign_level(Stockfish.MIN_ELO).ms>0
 		and last.ms>Stockfish.LEVELS[3].ms and last.elo==2500,"extend native strength past Expert")
 
-	var engine := Stockfish.new()
+	var engine := CandidateEngine.new()
 	engine.path = Stockfish.executable()
+	await test_queen_safety(engine)
 	await test_winning_mate(engine,first)
 	await test_mate_defense(engine,first)
 	await test_recaptures(engine)
@@ -530,8 +575,11 @@ func test_brilliant() -> void:
 	var winning := Chess.new(table.game,12)
 	for uci in "f7d8 b8c6 d8f7 a7a6 d1d5 b7b6 f7h6 g8h8".split(" "):
 		verify(winning.play(winning.find_uci(uci)),"winning alternative fixture "+uci)
-	var engine := Stockfish.new()
+	var engine := CandidateEngine.new()
 	engine.path = table.engine.path
+	engine.candidate = "d5g8"
+	var reply := await campaign_reply(engine,table.game,Stockfish.campaign_level(1000))
+	verify(reply==offer,"keep the queen sacrifice that forces mate in two")
 	var grade := ""
 	while grade.is_empty():
 		grade = engine.poll_grade(winning,winning.find_uci("d5g8"))

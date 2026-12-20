@@ -26,7 +26,9 @@ Campaign opponents choose their moves at the campaign difficulty from the first 
 
 The target starts at 400 Elo and rises by 100 points per section. The final section starts at 2400 and reaches 2500 in game 210. Ratings are estimates. Every campaign opponent takes mate in one when available. **Undo is disabled** throughout the campaign. Hints are unavailable during play, even when you browse earlier moves.
 
-Below Stockfish's 1320 minimum, opponents choose from a wider pool of moves and avoid allowing mate in one whenever a defense exists. After you capture a piece, their chance of prioritizing a legal recapture rises from about 45% at 400 Elo to about 90% just below 1320 Elo. They can still choose to recapture during normal play. Below 800 Elo, opponents also mix in random moves.
+Below Stockfish's 1320 minimum, opponents choose from a wider pool of moves and avoid allowing mate in one whenever a defense exists. After you capture a piece, their chance of prioritizing a legal recapture rises from about 45% at 400 Elo to about 90% just below 1320 Elo. They can still choose to recapture during normal play.
+
+If a move would immediately lose at least four pawns' worth of material after exchanges, Stockfish looks five half-moves ahead without the difficulty limit. It can choose a different move even if it originally planned to recapture. Below 800 Elo, opponents also mix in random moves that skip this material check.
 
 ## Progress and game review
 

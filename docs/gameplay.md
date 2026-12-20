@@ -48,7 +48,7 @@ The clock starts for the side to move when play begins. Both clocks stay visible
 
 ## Settings and saved games
 
-Warbanner Chess remembers your opponent type, color, difficulty, computer opening, time control, move evaluation, opening display, each side's piece set, environment, lighting and sound in `%APPDATA%\Warbanner Chess\settings.json`. Choices are saved as you change them, even before the first move. Backing out of **New game** restores your previous setup and keeps any appearance or sound changes. **Continue game** restores the saved match and clocks with your current appearance settings.
+Warbanner Chess remembers your opponent type, color, difficulty, computer opening, time control, move evaluation, named position display, each side's piece set, environment, lighting and sound in `%APPDATA%\Warbanner Chess\settings.json`. Choices are saved as you change them, even before the first move. Backing out of **New game** restores your previous setup and keeps any appearance or sound changes. **Continue game** restores the saved match and clocks with your current appearance settings.
 
 Warbanner Chess saves **Computer** and **Local player** games after every move and undo. Reopen an unfinished match and choose **Continue game** to pick up where you left off, or **New game** to change the setup. The saved match stays available until you click **Start game** and the new match starts. If Stockfish is due to move, it waits for you to continue. The save is stored in `%APPDATA%\Warbanner Chess\autosave.json`.
 
@@ -58,7 +58,9 @@ If you played under an earlier project name, close the game and copy any missing
 
 ## Computer difficulty
 
-The menu shows approximate Elo targets. Easy is 800, Normal is 1200, Hard is 1600 and Expert is 2000. Hard and Expert use Stockfish's Elo limiter directly. Easy and Normal use its 1320 minimum and let it choose from more candidate moves at depth one. These estimates can differ from ratings on chess websites.
+The menu shows approximate Elo targets. Easy is 800, Normal is 1200, Hard is 1600 and Expert is 2000. These estimates can differ from ratings on chess websites.
+
+Hard and Expert use Stockfish's Elo limiter directly. Easy and Normal use its 1320 minimum and a wider choice of moves at depth one. If the chosen move would immediately lose at least four pawns' worth of material after exchanges, Stockfish takes a second look five half-moves ahead without the difficulty limit.
 
 ## Computer opening
 
@@ -66,7 +68,7 @@ In a new **Computer** game, choose your color, then open **Computer opening** to
 
 To practice defending against Scholar’s Mate, play Black and choose **Wayward Queen Attack**. After **1. e4 e5 2. Qh5 Nc6 3. Bc4**, White threatens mate on f7. Try **3...g6 4. Qf3 Nf6**. Playing **3...Nf6** too soon allows **4. Qxf7#**.
 
-You choose every move for your side. The computer follows the opening for its first five moves, including some common variations. After its fifth move, or sooner if you leave the supported lines, Stockfish plays at your chosen difficulty. The default **No preference** lets Stockfish choose from the start. **Show opening** only controls the name displayed on the board.
+You choose every move for your side. The computer follows the opening for its first five moves, including some common variations. After its fifth move, or sooner if you leave the supported lines, Stockfish plays at your chosen difficulty. The default **No preference** lets Stockfish choose from the start. **Show named positions** only controls the name displayed on the board.
 
 ## Hints
 
@@ -88,7 +90,7 @@ The breakdown shows how many moves earned each grade for White, Black and both s
 
 The evaluation bar on the left follows the position you’re reviewing, including the starting position. A positive score favors White and a negative score favors Black. Scores are in pawns. **+M** or **−M** means White or Black has a forced mate. The bar flips with the board. Use **Show eval bar** in the review sidebar to hide it. It starts on and remembers your choice.
 
-A gold book marks a **Book move** for either side while the moves match a line in **Computer opening**, excluding the Wayward Queen Attack. For example, **1. e4 e5** earns two books. **2. Qh5** leaves the book. This works even with **No preference** selected or **Show opening** off.
+A gold book marks a **Book move** for either side while the moves match a line in **Computer opening**, excluding the Wayward Queen Attack. For example, **1. e4 e5** earns two books. **2. Qh5** leaves the book. This works even with **No preference** selected or **Show named positions** off.
 
 For other moves, Stockfish compares what you played with its first choice from the same position. Background and postgame analysis use the same full-strength searches of 300 ms each. Stockfish can reuse a completed hint search if it had at least 300 ms at full strength. Each move gets one grade.
 
@@ -104,11 +106,17 @@ Select a move or press ← to step back, then click **Play from here** in the si
 
 Starting replaces any saved single game. The new match keeps the moves up to the selected position and starts with fresh clocks. **Undo** stops at your first turn. You can also play from a finished campaign game or archived win without changing campaign progress.
 
-## Opening names
+## Named positions
 
-**Show opening** is on by default. You can turn it off in single-game setup or in the sidebar during any game, including a campaign. The game checks the position you’re viewing against its offline opening list, regardless of move order. For example, **1. d4 d5** shows **Queen’s Pawn Game**, **2. c4** changes it to **Queen’s Gambit**, and **2...c6** changes it to **Slav Defense**.
+**Show named positions** is on by default. You can switch it off in single-game setup or in the sidebar during a game or puzzle.
 
-If a position has no entry, the last recognized name stays on screen. After four turns without a name change, counting each player's move, it fades out over two seconds. A new opening or variation brings it back immediately. Queued premoves temporarily take its place.
+The game checks the position you’re viewing against its offline opening list, regardless of move order. For example, **1. d4 d5** shows **Queen’s Pawn Game**, **2. c4** changes it to **Queen’s Gambit**, and **2...c6** changes it to **Slav Defense**.
+
+When you leave the opening book, the last recognized opening stays on screen. After four turns without a name change, counting each player's move, it fades out over two seconds. A new opening or variation brings it back immediately. Queued premoves temporarily take its place.
+
+At checkmate the same label can show one of 29 mating patterns, including **Damiano’s Mate** and **Epaulette Mate**. The name stays visible while you view the final position. If several patterns fit, the game shows one name. If none fit, it leaves the label hidden.
+
+In puzzles the name appears only after you deliver checkmate. If you find a different mating move, the label describes your solution.
 
 ## Offline play
 

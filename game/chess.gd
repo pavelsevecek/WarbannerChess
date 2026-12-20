@@ -212,12 +212,18 @@ func position_key() -> String:
 	return str(placement, " w " if turn==1 else " b ", castling if rights else "-", " ", target)
 
 
-func threatened(index: int, by: int) -> bool:
+## Mate patterns also need the squares of all attackers. Normal move generation
+## stops at the first threat and doesn't allocate a list.
+func threatened(index: int, by: int, attackers = null) -> bool:
+	if attackers!=null:
+		attackers.clear()
 	var pos := Vector2i(index%8,index>>3)
 	for offset in LEAPS:
 		var sq := square(pos+offset)
 		if sq >= 0 and board[sq] == by*KNIGHT:
-			return true
+			if attackers==null:
+				return true
+			attackers.append(sq)
 	for i in 8:
 		var delta: Vector2i = RAYS[i]
 		for distance in range(1,8):
@@ -227,13 +233,13 @@ func threatened(index: int, by: int) -> bool:
 			var kind := board[sq]*by
 			if kind == 0:
 				continue
-			if kind == QUEEN or kind == (ROOK if i < 4 else BISHOP):
-				return true
-			if distance == 1:
-				if kind == KING or (kind == PAWN and i >= 4 and delta.y == -by):
+			var close := distance==1 and (kind==KING or (kind==PAWN and i>=4 and delta.y==-by))
+			if close or kind==QUEEN or kind==(ROOK if i<4 else BISHOP):
+				if attackers==null:
 					return true
+				attackers.append(sq)
 			break
-	return false
+	return attackers!=null and not attackers.is_empty()
 
 
 func _candidate(list: Array[Dictionary], src: int, dst: int, capture := -1, castle := -1) -> void:

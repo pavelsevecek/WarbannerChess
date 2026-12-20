@@ -1609,12 +1609,23 @@ func run() -> void:
 	verify(banner.modulate.a==0.,"the banner leaves the kneel visible")
 	await create_timer(1.).timeout
 	verify(banner.modulate.a>0.,"the title appears as the pieces settle")
+	var hud = table.hud
+	verify(hud._opening_text=="Fool's Mate","mate name takes precedence over the Barnes Opening variation")
+	click_button("opening")
+	hud._advance_opening(0.)
+	verify(hud._opening_text.is_empty() and banner.visible,"hiding named positions leaves the result banner alone")
+	click_button("opening")
 	verify_poses(1)
 	press_key(KEY_LEFT)
 	verify(not banner.visible and table.stage.pieces.has(59) and not table.view_check,"review before checkmate")
+	hud._advance_opening(0.)
+	verify(hud._opening_text=="Barnes Opening","review restores the opening before mate")
 	verify_poses()
 	press_key(KEY_RIGHT)
 	verify(table.game.result=="Black wins" and table.view_check and not banner.visible,"return to mate without replay")
+	hud._advance_opening(0.)
+	hud._advance_opening(hud.OPENING_FADE_SECONDS)
+	verify(hud._opening_text=="Fool's Mate" and hud._opening_fade==0.,"mate name persists on the final board")
 	verify_poses(1)
 	table.stage.set_piece_set(1,"japanese" if white_set=="knights" else "knights")
 	verify_poses(1)
@@ -1623,6 +1634,8 @@ func run() -> void:
 	verify_poses()
 	verify(not table.audio.playing,"undo stops the fanfare")
 	verify(table.game.result.is_empty() and not banner.visible,"undo removes the banner")
+	hud._advance_opening(0.)
+	verify(hud._opening_text=="Barnes Opening","undo clears the mate name")
 	# The computer can deliver mate while a previous position is on screen.
 	table._view_history(1)
 	table.computer_side = -1
