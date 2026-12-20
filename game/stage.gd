@@ -74,6 +74,7 @@ const MOUNTED_REACH := .94
 const MOUNTED_TURN := .29
 const MOUNTED_IMPACT := 24.
 # The mounted archer shoots past the left side of the dromedary's neck.
+const BOW_RELEASE := 16.
 const BOW_TURN := -22.*PI/180.
 const BOW_REACH := 1.20
 const DIST := 27.
@@ -667,7 +668,14 @@ func _dress(model: Node3D) -> void:
 		if not _gear:
 			_gear = NightPiece.Gear.new()
 		var team := signi(model.get_meta("piece"))
-		NightPiece.new().equip(model,piece_set(team),_gear,soldier_materials[team])
+		var equipment := NightPiece.new()
+		if model.has_meta("shot"):
+			equipment.flight_frames = Vector2(SIEGE_RELEASE,RAM_IMPACT)
+		elif model.has_meta("archer"):
+			equipment.flight_frames = Vector2(LONGBOW_RELEASE,LONGBOW_IMPACT)
+		elif model.has_meta("camel"):
+			equipment.flight_frames = Vector2(BOW_RELEASE,MOUNTED_IMPACT)
+		equipment.equip(model,piece_set(team),_gear,soldier_materials[team])
 	else:
 		var equipment: NightPiece = model.get_meta("night_piece")
 		model.remove_meta("night_piece")

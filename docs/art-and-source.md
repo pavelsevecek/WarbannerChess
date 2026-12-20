@@ -55,9 +55,9 @@ Run `& $env:GODOT --path . --resolution 1440x900 --script tests/field_view.gd --
 
 ## Pieces and animations
 
-Use `-- night_gear` to regenerate the torches, lanterns and shield-free armor shared by all seven armies. The day models combine each shield with the hand or forearm mesh. At night, `game/night_piece.gd` swaps those meshes and attaches the equipment to the existing animated joints. Each piece has one short-range light with shadows disabled.
+Use `-- night_gear` to regenerate the handheld torches, mounted torches and shield-free armor shared by all seven armies. The day models combine each shield with the hand or forearm mesh. At night, `game/night_piece.gd` swaps those meshes and attaches the equipment to the existing animated joints. Rooks with battering rams carry two torches in iron sockets. Each piece has one short-range light with shadows disabled.
 
-The flames follow the contours of each scepter, staff and blade. The queen’s sword burns even on her back, and the Viking queen carries a battle axe with two flaming edges. Fire travels with the archers’ arrows, the catapult’s stone and the ballista’s bolt, disappearing while the weapon reloads. The other rooks carry paired lanterns.
+The flames follow the contours of each scepter, staff and blade. The queen’s sword burns even on her back, and the Viking queen carries a battle axe with two flaming edges. During a cut, `game/fire_trail.gd` traces the sword from guard to tip or both edges of the axe with fire, embers and smoke. The same effect follows arrows, catapult stones and ballista bolts from release to impact. Smoke drifts upward and fades while the weapon reloads.
 
 The pawn, knight and bishop share the same armor, mail, cloth and leather maps. Use `-- soldier_maps pawn knight bishop` to regenerate the textures for both colors and all three models. The harness is in `art/soldier.py`, with separate files for the helmet, weapons, texture generation and motion. The five animations are baked at 30 fps. Godot scales the pawn to 94% of the model size, giving him a 0.752-square stride and proportionally shorter sword reach. If you change the stride or the strike timing, update the matching movement in `game/stage.gd`. Run `tests/pawn_view.gd` in place of `tests/view.gd` for close-up inspection shots.
 

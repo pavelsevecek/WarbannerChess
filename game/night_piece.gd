@@ -2,14 +2,17 @@ extends Node3D
 ## Night equipment follows the animated grip, weapon or siege engine.
 
 const Chess = preload("res://game/chess.gd")
+const FireTrail = preload("res://game/fire_trail.gd")
+const SWING_START := 32.
+const SWING_END := 43.
 
-# Local centers of the lamp panes on the five rooks without projectiles.
-const LANTERNS := {
-	"knights":["Fighting_top",Vector3(.217,.338,-.295)],
-	"japanese":["Gatehouse",Vector3(.194,-.139,-.378)],
-	"vikings":["Oak_yoke",Vector3(.211,.141,-.193)],
-	"egyptians":["Sanctuary",Vector3(.210,.238,-.242)],
-	"celts":["Thatch",Vector3(.175,-.110,-.309)],
+# Grip and shaft direction in the moving part's local space, mirrored across X.
+const ROOK_TORCHES := {
+	"knights":["Fighting_top",Vector3(.217,.292,-.295),Vector3(.16,1,-.12)],
+	"japanese":["Gatehouse",Vector3(.194,.035,-.365),Vector3(.18,1,-.35)],
+	"vikings":["Oak_yoke",Vector3(.211,.103,-.193),Vector3(.22,1,-.12)],
+	"egyptians":["Sanctuary",Vector3(.210,.199,-.242),Vector3(.16,1,-.12)],
+	"celts":["Roundhouse",Vector3(.175,.043,-.253),Vector3(.42,1,-.77)],
 }
 # Each tongue of fire is [local x, local y, height] in the plane of the weapon.
 const SHOTS := {
@@ -43,8 +46,8 @@ const STAVES := {
 class Gear:
 	var parts: Dictionary[StringName,Mesh] = {}
 	var fire := BoxMesh.new()
-	var glass := StandardMaterial3D.new()
 	var _weapons := {Chess.KING:{},Chess.BISHOP:{},Chess.QUEEN:{},Chess.ROOK:{}}
+	var swing_points: Dictionary[String,PackedVector3Array] = {}
 
 	func _init() -> void:
 		var kit := preload("res://assets/night_gear.glb").instantiate()
@@ -54,9 +57,6 @@ class Gear:
 		var flame := ShaderMaterial.new()
 		flame.shader = preload("res://game/flame.gdshader")
 		fire.material = flame
-		glass.emission_enabled = true
-		glass.emission = Color("ffb64d")
-		glass.emission_energy_multiplier = 6.
 
 	func weapon_fire(role: int, army: String) -> MultiMesh:
 		if _weapons[role].has(army):
@@ -100,20 +100,32 @@ class Gear:
 				elif army in ["japanese","eastern"]:
 					x += .09*pow(maxf(0.,d-.351)/.314,2)
 				edge.append([x,-d,.154+.041*sin(i*2.4)])
+		# Trace every flame along the sword or both cutting edges of the axe.
+		var points := PackedVector3Array()
+		for point in edge:
+			points.append(Vector3(point[0],point[1],0))
+		swing_points[army] = points
 		return edge
 
 
 var light := OmniLight3D.new()
 var opacity := 1.
+var flight_frames := Vector2.ZERO
 var _energy := .62
 var _shield: MeshInstance3D
 var _day_mesh: Mesh
 var _scabbard: Node3D
 var _projectile: Node3D
 var _flame: GeometryInstance3D
-var _last_position: Vector2
+var _player: AnimationPlayer
+var _last_position: Vector3
+var _last_frame := 0.
+var _flight_step := Vector3.ZERO
+var _trail: FireTrail
+var _swing_points := PackedVector3Array()
+var _last_pose: Transform3D
+var _trail_width := 1.
 var _stone := false
-var _flicker := .18
 var _time := 0.
 
 
@@ -126,19 +138,12 @@ func equip(model: Node3D, army: String, gear: Gear, metal: Material) -> void:
 		_projectile = model.find_child("FlightArrow",true,false)
 		joint = _projectile
 		position.z = -.442 if model.has_meta("camel") else -.477
-		_fire(gear,.23,0.)
+		_fire(gear,.23,Vector3.ZERO)
 		_energy = .43
 	elif role in [Chess.PAWN,Chess.KNIGHT]:
 		joint = _torch(model,army,role==Chess.KNIGHT,gear,metal)
 	elif role==Chess.ROOK and not model.has_meta("shot"):
-		joint = model.find_child(LANTERNS[army][0],true,false)
-		var mount: Vector3 = LANTERNS[army][1]
-		position = Vector3(0,mount.y,mount.z)
-		for x in [mount.x,-mount.x]:
-			_part("Lantern",gear.parts.Lantern,metal).position.x = x
-			_part("Panes",gear.parts.Panes,gear.glass).position.x = x
-		light.light_color = Color("ffad54")
-		_energy = .87
+		joint = _rook_torches(model,army,gear,metal)
 	else:
 		if role==Chess.ROOK:
 			_projectile = model.get_meta("shot")
@@ -148,8 +153,10 @@ func equip(model: Node3D, army: String, gear: Gear, metal: Material) -> void:
 				rotation_degrees.x = 90.
 				position.y = .014
 				light.position = Vector3(0,.084,-.06)
+				_trail_width = 1.25
 			else:
 				_stone = true
+				_trail_width = 1.8
 				light.position.y = .16
 				_energy = .85
 		elif role==Chess.KING:
@@ -172,6 +179,8 @@ func equip(model: Node3D, army: String, gear: Gear, metal: Material) -> void:
 		var flames := MultiMeshInstance3D.new()
 		flames.name = "WeaponFire"
 		flames.multimesh = gear.weapon_fire(role,army)
+		if role==Chess.QUEEN:
+			_swing_points = gear.swing_points[army]
 		flames.layers = 2
 		flames.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		flames.set_instance_shader_parameter(&"wrap_weapon",true)
@@ -185,10 +194,11 @@ func equip(model: Node3D, army: String, gear: Gear, metal: Material) -> void:
 	light.light_energy = _energy
 	add_child(light)
 	joint.add_child(self)
-	if _projectile:
-		# Sample flight and reload after the animation player updates the projectile.
+	if _projectile or role==Chess.QUEEN:
+		# Sample the weapon after the animation player updates its pose.
 		process_priority = 1
-		_last_position = Vector2(global_position.x,global_position.z)
+		_player = model.get_node("AnimationPlayer")
+		_last_position = light.global_position
 	model.set_meta("night_piece",self)
 
 
@@ -207,9 +217,26 @@ func _torch(model: Node3D, army: String, rider: bool, gear: Gear, metal: Materia
 	var shaft := Vector3(-.46,1,0) if rider else Vector3(-.42,1,-.29)
 	quaternion = Quaternion(Vector3.UP,shaft.normalized())
 	_part("Torch",gear.parts.Torch,metal)
-	_fire(gear,.34,.32)
+	_fire(gear,.34,Vector3.UP*.32)
 	_energy = .76 if rider else .57
 	return hand
+
+
+func _rook_torches(model: Node3D, army: String, gear: Gear, metal: Material) -> Node3D:
+	var mount: Array = ROOK_TORCHES[army]
+	var grip: Vector3 = mount[1]
+	var shaft: Vector3 = mount[2]
+	for side in [-1.,1.]:
+		var mirror := Vector3(side,1,1)
+		var torch := _part("Torch",gear.parts.MountedTorch,metal)
+		torch.position = grip*mirror
+		torch.quaternion = Quaternion(Vector3.UP,shaft.normalized()*mirror)
+		torch.scale = Vector3.ONE*.75
+		_fire(gear,.29,torch.transform*(Vector3.UP*.32),side*.37)
+	# Both baskets share a single light midway between the flames.
+	light.position.x = 0.
+	_energy = .87
+	return model.find_child(mount[0],true,false)
 
 
 func restore_day_equipment() -> void:
@@ -226,24 +253,24 @@ func _part(label: String, mesh: Mesh, material: Material = null) -> MeshInstance
 	part.material_override = material
 	part.layers = 2
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(part)
+	add_child(part,true)
 	return part
 
 
-func _fire(gear: Gear, size: float, height: float) -> void:
+func _fire(gear: Gear, size: float, wick: Vector3, phase := 0.) -> void:
 	var flame := _part("Flame",gear.fire)
 	flame.scale = Vector3.ONE*size
-	flame.position.y = height
-	light.position.y = height+size*.25
-	_ignite(flame,size*.5)
+	flame.position = wick
+	light.position = wick+Vector3.UP*size*.25
+	_ignite(flame,size*.5,phase)
 
 
-func _ignite(flame: GeometryInstance3D, margin: float) -> void:
-	_flame = flame
+func _ignite(flame: GeometryInstance3D, margin: float, phase := 0.) -> void:
+	if _projectile:
+		_flame = flame
 	flame.extra_cull_margin = .8 if _projectile else margin
-	flame.set_instance_shader_parameter(&"phase",_time)
+	flame.set_instance_shader_parameter(&"phase",_time+phase)
 	light.light_color = Color("ff942f")
-	_flicker = 1.
 
 
 func _process(delta: float) -> void:
@@ -251,15 +278,64 @@ func _process(delta: float) -> void:
 	var flicker := .065*sin(9.7*_time)+.035*sin(15.1*_time)+.02*sin(24.3*_time)
 	# The animation shrinks spent ammunition before replacing it on the weapon.
 	var strength := _projectile.scale.x if _projectile else 1.
-	light.light_energy = _energy*opacity*strength*(1.+_flicker*flicker)
+	light.light_energy = _energy*opacity*strength*(1.+flicker)
+	if not _player:
+		return
+	var frame := _player.current_animation_position*30. if _player.assigned_animation==&"attack" else 0.
+	frame = snappedf(frame,.0001)
 	if _projectile:
-		visible = strength>.01
-		if _stone:
-			# The round shot turns with the scoop. Keep the fire on its upper surface.
-			rotation.x = -_projectile.rotation.x
-		var current := Vector2(global_position.x,global_position.z)
-		var velocity := (_last_position-current)/maxf(delta,.0001)
-		_last_position = current
-		# Ignore the slow sway of a loaded weapon and cap the longest shot's trail.
-		var trail := (velocity.move_toward(Vector2.ZERO,1.5)*.22).limit_length(2.2)
-		_flame.set_instance_shader_parameter(&"trail",trail)
+		# Smoke already in the air keeps drifting while the next shot loads.
+		light.visible = strength>.01
+		_flame.visible = light.visible
+		_update_flight(frame,delta)
+	elif frame>0.:
+		_update_swing(frame,delta)
+	_last_frame = frame
+
+
+func _update_swing(frame: float, delta: float) -> void:
+	var start := maxf(_last_frame,SWING_START)
+	var end := minf(frame,SWING_END)
+	var pose := global_transform
+	if _last_frame>0. and end>start:
+		if not is_instance_valid(_trail):
+			_trail = FireTrail.new(1.,_swing_points.size())
+			add_child(_trail)
+		# Interpolate the rotating weapon, so even at 3x speed the tips follow an arc.
+		var steps := ceili((end-start)*2.)
+		var first := (start-_last_frame)/(frame-_last_frame)
+		var step := (end-start)/(frame-_last_frame)/steps
+		var previous := _last_pose.interpolate_with(pose,first)
+		for i in steps:
+			var next := _last_pose.interpolate_with(pose,first+(i+1)*step)
+			for j in _swing_points.size():
+				var point := _swing_points[j]
+				_trail.emit_segment(previous*point,next*point,step*delta,j,(first+i*step)*delta)
+			previous = next
+	_last_pose = pose
+
+
+func _update_flight(frame: float, delta: float) -> void:
+	if _stone:
+		# The round shot turns with the scoop. Keep the fire on its upper surface.
+		rotation.x = -_projectile.rotation.x
+	var current := light.global_position
+	var motion := current-_last_position
+	if frame>flight_frames.x and frame<=flight_frames.y and frame>_last_frame and light.visible:
+		_flight_step = motion/(frame-maxf(_last_frame,flight_frames.x))
+		var wind := -Vector2(motion.x,motion.z)*.22/maxf(delta,.0001)
+		_flame.set_instance_shader_parameter(&"trail",wind.limit_length(1.6))
+		if not is_instance_valid(_trail):
+			_trail = FireTrail.new(_trail_width)
+			add_child(_trail)
+		_trail.emit_segment(_last_position,current,delta)
+	elif is_instance_valid(_trail):
+		if _last_frame>flight_frames.x and _last_frame<flight_frames.y and frame>flight_frames.y:
+			# Fast playback can skip impact. Finish at the target before the shot
+			# shrinks or jumps back to the launcher for the reload.
+			var hit := _last_position+_flight_step*(flight_frames.y-_last_frame)
+			if _projectile.name==&"Shot" and frame<flight_frames.y+2.:
+				hit = current
+			_trail.emit_segment(_last_position,hit,delta)
+		_flame.set_instance_shader_parameter(&"trail",Vector2.ZERO)
+	_last_position = current

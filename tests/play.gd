@@ -561,21 +561,38 @@ func test_lighting() -> void:
 			"one light on "+model.scene_file_path)
 		var mount: Node3D = model.get_meta("night_piece")
 		if model.has_meta("archer") or model.has_meta("camel") or model.has_meta("shot"):
+			var release := Stage.BOW_RELEASE if model.has_meta("camel") else Stage.LONGBOW_RELEASE
+			var impact := Stage.MOUNTED_IMPACT if model.has_meta("camel") else Stage.LONGBOW_IMPACT
 			var spent := 37.
 			if model.has_meta("shot"):
 				verify(mount.get_parent()==model.get_meta("shot") and mount.has_node("WeaponFire")
-					and not mount.has_node("Lantern"),"the siege projectile carries the fire")
+					and not mount.has_node("Torch"),"the siege projectile carries the fire")
+				release = Stage.SIEGE_RELEASE
+				impact = Stage.RAM_IMPACT
 				spent = Stage.BOLT_SPENT+1. if model.has_meta("ballista") else Stage.STONE_SPENT+1.
 			else:
 				verify(mount.get_parent().name=="FlightArrow" and mount.has_node("Flame"),
 					"fire travels with the arrow")
 			var player: AnimationPlayer = model.get_node("AnimationPlayer")
 			player.play("attack",0.)
-			player.seek(spent/30.,true)
+			player.seek((release-1.)/30.,true)
 			player.pause()
 			await process_frame
 			await process_frame
+			verify(not mount.has_node("ProjectileTrail"),"no smoke during wind-up")
+			player.seek(impact/30.,true)
+			await process_frame
+			await process_frame
+			var trail := mount.get_node_or_null("ProjectileTrail") as MultiMeshInstance3D
+			var samples := trail.multimesh.visible_instance_count if trail else 0
+			verify(samples>1 and trail.top_level and trail.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				"fire and smoke fill the flight path between frames")
+			player.seek(spent/30.,true)
+			await process_frame
+			await process_frame
 			verify(not lights[0].is_visible_in_tree(),"spent projectile goes dark during reload")
+			verify(is_instance_valid(trail) and trail.is_visible_in_tree()
+				and trail.multimesh.visible_instance_count==samples,"smoke lingers without trailing the reload")
 			player.play("idle",0.)
 			player.advance(0.)
 			await process_frame
@@ -585,7 +602,12 @@ func test_lighting() -> void:
 			verify(mount.get_parent().name.ends_with("Gauntlet") and mount.has_node("Torch")
 				and mount.has_node("Flame"),"a lit torch in the free hand")
 		elif model.has_meta("siege"):
-			verify(mount.has_node("Lantern") and mount.has_node("Panes"),"lantern on the siege engine")
+			var torches := mount.find_children("Torch*","MeshInstance3D",false,false)
+			var flames := mount.find_children("Flame*","MeshInstance3D",false,false)
+			verify(torches.size()==2 and flames.size()==2,"paired torches on the siege engine")
+			for i in torches.size():
+				var wick: Vector3 = torches[i].transform*(Vector3.UP*.32)
+				verify(flames[i].position.is_equal_approx(wick),"fire sits on the angled torch basket")
 		else:
 			var weapon := "Scepter" if model.has_meta("king") else "BattleStaff"
 			if model.has_meta("queen"):
@@ -595,6 +617,37 @@ func test_lighting() -> void:
 				and not mount.has_node("Gem"),"fire follows the "+weapon)
 			if weapon=="Greatsword":
 				verify(not model.find_child("BackScabbard",true,false).visible,"exposed blade at night")
+			if model.has_meta("queen"):
+				verify(mount._swing_points.size()==fire.multimesh.instance_count,
+					"every flame on the "+weapon+" contributes to the trail")
+				var player: AnimationPlayer = model.get_node("AnimationPlayer")
+				player.play("attack",0.)
+				player.seek((Stage.GREATSWORD_IMPACT-6.)/30.,true)
+				player.pause()
+				await process_frame
+				await process_frame
+				verify(not mount.has_node("SwingTrail"),"no trail while raising the "+weapon)
+				player.seek(Stage.GREATSWORD_IMPACT/30.,true)
+				await process_frame
+				await process_frame
+				var trail := mount.get_node_or_null("SwingTrail") as MultiMeshInstance3D
+				var at_impact := trail.multimesh.visible_instance_count if trail else 0
+				verify(at_impact>1 and trail.top_level
+					and trail.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+					"fire and smoke trace the "+weapon+" swing")
+				player.seek(43./30.,true)
+				await process_frame
+				await process_frame
+				var samples := trail.multimesh.visible_instance_count if trail else 0
+				verify(samples>at_impact and samples<trail.multimesh.instance_count,
+					"the full blade keeps emitting through the follow-through")
+				player.seek(55./30.,true)
+				await process_frame
+				await process_frame
+				verify(is_instance_valid(trail) and trail.multimesh.visible_instance_count==samples,
+					"no new trail on recovery")
+				player.play("idle",0.)
+				player.advance(0.)
 	verify((glove.mesh==day_mesh)==(white_set=="japanese"),"remove the pawn's shield where present")
 	if bracer:
 		verify((bracer.mesh==mounted_mesh)==(white_set=="japanese"),"remove the rider's shield where present")
