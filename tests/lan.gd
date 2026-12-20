@@ -122,6 +122,7 @@ func test_timed_game() -> void:
 	host._action("undo")
 	host._view_history(1)
 	verify(host.in_history() and not host.can_hint() and not host.can_play_from_here(),"review without assistance")
+	verify(not host.can_show_eval_bar() and not host.history_hint.searching,"no evaluation bar in LAN history")
 	move(guest,"g1f3")
 	await expect_line("e2e4 e7e5 g1f3")
 	host._action("latest")
@@ -197,6 +198,7 @@ func run() -> void:
 	verify(host.hud.hits.has("lan"),"new game offers LAN play")
 	test_setup()
 	await test_timed_game()
+	host.stage.skip_animations = true
 	await test_mate()
 	await test_timeout()
 	await test_promotion()

@@ -3,12 +3,12 @@
 | Action | Input |
 | --- | --- |
 | Read credits and licenses | Click **Credits** beside **Volume** on the new-game or saved-game screen. Scroll to read each document. Press Esc or click **Back** to return. |
-| Show or hide move history, captures and game controls | Click the chevron at the top right of the board. Each match starts with the panel hidden. |
+| Show or hide the sidebar | Click the chevron at the top right of the board. Matches start with the sidebar hidden. Puzzle mode starts with it open and keeps your choice between puzzles. |
 | Randomize armies and environment | Turn on **Random for new games** in **Visuals**. Each new puzzle, local game, LAN game or computer game picks an army for each side and an environment at random. **Retry** and **Replay** keep the same visuals. The switch is off by default and has no effect on campaigns or resumed games. |
 | Change the environment | Open **Visuals** and click a preview to choose **Forest** (default), **Desert**, **Snowy tundra**, **Roman forum**, **Castle courtyard**, **Japanese garden** or **Persian palace**. All seven work with day and night lighting. |
 | Change the lighting | Open **Visuals** and choose **Day** (default) or **Night**. At night, three torches on each side cast soft, flickering shadows across the moonlit board. |
 | Show or hide board coordinates | In **Visuals**, toggle **Show coordinates** to display or hide the file letters (A–H) and rank numbers (1–8). This is on by default. |
-| Change how fast pieces move and attack | In **Visuals**, drag **Animation speed** or use the mouse wheel over it to choose **0.5×** to **3.0×**. The tick marks the default **1.0×**. Your choice is saved automatically. |
+| Adjust or skip piece animations | In **Visuals**, drag the **Piece animation** slider or use the mouse wheel to choose **0.5×** to **3.0×**. Click **Off** at the right end for instant moves and captures. Pieces also stand still between turns. Click **1×** to restore the default. Your choice is saved automatically. |
 | Adjust music and sound effects separately | Choose **Volume** at the bottom of the main menu or match sidebar. The current track title appears below the sliders. Drag a slider or use the mouse wheel over it. Both levels are saved automatically. |
 | Skip a song | In **Volume**, click the next-track button beside the title. Skipping the menu theme starts the shuffled playlist. |
 | Mute or restore both channels | Click the speaker beside **Volume**. Muting keeps both slider settings. |

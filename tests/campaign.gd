@@ -86,6 +86,8 @@ func check_no_assistance() -> void:
 		and table._hint_position==null and not table.history_hint.shown and not table.evaluate_moves,
 		"no hints during play or at the final position")
 	if table.game.result.is_empty():
+		verify(not table.can_show_eval_bar() and not table.hud.hits.has("eval_bar") and not table.history_hint.searching,
+			"no evaluation bar in live campaign history")
 		for i in table.game.history.size():
 			verify(table.move_grade(i)=="" and not table.game.history[i].has("grade"),
 				"live campaign history has no grades")
@@ -252,6 +254,9 @@ func check_archive(index: int, reason := "Checkmate", analyze := false) -> void:
 	await create_timer(table.hud.SLIDE_SECONDS).timeout
 	verify(table.in_archive and table.campaign_index==index and table.hud.modal=="" and table.hud.panel_open
 		and not table.clock.is_running() and not table.can_undo(),"read-only review of game %d" % (index+1))
+	verify(table.can_show_eval_bar() and table.hud.hits.has("eval_bar"),"archived games have an evaluation toggle")
+	if reason=="Checkmate":
+		verify(table.review_score()==table.game.winner*Stockfish.MATE_SCORE,"archived checkmate shows the winning side")
 	table._action("undo")
 	verify(table.game.reason==reason and table.game.winner==-table.computer_side
 		and table.stage.environment==Campaign.step(index).environment,"restore archived result and battlefield")
@@ -278,6 +283,9 @@ func test_results() -> void:
 		await table.execute(table.game.find_uci(move))
 	verify(table.game.result=="Draw","threefold repetition")
 	await check_result(0)
+	await click("cancel")
+	verify(table.can_show_eval_bar() and table.review_score()==0,"the drawn position has a level bar")
+	table._action("campaign")
 	await click("campaign_play")
 	for move in "e2e4 f7f6 d2d4 g7g5".split(" "):
 		await table.execute(table.game.find_uci(move))
@@ -288,7 +296,8 @@ func test_results() -> void:
 		await process_frame
 	await check_result(1)
 	await click("cancel")
-	verify(table.move_grade(0)=="Analyzing…" and not table.can_undo(),"Review game starts analysis")
+	verify(table.move_grade(0)=="Book move" and table.move_grade(1)=="Analyzing…" and not table.can_undo(),
+		"Review game recognizes e4 immediately and analyzes the deviation")
 	table._action("undo")
 	await check_no_assistance()
 	table._view_history(1)
@@ -300,7 +309,8 @@ func test_results() -> void:
 	await wait_for_review()
 	verify(table.hint_move==table.game.history[4].move and table.view_ply==4 and not table.can_undo(),
 		"Stockfish finds Qh5 mate without changing the reviewed position")
-	await click("panel")
+	verify(table.hud.panel_open and table.hud._show_breakdown and table.move_counts().Best.x>=1,
+		"campaign review opens with the breakdown including White's mating move")
 	await click("play_from_here")
 	await click("cancel")
 	verify(table.hud.modal=="" and table.in_campaign and table.view_ply==4 and not table.clock.is_running(),
@@ -348,7 +358,8 @@ func test_challenge() -> void:
 		and table.clock.preset=="3+2" and table.stage.environment=="tundra" and table.campaign_level.elo==1300
 		and table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="vikings",
 		"challenge the Medium Vikings in game 91 without awarding progress")
-	await table.execute(table.game.find_uci("e2e4"))
+	# Go out of book so this saved game will need analysis regardless of the reply.
+	await table.execute(table.game.find_uci("f2f3"))
 	await wait_for_opponent(2)
 	await check_no_undo()
 	table._view_history(1)
@@ -399,7 +410,7 @@ func test_challenge() -> void:
 	remaining = table.clock.remaining.duplicate()
 	await win_first_challenge_game()
 	await click("cancel")
-	verify(table.campaign_index==90 and table.move_grade(0)=="Analyzing…" and not table.can_undo(),
+	verify(table.campaign_index==90 and table.move_grade(0)=="Book move" and table.move_grade(1)=="Analyzing…" and not table.can_undo(),
 		"review game 91 immediately without unlocking its tile")
 	await open_table()
 	await click("campaign")

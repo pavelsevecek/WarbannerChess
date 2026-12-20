@@ -54,7 +54,11 @@ static func replay(data: Dictionary, preset: String, computer_side := 0) -> Dict
 		if game.history.size()>clock.start_ply and game.turn==computer_side and grades is Dictionary:
 			var grade = grades.get(str(game.history.size()))
 			if grade in Stockfish.GRADES:
-				game.history.back().grade = grade
+				# Reclassify openings graded by older versions against today's book.
+				if OpeningBook.is_book_move(game,game.history.size()-1):
+					game.history.back().grade = Stockfish.BOOK
+				elif grade!=Stockfish.BOOK:
+					game.history.back().grade = grade
 	if not game.result.is_empty():
 		return {}
 	return {"game":game, "clock":clock, "show_opening":data.get("show_opening") is bool and data.show_opening}

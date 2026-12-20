@@ -147,11 +147,20 @@ def draw():
     shimmer(.085, .045, 420, 2400, .105, .007)
 
 
-def puzzle_success():
-    # Two soft mallet taps a fifth apart. Let the higher bar ring a little longer.
+def puzzle_chime(second_key, decay):
     partials = [(.5, .24), (1, 1), (2.005, .18), (3.98, .06), (5.43, .025)]
     bell(0, hz(74), .83, partials, .063, -.12)
-    bell(.104, hz(81), 1, partials, .094, .12)
+    bell(.104, hz(second_key), 1, partials, decay, .12)
+
+
+def puzzle_success():
+    # Rise a fifth and let the higher bar ring.
+    puzzle_chime(81, .094)
+
+
+def puzzle_mistake():
+    # Drop a tritone and damp the second tap for a quick retry.
+    puzzle_chime(68, .073)
 
 
 def check():
@@ -191,6 +200,7 @@ if __name__ == "__main__":
         (defeat, 4.96, .55, 3.45, .32),
         (draw, 1.85, .23, 1.1, .166),
         (puzzle_success, .54, .14, .35, .105),
+        (puzzle_mistake, .54, .14, .35, .105),
         (check, 1.38, .25, 1.48, .31),
     ]:
         if len(sys.argv) > 2 and score.__name__ not in sys.argv[2:]:

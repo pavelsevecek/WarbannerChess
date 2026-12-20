@@ -19,8 +19,14 @@ const BG = Color("10191d")
 const INK = Color("081014")
 const RED = Color("ff7956")
 const PREMOVE = Color("96ceff")
-const GRADE_COLORS = [Color("83dba5"),Color("ffbb60"),RED]
-const GRADE_MARKS = ["✓","?","??"]
+const GREEN = Color("83dba5")
+const GRADE_COLORS = {
+	Stockfish.BRILLIANT:Color("50e2d2"), Stockfish.BEST:Color("b1d978"), Stockfish.BOOK:GOLD,
+	Stockfish.GOOD:GREEN, Stockfish.MISTAKE:Color("ffbb60"), Stockfish.BLUNDER:RED,
+}
+const GRADE_MARKS = {
+	Stockfish.BRILLIANT:"!!", Stockfish.BEST:"★", Stockfish.GOOD:"✓", Stockfish.MISTAKE:"?", Stockfish.BLUNDER:"??",
+}
 const GLYPHS = ["","♟","♞","♝","♜","♛","♚"]
 const WIDTH := 334.
 const ARMY_LABELS := {"knights":"English","eastern":"Middle Eastern","japanese":"Japanese",
@@ -77,6 +83,8 @@ var setup_open: bool:
 	get: return modal in ["new","openings","lan","resume"]
 var _show_evaluation_toggle: bool:
 	get: return not table.in_campaign and table.computer_side!=0 and game.result.is_empty()
+var _show_breakdown: bool:
+	get: return not game.result.is_empty() and table.can_show_eval_bar()
 var _progress_time := 0.
 var panel_open := false
 var _panel_progress := 0.
@@ -147,7 +155,7 @@ func _slide_panel(delta: float) -> void:
 
 
 func over_panel(at: Vector2) -> bool:
-	return at.x >= size.x-stage.panel_width or action_at(at) in ["panel","hint","latest","cancel"]
+	return at.x >= size.x-stage.panel_width or action_at(at) in ["panel","hint","puzzle_next","latest","cancel"]
 
 
 func action_at(at: Vector2) -> String:
@@ -181,6 +189,10 @@ func rows() -> int:
 	var capacity := 9
 	if modal!="resume":
 		capacity -= 2 if _show_evaluation_toggle else 1
+		if table.can_show_eval_bar():
+			capacity -= 1
+		if _show_breakdown:
+			capacity -= 3
 	return capacity+floori((size.y-900.)/HISTORY_ROW_HEIGHT)
 
 
@@ -196,6 +208,22 @@ func _text(t: String, at: Vector2, px: int, color: Color, font: Font, center := 
 func _diamond(at: Vector2, r: float, color: Color) -> void:
 	draw_colored_polygon(PackedVector2Array([at+Vector2.UP*r,at+Vector2.RIGHT*r,
 		at+Vector2.DOWN*r,at+Vector2.LEFT*r]),color)
+
+
+func _book(at: Vector2) -> void:
+	# Draw the two pages and the edge of the cover at ledger size.
+	for side in [-1,1]:
+		draw_colored_polygon(PackedVector2Array([at+Vector2(side,-4),at+Vector2(4*side,-6),
+			at+Vector2(8*side,-6),at+Vector2(8*side,3),at+Vector2(4*side,3),at+Vector2(side,5)]),GOLD)
+		draw_polyline(PackedVector2Array([at+Vector2(0,7),at+Vector2(4*side,5),
+			at+Vector2(9*side,5)]),GOLD,1.4,true)
+
+
+func _grade_mark(at: Vector2, grade: String) -> void:
+	if grade==Stockfish.BOOK:
+		_book(at)
+	elif grade in GRADE_MARKS:
+		_text(GRADE_MARKS[grade],at+Vector2(0,6),17,GRADE_COLORS[grade],symbols,true)
 
 
 func _rook(at: Vector2) -> void:
@@ -403,16 +431,17 @@ func _lan_status(board_width: float) -> void:
 
 
 func _turn(x: float) -> void:
-	var c := Vector2(x+61,189)
 	var turn: int = table.view_turn
 	var checked: bool = table.view_check
 	var light := turn==1
 	if not table.in_history() and game.winner!=0:
 		light = game.winner==1
-	draw_rect(Rect2(x+24,147,WIDTH-48,84),Color("1e282a"))
-	draw_rect(Rect2(x+24,147,WIDTH-48,84),Color("514e40"),false)
-	draw_rect(Rect2(x+24,147,3,84),PALE if light else Color("5586ad"))
-	_king(c,light,24)
+	var compact := _show_breakdown
+	var box := Rect2(x+24,129 if compact else 147,WIDTH-48,50 if compact else 84)
+	draw_rect(box,Color("1e282a"))
+	draw_rect(box,Color("514e40"),false)
+	draw_rect(Rect2(box.position,Vector2(3,box.size.y)),PALE if light else Color("5586ad"))
+	_king(Vector2(x+52 if compact else x+61,box.get_center().y),light,16 if compact else 24)
 	var status := Chess.side(turn)+" to move"
 	var note := "Move "+str((table.view_ply>>1)+1)
 	if table.in_history():
@@ -442,16 +471,47 @@ func _turn(x: float) -> void:
 	if not table.in_history() and not game.result.is_empty():
 		status = game.result
 		note = game.reason
-	_text(status,Vector2(x+101,187),23,PALE,serif)
-	_text(note,Vector2(x+102,211),15,RED if checked else MUTED,sans)
+	var at := Vector2(x+81,150) if compact else Vector2(x+101,187)
+	_text(status,at,19 if compact else 23,PALE,serif)
+	_text(note,at+Vector2(1,20 if compact else 24),15,RED if checked else MUTED,sans)
+
+
+func _breakdown(x: float) -> void:
+	var counts: Dictionary = table.move_counts()
+	var graded := 0
+	var y := 219.
+	for grade in Stockfish.GRADES:
+		var pair: Vector2i = counts[grade]
+		var total := pair.x+pair.y
+		graded += total
+		_grade_mark(Vector2(x+42,y-6),grade)
+		_text(grade,Vector2(x+60,y),15,GRADE_COLORS[grade],sans)
+		_text(str(pair.x),Vector2(x+174,y),16,PALE if pair.x else MUTED,sans,true)
+		_text(str(pair.y),Vector2(x+231,y),16,PALE if pair.y else MUTED,sans,true)
+		_text(str(total),Vector2(x+286,y),16,GOLD if total else MUTED,sans,true)
+		y += 20
+	var heading := "Moves"
+	if table.analyzing:
+		heading = "%d / %d graded" % [graded,game.history.size()]
+	elif graded<game.history.size():
+		heading = "%d ungraded" % (game.history.size()-graded)
+	_text(heading,Vector2(x+33,198),14,MUTED,sans)
+	_text("White",Vector2(x+174,198),14,PALE,sans,true)
+	_text("Black",Vector2(x+231,198),14,PALE,sans,true)
+	_text("Total",Vector2(x+286,198),14,GOLD,sans,true)
+	draw_line(Vector2(x+30,202),Vector2(x+WIDTH-30,202),EDGE)
+	draw_line(Vector2(x+30,326),Vector2(x+WIDTH-30,326),EDGE)
 
 
 func _ledger(x: float) -> void:
 	var top := 270
 	if modal!="resume":
-		var y := 239
+		var y := 327 if _show_breakdown else 239
 		if _show_evaluation_toggle:
 			_toggle(x,y,"evaluate","Evaluate my moves",table.evaluate_moves)
+			y += 34
+		if table.can_show_eval_bar():
+			_toggle(x,y,"eval_bar","Show eval bar",table.show_eval_bar)
 			y += 34
 		_toggle(x,y,"opening","Show opening",table.show_opening)
 		top = y+52
@@ -487,9 +547,7 @@ func _ledger(x: float) -> void:
 				if active:
 					draw_rect(Rect2(rect.position,Vector2(3,rect.size.y)),GOLD)
 				_text(game.history[idx].san,at,18,GOLD if active or hover else PALE,sans,true)
-				var grade := Stockfish.GRADES.find(table.move_grade(idx))
-				if grade>=0:
-					_text(GRADE_MARKS[grade],at+Vector2(42,0),17,GRADE_COLORS[grade],symbols,true)
+				_grade_mark(at+Vector2(42,-6),table.move_grade(idx))
 	if count>capacity:
 		draw_rect(Rect2(x+WIDTH-23,first_y,2,track),EDGE)
 		draw_rect(Rect2(x+WIDTH-24,first_y+track*start/float(count),4,track*capacity/float(count)),GOLD)
@@ -569,15 +627,47 @@ func _move_grade(board_width: float) -> void:
 	if label.is_empty():
 		return
 	var entry := game.history[idx]
-	var grade := Stockfish.GRADES.find(label)
-	var color: Color = GRADE_COLORS[grade] if grade>=0 else MUTED
+	var color: Color = GRADE_COLORS.get(label,MUTED)
 	var rect := Rect2(board_width*.5-122,size.y-64,244,44)
 	draw_rect(rect,BG)
 	draw_rect(rect,EDGE,false,1.)
 	draw_rect(Rect2(rect.position,Vector2(3,44)),color)
 	_text(entry.san,rect.position+Vector2(48,29),19,PALE,sans,true)
 	draw_line(rect.position+Vector2(95,10),rect.position+Vector2(95,34),EDGE)
-	_text(label,rect.position+Vector2(169,29),17 if grade>=0 else 14,color,sans,true)
+	var marked := label in [Stockfish.BOOK,Stockfish.BEST,Stockfish.BRILLIANT]
+	if marked:
+		_grade_mark(rect.position+Vector2(122,22),label)
+	_text(label,rect.position+Vector2(182 if marked else 169,29),17 if label in GRADE_COLORS else 14,color,sans,true)
+
+
+func _eval_bar() -> void:
+	var score: Variant = table.review_score()
+	var margin := roundf(size.y*.15)
+	var bar := Rect2(22,margin,24,size.y-margin*2)
+	draw_rect(bar.grow(3),INK)
+	draw_rect(bar.grow(2),GOLD if score!=null else EDGE,false,1.)
+	draw_rect(bar,BG)
+	var split := bar.get_center().y
+	var bottom := 1 if cos(stage.yaw)>=0 else -1
+	var label := "…" if table.eval_pending() else "—"
+	if score!=null:
+		# Compress large leads so small differences around equality remain visible.
+		var advantage := tanh(score/500.)
+		split = roundf(split-bottom*advantage*bar.size.y*.5)
+		if absi(score)>=Stockfish.MATE_SCORE:
+			label = "+M" if score>0 else "−M"
+		else:
+			label = "0.0" if absi(score)<5 else "%+.1f" % (score/100.)
+	var white_end := bar.end.y if bottom==1 else bar.position.y
+	var white := Rect2(bar.position.x,minf(split,white_end),bar.size.x,absf(white_end-split))
+	draw_rect(white,PALE if score!=null else EDGE)
+	for x in [bar.position.x,bar.end.x]:
+		draw_line(Vector2(x-5,bar.get_center().y),Vector2(x+5,bar.get_center().y),GOLD,2.)
+	# Keep the score clear of the rank labels even with the sidebar open.
+	var tag := Rect2(bar.get_center().x-28,split-15,56,30)
+	draw_rect(tag,BG)
+	draw_rect(tag,GOLD if score!=null else EDGE,false,1.)
+	_text(label,tag.get_center()+Vector2(0,6),17,PALE,sans,true)
 
 
 func _prisoners(x: float, y: float) -> void:
@@ -600,13 +690,14 @@ func _prisoners(x: float, y: float) -> void:
 				Color("9bbbd1") if team==1 else PALE,symbols,true,2)
 
 
-func _panel_toggle(x: float) -> void:
+func _panel_toggle(x: float) -> float:
 	var rect := Rect2(x-64,20,44,44)
 	_button(rect,"panel","")
 	var c := rect.get_center()
 	var tip := Vector2.LEFT.rotated(PI*stage.panel_width/WIDTH)*5.
 	var wing := tip.orthogonal()*1.8
 	draw_polyline(PackedVector2Array([c-tip+wing,c+tip,c-tip-wing]),GOLD,3.,true)
+	return rect.position.x
 
 
 func _history_label() -> String:
@@ -828,15 +919,25 @@ func _volume_slider(key: String, label: String, level: int, y: float) -> void:
 	_slider(key,x,y,width,level/100.)
 
 
+func _animation_mark(x: float, y: float, action: String, label: String) -> void:
+	var box := Rect2(x-20,y+16,40,22)
+	if not table.busy:
+		hits[action] = box
+	_text(label,Vector2(x,y+30),14,GOLD if box.has_point(mouse) else MUTED,sans,true)
+
+
 func _animation_slider(cx: float, y: float) -> void:
 	var x := cx-118.
-	var width := 180.
+	var width := 174.
 	# Mark the original pace so it's easy to return to 1×.
-	var normal := x+width*inverse_lerp(Stage.MIN_ANIMATION_SPEED,Stage.MAX_ANIMATION_SPEED,1.)
+	var normal := x+width*inverse_lerp(Stage.MIN_ANIMATION_SPEED,table.ANIMATION_OFF,1.)
 	draw_line(Vector2(normal,y-6),Vector2(normal,y+6),MUTED,2.)
-	var fraction := inverse_lerp(Stage.MIN_ANIMATION_SPEED,Stage.MAX_ANIMATION_SPEED,stage.animation_speed)
+	_animation_mark(normal,y,"animation_normal","1×")
+	_animation_mark(x+width,y,"animation_off","Off")
+	var fraction := inverse_lerp(Stage.MIN_ANIMATION_SPEED,table.ANIMATION_OFF,table.animation_slider)
 	_slider("animation_speed",x,y,width,fraction)
-	_text("%.1f×" % stage.animation_speed,Vector2(cx+100,y+6),18,PALE,sans,true)
+	var value := "Instant" if stage.skip_animations else "%.1f×" % stage.animation_speed
+	_text(value,Vector2(cx+100,y+6),18,PALE,sans,true)
 
 
 func _volume_popup() -> void:
@@ -885,8 +986,6 @@ func _mode_buttons(x: float, y: float) -> void:
 			_text("%d / %d" % [table.campaign.wins,Campaign.TOTAL],at+Vector2(0,15),13,PALE,sans,true)
 		else:
 			_text("Campaign" if i==0 else "Puzzles",at+Vector2(0,6),19,GOLD,serif,true)
-			for side in [-1,1]:
-				_diamond(at+Vector2(side*54,0),3,GOLD)
 
 
 func _sidebar(x: float) -> void:
@@ -927,6 +1026,8 @@ func _sidebar(x: float) -> void:
 		mode = "STOCKFISH  •  "+Stockfish.LEVELS[table.difficulty].name.to_upper()
 	_text(mode,Vector2(cx,115),13,GOLD,caption,true)
 	_turn(x)
+	if _show_breakdown:
+		_breakdown(x)
 	_ledger(x)
 	var actions_end := bottom-FOOTER_HEIGHT
 	_prisoners(x,actions_end-257)
@@ -1142,6 +1243,15 @@ func _puzzle_dialog() -> void:
 	_button(Rect2(cx+11,top+641,234,48),"puzzle_play","Play puzzle",true,book.count>0)
 
 
+func _puzzle_next_button(rect: Rect2, puzzle: Puzzle) -> bool:
+	if not puzzle.book.has_next(puzzle.row):
+		return false
+	_button(rect,"puzzle_next","Next puzzle" if puzzle.solved else "Skip puzzle",puzzle.solved)
+	if table.puzzle_advance_progress>0.:
+		draw_rect(Rect2(rect.position.x+1,rect.end.y-5,(rect.size.x-2)*table.puzzle_advance_progress,4),INK)
+	return true
+
+
 func _puzzle_sidebar(x: float, puzzle: Puzzle) -> void:
 	var book := puzzle.book
 	var cx := x+WIDTH*.5
@@ -1160,7 +1270,7 @@ func _puzzle_sidebar(x: float, puzzle: Puzzle) -> void:
 		status = Chess.side(game.turn)+" moves"
 	elif game.check:
 		note += "   ·   Check"
-	_text(status,Vector2(x+101,187),23,GRADE_COLORS[0] if puzzle.solved else PALE,serif)
+	_text(status,Vector2(x+101,187),23,GREEN if puzzle.solved else PALE,serif)
 	_text(note,Vector2(x+102,211),16,MUTED,sans)
 
 	_section(x,270,"SOLUTION")
@@ -1175,7 +1285,7 @@ func _puzzle_sidebar(x: float, puzzle: Puzzle) -> void:
 		feedback = puzzle.theme_label if puzzle.theme_label!="" else "Well played"
 		if game.reason=="Checkmate":
 			feedback = "Checkmate"
-		color = GRADE_COLORS[0]
+		color = GREEN
 	elif not puzzle.mistake.is_empty():
 		feedback = puzzle.mistake+"   ·   Try again"
 		color = RED
@@ -1184,7 +1294,7 @@ func _puzzle_sidebar(x: float, puzzle: Puzzle) -> void:
 		color = GOLD
 	elif done:
 		feedback = "Correct" if table.busy else "Correct   ·   Keep going"
-		color = GRADE_COLORS[0]
+		color = GREEN
 	_text(feedback,Vector2(cx,333),21,color,serif,true)
 	var last: String = game.history.back().san
 	_text("Last move   "+last,Vector2(cx,364),17,MUTED,sans,true)
@@ -1211,12 +1321,8 @@ func _puzzle_sidebar(x: float, puzzle: Puzzle) -> void:
 	var bottom := size.y-FOOTER_HEIGHT
 	_toggle(x,bottom-262,"puzzle_auto_advance","Auto-advance",table.puzzle_auto_advance)
 	draw_line(Vector2(x+30,bottom-218),Vector2(x+WIDTH-30,bottom-218),EDGE)
-	var more := book.has_next(puzzle.row)
-	if more:
-		_button(Rect2(x+28,bottom-194,278,48),"puzzle_next","Next puzzle" if puzzle.solved else "Skip puzzle",puzzle.solved)
-		if table.puzzle_advance_progress>0.:
-			draw_rect(Rect2(x+29,bottom-151,276*table.puzzle_advance_progress,4),INK)
-	else:
+	var more := _puzzle_next_button(Rect2(x+28,bottom-194,278,48),puzzle)
+	if not more:
 		_text("Only puzzle in this selection",Vector2(cx,bottom-164),16,MUTED,sans,true)
 	_button(Rect2(x+28,bottom-136,134,42),"puzzle_replay","Replay" if puzzle.solved else "Retry",false,done>0 or puzzle.practice)
 	_button(Rect2(x+172,bottom-136,134,42),"flip","Flip board")
@@ -1330,7 +1436,7 @@ func _campaign_target(box: Rect2, start: int, run: Campaign, setup: bool) -> voi
 		color = GOLD
 	elif start+Campaign.PER_CHAPTER<=run.wins:
 		label = "Completed"
-		color = GRADE_COLORS[0]
+		color = GREEN
 	elif run.current>=start and run.current<start+Campaign.PER_CHAPTER:
 		label = "Current"
 		color = GOLD
@@ -1345,7 +1451,7 @@ func _campaign_chapter(at: Vector2, start: int, run: Campaign, won: bool) -> int
 		var index := start+i
 		var box := Rect2(at+Vector2(i%5,i/5)*Vector2(34,32),Vector2(30,29))
 		var fill := Color("22453b") if index<run.wins else Color("202a2e")
-		var ink := GRADE_COLORS[0] if index<run.wins else Color("899295")
+		var ink := GREEN if index<run.wins else Color("899295")
 		var highlight := 0.
 		if index==run.current:
 			highlight = transition
@@ -1372,7 +1478,7 @@ func _campaign_chapter(at: Vector2, start: int, run: Campaign, won: bool) -> int
 func _campaign_details(at: Vector2, hovered: int, current: int) -> void:
 	for i in 3:
 		var point := at+Vector2(i*138-332,0)
-		var color: Color = [GRADE_COLORS[0],GOLD,Color("899295")][i]
+		var color: Color = [GREEN,GOLD,Color("899295")][i]
 		draw_rect(Rect2(point-Vector2(7,12),Vector2(14,14)),color)
 		_text(["Completed","Current","Locked"][i],point+Vector2(16,0),16,PALE,sans)
 	_text("Click an underlined game to review",at+Vector2(65,0),16,PALE,sans)
@@ -1492,7 +1598,7 @@ func _visuals_dialog() -> void:
 	_lighting_buttons(lighting_center-117,top+660)
 	_text("BOARD",Vector2(board_center,top+644),13,GOLD,caption,true)
 	_toggle(board_center-WIDTH*.5,top+665,"coordinates","Show coordinates",table.show_coordinates)
-	_text("ANIMATION SPEED",Vector2(speed_center,top+644),13,GOLD,caption,true)
+	_text("PIECE ANIMATION",Vector2(speed_center,top+644),13,GOLD,caption,true)
 	_animation_slider(speed_center,top+682)
 	_button(Rect2(cx-101,rect.end.y-76,202,48),"cancel","Back",true)
 
@@ -1631,14 +1737,19 @@ func _draw() -> void:
 		if stage.panel_width<WIDTH:
 			hits.clear()
 	if modal=="":
-		var right := board_width-20.
-		if not table.puzzle:
-			_panel_toggle(board_width)
-			right -= 54.
+		var right := _panel_toggle(board_width)-10.
+		if table.can_show_eval_bar() and table.show_eval_bar:
+			_eval_bar()
 		if table.in_history():
 			right = _history_button(right)-10.
 		if table.can_hint():
 			right = _hint_button(right)-10.
+			if table.puzzle and stage.panel_width==0.:
+				var turn := Chess.side(table.puzzle.side)+" to move"
+				var width := sans.get_string_size(turn,0,-1,18).x
+				_text(turn,Vector2(right-width,48),18,PALE,sans,false,5)
+		elif table.puzzle and table.puzzle.solved and stage.panel_width==0.:
+			_puzzle_next_button(Rect2(right-140,20,140,44),table.puzzle)
 		if not table.premoves.is_empty():
 			_premoves(board_width)
 		elif table.show_opening:

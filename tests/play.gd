@@ -88,7 +88,8 @@ func verify_poses(mated_side := 0, playing := false) -> void:
 			verify(player.assigned_animation=="kneel" and player.is_playing()==playing,
 				"defeated piece on "+Chess.square_name(sq))
 		else:
-			verify(player.current_animation=="idle","standing piece on "+Chess.square_name(sq))
+			verify(player.assigned_animation=="idle" and player.is_playing()!=table.stage.skip_animations,
+				"standing piece on "+Chess.square_name(sq))
 		if absi(piece)==Chess.KING and not playing:
 			var head := model.find_child("KingPortrait",true,false) as Node3D
 			var bowed := model.to_local(head.global_position).y<.7
@@ -162,25 +163,40 @@ func test_visuals() -> void:
 	click_at(bar.position,true)
 	verify(table.stage.animation_speed==Stage.MIN_ANIMATION_SPEED,"slowest animation speed")
 	var drag := InputEventMouseMotion.new()
-	drag.position = bar.get_center()+Vector2(bar.size.x*.1,0)
+	drag.position = bar.get_center()
 	table._input(drag)
-	verify(table.stage.animation_speed==2.,"change animation speed while dragging")
+	verify(is_equal_approx(table.stage.animation_speed,1.8),"change animation speed while dragging")
 	click_at(bar.end+Vector2(50,0),false)
-	verify(table.stage.animation_speed==Stage.MAX_ANIMATION_SPEED and table.pressed=="","release outside the track")
+	verify(table.stage.skip_animations and table.pressed=="","drag past the fastest speed to switch animations off")
+	verify_poses()
 	var wheel := InputEventMouseButton.new()
 	wheel.position = bar.get_center()
 	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
 	wheel.pressed = true
 	table._input(wheel)
+	verify(not table.stage.skip_animations and table.stage.animation_speed==Stage.MAX_ANIMATION_SPEED,
+		"one wheel step from Off restores the fastest animation")
+	verify_poses()
+	table._input(wheel)
 	verify(is_equal_approx(table.stage.animation_speed,2.9) and table.stage.zoom==1.,"wheel adjusts speed without zooming")
-	var normal := bar.position+Vector2(bar.size.x*.2,bar.size.y*.5)
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	table._input(wheel)
+	table._input(wheel)
+	verify(table.stage.skip_animations,"wheel reaches Off")
+	var normal := Vector2(hud.hits.animation_normal.get_center().x,bar.get_center().y)
 	click_at(normal,true)
 	click_at(normal,false)
-	verify(table.stage.animation_speed==1.,"restore original animation speed")
+	verify(not table.stage.skip_animations and table.stage.animation_speed==1.,"restore original animation speed")
+	click_button("animation_off")
+	verify(table.stage.skip_animations,"click the Off label")
 	choose_set(1,white_set)
 	verify_piece_sets(white_set,"knights")
 	choose_set(-1,black_set)
 	verify_piece_sets(white_set,black_set)
+	verify_poses()
+	click_button("animation_normal")
+	verify(not table.stage.skip_animations and table.stage.animation_speed==1.,"click 1× to resume animations")
+	verify_poses()
 	click_button("night")
 	verify(table.stage.night and hud.visuals_open,"night applies immediately in Visuals")
 	click_button("cancel")
@@ -732,8 +748,8 @@ func play(a: int, b: int, drag := false) -> void:
 			verify(is_equal_approx(player.get_playing_speed(),table.stage.animation_speed),"attack follows animation speed")
 			if table.sound:
 				verify(is_equal_approx(table.piece_audio[cue].pitch_scale,table.stage.animation_speed),"attack sound follows animation")
-		if cue==&"longbow":
-			verify(model.position.is_equal_approx(Stage.center(a)),"shoot before crossing the diagonal")
+		if cue==&"longbow" or (cue==&"ram" and model.has_meta("shot")):
+			verify(model.position.is_equal_approx(Stage.center(a)),"shoot from the starting square")
 	table.stage.piece_sound.connect(check_sync)
 	click(a,true)
 	if not drag:
@@ -769,6 +785,32 @@ func setup(position: Dictionary) -> void:
 	table.game.refresh()
 	table._refresh()
 	await process_frame
+
+
+func test_instant_moves() -> void:
+	var stage: Stage = table.stage
+	table.animation_slider = table.ANIMATION_OFF
+	contacts.clear()
+	for line in ["e2e4 a7a5 e4e5 d7d5 e5d6", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 e1g1",
+			"a2a4 h7h5 a4a5 h5h4 a5a6 h4h3 a6b7 h3g2 b7a8n", "f2f3 e7e5 g2g4 d8h4"]:
+		table._action("confirm")
+		for uci in line.split(" "):
+			var move: Dictionary = table.game.find_uci(uci)
+			table.execute(move)
+			verify(not table.busy and table.game.history.back().move==move,"immediate move "+uci)
+			verify_piece_sets(white_set,black_set)
+			for sq in stage.pieces:
+				var model: Node3D = stage.pieces[sq]
+				var facing := Stage.facing(sq,signi(table.game.board[sq]),model.has_meta("mounted"))
+				verify(model.position.is_equal_approx(Stage.center(sq)) and is_zero_approx(angle_difference(model.rotation.y,facing)),
+					"resting position on "+Chess.square_name(sq)+" after "+uci)
+	verify(contacts.is_empty(),"no footsteps or attacks for instant moves")
+	verify(table.game.reason=="Checkmate" and table.hud.banner.elapsed==0.,"announce mate without waiting for a bow")
+	verify_poses(1)
+	table._action("undo")
+	verify_poses()
+	table.animation_slider = 1.
+	verify_poses()
 
 
 func test_battle_axe(model: Node3D, player: AnimationPlayer) -> void:
@@ -957,27 +999,48 @@ func test_king(model: Node3D, player: AnimationPlayer) -> void:
 	player.advance(0.)
 
 
+func test_siege_shot(model: Node3D, player: AnimationPlayer) -> void:
+	var stage: Stage = table.stage
+	var shot: Node3D = model.get_meta("shot")
+	player.play("attack",0.)
+	player.seek(0.,true)
+	var loaded := model.to_local(shot.global_position)
+	player.seek(Stage.SIEGE_RELEASE/30.,true)
+	var release := model.to_local(shot.global_position)
+	player.seek(Stage.RAM_IMPACT/30.,true)
+	var impact := model.to_local(shot.global_position)
+	if white_set=="romans":
+		verify(release.z-impact.z>.55,"ballista launches its bolt")
+	else:
+		verify(release.y>1.0 and impact.z<release.z-.6,"catapult launches its stone")
+	verify(impact.distance_to(Vector3(0,.61,-Stage.RAM_REACH+.073))<.025,"siege shot at close range")
+	var flight := stage._extend_siege_shot.bind(player,model,7.-Stage.RAM_REACH)
+	player.mixer_applied.connect(flight)
+	player.seek(Stage.SIEGE_RELEASE/30.,true)
+	verify(model.to_local(shot.global_position).is_equal_approx(release),"keep the shot loaded until release")
+	player.seek(18./30.,true)
+	var halfway := model.to_local(shot.global_position)
+	verify(halfway.z< -3. and halfway.z> -4. and halfway.y>.61,"projectile in flight across the board")
+	player.seek(Stage.RAM_IMPACT/30.,true)
+	impact = model.to_local(shot.global_position)
+	verify(impact.distance_to(Vector3(0,.61,-7.+.073))<.025,"siege shot reaches the opposite rank")
+	player.seek(23./30.,true)
+	verify(model.to_local(shot.global_position).z< -6.5,"spent shot stays at the target")
+	player.seek(player.current_animation_length,true)
+	player.mixer_applied.disconnect(flight)
+	verify(shot.scale.x>.99 and model.to_local(shot.global_position).distance_to(loaded)<.005,
+		"reload on the carriage after a ranged capture")
+	player.play("idle",0.)
+	player.advance(0.)
+
+
 func test_rook(model: Node3D, player: AnimationPlayer) -> void:
 	verify(model.get_meta("siege",[]).size()==4,"four carriage wheels")
 	if white_set=="romans":
 		for part in ["Ballista","Windlass","Vexillum","Arm_Left","Arm_Right","String_Left","String_Right","Shot"]:
 			var mesh := model.find_child(part,true,false) as MeshInstance3D
 			verify(mesh!=null and mesh.material_override==table.stage.siege_materials[1],"Roman ballista "+part)
-		var bolt: Node3D = model.get_meta("shot")
-		player.play("attack",0.)
-		player.seek(0.,true)
-		var loaded := model.to_local(bolt.global_position)
-		player.seek(15./30.,true)
-		var release := model.to_local(bolt.global_position)
-		player.seek(Stage.RAM_IMPACT/30.,true)
-		var impact := model.to_local(bolt.global_position)
-		verify(release.z-impact.z>.55 and absf(impact.z+Stage.RAM_REACH-.073)<.015
-			and absf(impact.x)<.01 and absf(impact.y-.61)<.025,"ballista bolt at contact")
-		player.seek(48./30.,true)
-		verify(bolt.scale.x>.99 and model.to_local(bolt.global_position).distance_to(loaded)<.005,
-			"ballista returns the bolt to the loaded position")
-		player.play("idle",0.)
-		player.advance(0.)
+		test_siege_shot(model,player)
 		return
 	if white_set=="vikings":
 		for part in ["Trestle_Left","Trestle_Right","Oak_yoke","Raven_pennon","Wolf_head"]:
@@ -992,17 +1055,7 @@ func test_rook(model: Node3D, player: AnimationPlayer) -> void:
 			var mesh := model.find_child(part,true,false) as MeshInstance3D
 			verify(mesh!=null and mesh.material_override==table.stage.siege_materials[1],"catapult "+part)
 		verify(model.find_child("Battering_ram",true,false)==null,"catapult replaces the siege tower")
-		var shot: Node3D = model.get_meta("shot")
-		player.play("attack",0.)
-		player.seek(15./30.,true)
-		var release := model.to_local(shot.global_position)
-		player.seek(Stage.RAM_IMPACT/30.,true)
-		var impact := model.to_local(shot.global_position)
-		verify(release.y>1.0 and impact.z<release.z-.6,"catapult launches its stone")
-		verify(absf(impact.x)<.01 and absf(impact.y-.61)<.02 and absf(impact.z+Stage.RAM_REACH-.073)<.02,
-			"stone reaches the opponent at impact")
-		player.play("idle",0.)
-		player.advance(0.)
+		test_siege_shot(model,player)
 		return
 	if white_set=="egyptians":
 		for part in ["Pylon_Left","Pylon_Right","Sun_gate","Sanctuary","Falcon_head"]:
@@ -1374,6 +1427,10 @@ func run() -> void:
 			verify(table.stage.pick(table.stage.project(shot.global_position),[])==sq,"select the loaded projectile")
 	await play(0,32)
 	verify(contacts.count(&"wheel")>=3 and not contacts.has(&"boot"),"wheel creaks follow the rook")
+	if white_set in ["romans","eastern"]:
+		verify(contacts.front()==&"ram" and contacts.back()==&"wheel","fire before rolling to the target")
+	else:
+		verify(contacts.front()==&"wheel" and contacts.back()==&"wheel","roll into ram range before striking")
 	verify(table.game.board[32]==4 and table.stage.pieces[32].has_meta("siege"),"rook attacks rook")
 	await play(41,32)
 	verify(table.game.board[32]==-1,"foot soldier takes rook")
@@ -1497,7 +1554,7 @@ func run() -> void:
 	verify_poses(1)
 	table.computer_side = 0
 	table._action("undo")
-	table._action("panel")
+	verify(table.hud.panel_open and not table.hud._show_breakdown,"undo restores the normal sidebar")
 	await create_timer(table.hud.SLIDE_SECONDS).timeout
 	table._action("new")
 	verify(table.hud.modal=="new","restart requires confirmation")
@@ -1514,6 +1571,7 @@ func run() -> void:
 	verify_piece_sets(white_set,black_set)
 	await test_openings()
 	await test_history()
+	test_instant_moves()
 	print("Chess scene: ",failures," failures")
 	quit(failures)
 

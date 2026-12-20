@@ -3,6 +3,7 @@ extends RefCounted
 ## The first line is shown in setup. Alternatives branch on the player's moves.
 
 const Chess = preload("res://game/chess.gd")
+const LAST_MOVE = 5
 const OPENINGS := {
 	"italian":{"side":1, "name":"Italian Game", "lines":[
 		"e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d3",
@@ -124,7 +125,7 @@ static func for_side(id: Variant, side: int) -> String:
 
 
 static func reply(game: Chess, id: String) -> Dictionary:
-	if game.fullmove>5 or for_side(id,game.turn).is_empty():
+	if game.fullmove>LAST_MOVE or for_side(id,game.turn).is_empty():
 		return {}
 	# Match the whole history so a deviation stays out of book until undone.
 	var played := game.uci_history()
@@ -133,6 +134,23 @@ static func reply(game: Chess, id: String) -> Dictionary:
 		if played.size()<moves.size() and moves.slice(0,played.size())==played:
 			return game.find_uci(moves[played.size()])
 	return {}
+
+
+static func is_book_move(game: Chess, index: int) -> bool:
+	if index<0 or index>=game.history.size() or game.history[index].fullmove>LAST_MOVE:
+		return false
+	# Grade both sides against the line up to this move, ignoring later deviations.
+	var played := PackedStringArray()
+	for i in range(index+1):
+		played.append(Chess.uci(game.history[i].move))
+	var prefix := " ".join(played)
+	for id in OPENINGS:
+		if id=="wayward_queen":
+			continue
+		for line: String in OPENINGS[id].lines:
+			if line==prefix or line.begins_with(prefix+" "):
+				return true
+	return false
 
 
 static func preview(id: String) -> String:

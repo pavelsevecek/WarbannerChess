@@ -92,6 +92,9 @@ func test_replay() -> void:
 		verify(saved.game.history==game.history and saved.game.repetitions==game.repetitions,"history "+line)
 	verify(Autosave.write(save_path,["f2f3","e7e5","g2g4","d8h4"],0,1),"save mate")
 	verify(Autosave.read(save_path).is_empty(),"no unfinished game after checkmate")
+	var old := Autosave.replay({"moves":["e2e4","e7e5","d1h5"],"grades":{"1":"Good move","3":"Book move"}},"Unlimited",-1)
+	verify(old.game.history[0].grade=="Book move" and not old.game.history[2].has("grade"),
+		"restore old evaluations using the standard opening list and reject incorrect book labels")
 	for invalid in ["italian","obsolete",42]:
 		SaveFile.write(save_path,{"version":1,"moves":["e2e4"],"computer_side":-1,
 			"difficulty":2,"opponent_opening":invalid})
@@ -115,7 +118,7 @@ func test_settings() -> void:
 		and table.menu_time=="Unlimited" and not table.menu_evaluate and table.menu_show_opening,
 		"first launch defaults")
 	verify(table.music_volume==45 and table.effects_volume==80,"default levels without a settings file")
-	verify(table.stage.animation_speed==1.,"original animation speed without a settings file")
+	verify(table.stage.animation_speed==1. and not table.stage.skip_animations,"original animation speed without a settings file")
 	verify(not table.stage.night and not table.hud.hits.has("night"),"first launch starts in day")
 	verify(table.show_coordinates,"board coordinates start visible")
 	verify(not table.random_visuals,"random visuals start off")
@@ -163,9 +166,9 @@ func test_settings() -> void:
 	click_at(table.hud.hits.environment_desert.get_center())
 	click_at(table.hud.hits.coordinates.get_center())
 	bar = table.hud.hits.animation_speed
-	click_at(bar.get_center()+Vector2(bar.size.x*.1,0))
+	click_at(bar.get_center())
 	await open_table()
-	verify(table.stage.animation_speed==2.,"restore animation speed after releasing the slider")
+	verify(is_equal_approx(table.stage.animation_speed,1.8),"restore animation speed after releasing the slider")
 	verify(not table.show_coordinates,"restore hidden coordinates before the first move")
 	verify(table.stage.environment=="desert","restore desert before the first move")
 	verify(table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="eastern","restore mixed armies before the first move")
@@ -208,6 +211,7 @@ func test_settings() -> void:
 		and not table.hud.hits.has("resume"),"same Visuals window blocks saved-game actions")
 	click_at(table.hud.hits.environment_tundra.get_center())
 	click_at(table.hud.hits.coordinates.get_center())
+	click_at(bar.position+Vector2(bar.size.x,bar.size.y*.5))
 	verify(table.show_coordinates,"restore coordinates from the saved-game screen")
 	verify(table.stage.environment=="tundra" and table.stage.night,"switch to snowy tundra on the saved-game screen")
 	table._action("cancel")
@@ -229,6 +233,8 @@ func test_settings() -> void:
 		"both appearance choices survive cancel and reopening")
 	verify(table.stage.environment=="tundra","environment survives changing lighting and cancelling setup")
 	verify(table.show_coordinates,"coordinates stay visible after cancelling setup and reopening")
+	verify(table.stage.skip_animations and not table.stage.pieces[4].get_node("AnimationPlayer").is_playing(),
+		"restore Off before spawning the board")
 	verify(table.menu_computer and table.menu_time=="5+3" and table.menu_show_opening and table.sound,
 		"cancel restores setup but keeps the sound change")
 	verify(table.music_volume==62 and table.effects_volume==47,"volume survives cancel and reopening")
@@ -244,7 +250,7 @@ func test_settings() -> void:
 	SaveFile.write(settings_path,{"piece_set":"eastern"})
 	await open_table()
 	verify(table.stage.environment=="forest","older settings use the forest")
-	verify(table.stage.animation_speed==1.,"older settings keep the original animation speed")
+	verify(table.stage.animation_speed==1. and not table.stage.skip_animations,"older settings keep the original animation speed")
 	verify(table.stage.piece_set(1)=="eastern" and table.stage.piece_set(-1)=="eastern","legacy selection applies to both colors")
 	table._action("white_knights")
 	await open_table()

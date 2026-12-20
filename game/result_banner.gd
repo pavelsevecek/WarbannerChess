@@ -52,7 +52,7 @@ func setup(font: Font) -> void:
 			rng.randf_range(.5,1.6),rng.randf_range(.5,2.2)))
 
 
-func play(game: Chess, computer_side: int) -> void:
+func play(game: Chess, computer_side: int, wait_for_kneel: bool) -> void:
 	if game.winner==0:
 		outcome = Outcome.DRAW
 	elif computer_side==game.winner:
@@ -63,7 +63,7 @@ func play(game: Chess, computer_side: int) -> void:
 	subtitle = game.reason if outcome==Outcome.DRAW else game.result
 	# Leave the field clear for the kneel. The victory title then lands
 	# on the second downbeat, with the same end time as the music.
-	elapsed = -1.4 if game.reason=="Checkmate" else 0.
+	elapsed = -1.4 if wait_for_kneel else 0.
 	_duration = (3.6 if outcome==Outcome.DRAW else 5.) + elapsed
 	modulate.a = 0.
 	_band.material.set_shader_parameter("outcome",outcome)

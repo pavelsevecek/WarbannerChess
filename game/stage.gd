@@ -62,7 +62,10 @@ const SCEPTER_IMPACT := 22.
 const SCEPTER_REACH := .926
 # One wheel revolution in the 30-frame roll. The iron shoe reaches .857 at impact.
 const WHEEL_RADIUS := .144
+const SIEGE_RELEASE := 15.
 const RAM_IMPACT := 21.
+const BOLT_SPENT := 25.
+const STONE_SPENT := 34.
 const RAM_REACH := .916
 const TOWER_CLEARANCE := .18
 # Mount distances are authored in the local space of the Blender rig.
@@ -81,6 +84,13 @@ const ANIMATION_SPEED_STEP := .1
 var animation_speed := 1.:
 	set(value):
 		animation_speed = snappedf(clampf(value,MIN_ANIMATION_SPEED,MAX_ANIMATION_SPEED),ANIMATION_SPEED_STEP)
+var skip_animations := false:
+	set(value):
+		if skip_animations==value:
+			return
+		skip_animations = value
+		for model: Node3D in pieces.values():
+			_rest_pose(model)
 var panel_width := 0.
 var pieces := {}
 var _piece_sets: Dictionary[int,String] = {1:"knights", -1:"knights"}
@@ -650,9 +660,7 @@ func spawn(sq: int, piece: int) -> Node3D:
 			model.set_meta("ballista",model.find_child("Vexillum",true,false))
 	_paint(model,team)
 	model.scale = Vector3.ONE*SIZE[absi(piece)]
-	model.position = center(sq)
-	model.rotation.y = facing(sq,team,model.has_meta("mounted"))
-	pieces[sq] = model
+	_place(model,sq)
 	var player: AnimationPlayer = model.get_node("AnimationPlayer")
 	for clip in ["walk","idle"]:
 		player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
@@ -660,16 +668,27 @@ func spawn(sq: int, piece: int) -> Node3D:
 	return model
 
 
+func _place(model: Node3D, sq: int) -> void:
+	model.position = center(sq)
+	model.rotation.y = facing(sq,signi(model.get_meta("piece")),model.has_meta("mounted"))
+	pieces[sq] = model
+
+
 func _rest_pose(model: Node3D, play_kneel := false) -> void:
 	var player: AnimationPlayer = model.get_node("AnimationPlayer")
 	if signi(model.get_meta("piece"))==_mated_side and not model.has_meta("siege"):
-		if play_kneel:
+		if play_kneel and not skip_animations:
 			animate(model,"kneel")
 		else:
-			# History and army changes show the final pose without replaying the bow.
+			# Show the final pose without replaying the bow.
 			player.play("kneel",0.)
 			player.seek(player.current_animation_length,true)
 			player.pause()
+	elif skip_animations:
+		# Use a neutral pose instead of freezing the character mid-blink.
+		player.play("idle",0.)
+		player.seek(0.,true)
+		player.pause()
 	elif player.current_animation!="idle":
 		player.play("idle",0.,randf_range(.76,1.18))
 		player.seek(randf()*player.current_animation_length,true)
@@ -1067,16 +1086,42 @@ func _extend_shot(player: AnimationPlayer, arrow: Node3D, extra: float) -> void:
 		arrow.position.y += .065*extra*u*(1.-u)
 
 
+func _extend_siege_shot(player: AnimationPlayer, model: Node3D, extra: float) -> void:
+	var frame := player.current_animation_position*30.
+	var bolt := model.has_meta("ballista")
+	# Keep the spent bolt or bouncing stone at the target until the clip hides it to reload.
+	if frame<=SIEGE_RELEASE or frame>=(BOLT_SPENT if bolt else STONE_SPENT):
+		return
+	var u := minf((frame-SIEGE_RELEASE)/(RAM_IMPACT-SIEGE_RELEASE),1.)
+	var rise := (.065 if bolt else .6)*extra*u*(1.-u)
+	var shot: Node3D = model.get_meta("shot")
+	# The launcher pitches during recoil. Extend along the rook's fixed bearing.
+	shot.global_position += model.global_basis*Vector3(0,rise,-extra*u)
+
+
 func perform(move: Dictionary) -> void:
 	var model: Node3D = pieces[move.src]
+	var color := signi(move.piece)
+	pieces.erase(move.src)
+	if skip_animations:
+		if move.captured:
+			pieces[move.capture].queue_free()
+			pieces.erase(move.capture)
+		if move.rook>=0:
+			_place(pieces[move.rook],(move.src+move.to)>>1)
+			pieces.erase(move.rook)
+		if move.promote:
+			model.queue_free()
+			spawn(move.to,move.promote*color)
+		else:
+			_place(model,move.to)
+		return
 	var dx := center(move.to)-model.position
 	var distance := dx.length()
 	var heading := atan2(-dx.x,-dx.z)
-	var color := signi(move.piece)
 	var mounted := model.has_meta("mounted")
 	var path := _knight_path(move.src,move.to) if mounted else null
 	var duration := .24 + .166*distance
-	pieces.erase(move.src)
 	if not mounted and move.rook < 0:
 		await _face(model,heading,.13)
 	if move.rook >= 0:
@@ -1095,7 +1140,6 @@ func perform(move: Dictionary) -> void:
 			contact = MOUNTED_IMPACT/30.
 		elif archer:
 			attack = &"longbow"
-			reach = distance
 			contact = LONGBOW_IMPACT/30.
 		elif model.has_meta("bishop"):
 			attack = &"staff"
@@ -1114,11 +1158,19 @@ func perform(move: Dictionary) -> void:
 		elif victim.has_meta("siege"):
 			reach += TOWER_CLEARANCE
 		reach = minf(reach,distance)
-		var stop := dest - model.position.direction_to(dest)*reach
-		if mounted:
+		var player: AnimationPlayer = model.get_node("AnimationPlayer")
+		var flight: Callable
+		var stop := model.position
+		if archer:
+			flight = _extend_shot.bind(player,model.get_meta("archer"),distance-sqrt(2.))
+		elif model.has_meta("shot"):
+			flight = _extend_siege_shot.bind(player,model,distance-reach)
+		elif mounted:
 			stop = path.sample_baked(path.get_baked_length()-reach)
 		elif move.capture != move.to:
 			stop = center(move.to)
+		else:
+			stop = dest - model.position.direction_to(dest)*reach
 		# A broadside strike keeps the horse's head or the defender's ram clear.
 		var guard := GUARD_TURN if swordsman else 0.
 		if victim.has_meta("spear"):
@@ -1141,10 +1193,7 @@ func perform(move: Dictionary) -> void:
 		if mounted:
 			aim += BOW_TURN if model.has_meta("camel") else MOUNTED_TURN
 		await _face(model,aim,.08)
-		var player: AnimationPlayer = model.get_node("AnimationPlayer")
-		var flight: Callable
-		if archer:
-			flight = _extend_shot.bind(player,model.get_meta("archer"),distance-sqrt(2.))
+		if flight.is_valid():
 			player.mixer_applied.connect(flight)
 		animate(model,"attack")
 		# The clip includes the wind-up. Its strike is at the contact time above.
@@ -1161,7 +1210,7 @@ func perform(move: Dictionary) -> void:
 				mesh.transparency = fade
 		,0.,1.,.23)
 		await fall.finished
-		if archer:
+		if flight.is_valid():
 			player.mixer_applied.disconnect(flight)
 		victim.queue_free()
 		pieces.erase(move.capture)

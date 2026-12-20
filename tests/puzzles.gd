@@ -150,10 +150,17 @@ func test_resume() -> void:
 		"c7d7 h6h7 f7f6 d6e7 d7d1 e7e8n",2411,"promotion"])
 	var start: String = table.game.position_key()
 	var rating: int = table.puzzles.rating
+	table.sound = true
 	await move("h6h5")
+	verify(table.audio.stream==preload("res://assets/puzzle_mistake.ogg")
+		and table.audio.playing and table.audio.stream.get_length()<1.,"Short wrong-move cue")
 	verify(table.game.position_key()==start and not table.puzzle.mistake.is_empty()
 		and table.puzzles.rating<rating and table.puzzles.streak==0,"Wrong move costs one attempt and stays put")
 	rating = table.puzzles.rating
+	table.sound = false
+	table.audio.stream = null
+	await move("h6h5")
+	verify(table.audio.stream==null,"Muted puzzle mistakes stay silent")
 	await click("hint")
 	verify(Chess.uci(table.hint_move)=="h6h7" and not table.hint_pending and not table.preparing.is_started(),
 		"Local hint follows solution without Stockfish")
@@ -162,7 +169,10 @@ func test_resume() -> void:
 	table._view_history(1)
 	verify(table.view_ply==3 and table.hint_move.is_empty(),"No history, undo or stale hint")
 	await move("d6e7")
+	table.sound = true
 	await move("e7e8q")
+	verify(table.audio.stream==preload("res://assets/puzzle_mistake.ogg"),"Wrong promotion cues in practice")
+	table.sound = false
 	verify(not table.puzzle.solved and table.view_ply==5,"Wrong promotion can be corrected")
 	await move("e7e8n")
 	verify(table.puzzle.solved and table.puzzles.rating==rating and table.puzzles.streak==0,
@@ -196,12 +206,23 @@ func test_auto_advance() -> void:
 		"Adaptive level and theme selected from the menu")
 	var wait_time: float = table.PUZZLE_ADVANCE_SECONDS+.2
 	Engine.time_scale = 4
+	await click("panel")
+	await create_timer(table.hud.SLIDE_SECONDS).timeout
+	await process_frame
+	var hits: Dictionary = table.hud.hits
+	verify(table.stage.panel_width==0. and not hits.has("puzzle_menu"),"Hide the puzzle sidebar")
+	verify(hits.has("hint") and not hits.has("puzzle_next") and hits.has("panel") and not hits.hint.intersects(hits.panel),
+		"Hint and the sidebar toggle stay accessible with the sidebar hidden")
+	var hint: Rect2 = hits.hint
 	table.sound = true
 	await move(first.line[1])
 	verify(table.audio.stream==preload("res://assets/puzzle_success.ogg")
 		and table.audio.stream.get_length()<1.,"Short puzzle success cue")
 	table.sound = false
 	verify(first.solved and table.puzzle==first,"Show result before advancing")
+	await process_frame
+	verify(not hits.has("hint") and hits.has("puzzle_next") and hits.puzzle_next.end==hint.end
+		and table.hud.over_panel(hits.puzzle_next.get_center()),"Next puzzle replaces Hint during auto-advance")
 	table._action("help")
 	await create_timer(wait_time).timeout
 	verify(table.puzzle==first,"Open dialog pauses advance")
@@ -212,15 +233,32 @@ func test_auto_advance() -> void:
 	verify(table._visuals()!=first_visuals,"Auto-advance randomizes the next board")
 	verify(second.row!=first.row and absi(int(second.row[3])-table.puzzles.rating)<=100
 		and "mateIn1" in second.row[4].split(" ") and table.view_ply==1,"Advance once at the updated rating")
+	verify(not table.hud.panel_open,"Auto-advance keeps the sidebar hidden")
+	await click("panel")
+	await create_timer(table.hud.SLIDE_SECONDS).timeout
+	await process_frame
+	verify(table.stage.panel_width==table.hud.WIDTH and table.hud.hits.has("puzzle_menu"),
+		"Show the puzzle sidebar again")
 	await move(second.line[1])
 	await click("puzzle_auto_advance")
 	await create_timer(wait_time).timeout
 	verify(not table.puzzle_auto_advance and table.puzzle==second,"Sidebar toggle cancels pending advance")
+	await click("panel")
+	await create_timer(table.hud.SLIDE_SECONDS).timeout
+	await click("puzzle_next")
+	await process_frame
+	await process_frame
+	var manual = table.puzzle
+	verify(manual!=second and not table.hud.panel_open and hits.has("hint") and not hits.has("puzzle_next"),
+		"Manual next keeps the sidebar hidden and restores Hint")
+	await click("panel")
+	await create_timer(table.hud.SLIDE_SECONDS).timeout
+	await move(manual.line[1])
 	await click("puzzle_auto_advance")
 	await click("puzzle_next")
 	var third = table.puzzle
 	await create_timer(wait_time).timeout
-	verify(third!=second and table.puzzle==third and absi(int(third.row[3])-table.puzzles.rating)<=100,
+	verify(third!=manual and table.puzzle==third and absi(int(third.row[3])-table.puzzles.rating)<=100,
 		"Manual next uses the current rating and cancels the old countdown")
 	await move(third.line[1])
 	await click("puzzle_menu")

@@ -78,9 +78,19 @@ The squares light up in order from the piece to its destination. A gold pulse fo
 
 **Evaluate my moves** is off by default. Enable it in computer game setup or in the sidebar during play. After you move, your grade appears below the board and beside the move in the history. Your saved game keeps the setting and completed grades. Undo removes the grade with its move.
 
-After a single **Local player** or **Computer** match, Stockfish automatically reviews both sides, even with **Evaluate my moves** off. Grades appear in the move history as the analysis runs. Click a move or press ← or → to see its grade below the board. Stockfish prioritizes the move you're viewing and keeps any grades you saw during play.
+After a **Local player** or **Computer** match, the sidebar opens and Stockfish reviews both sides, even with **Evaluate my moves** off. In a campaign, choose **Review game** or open a saved win. The breakdown shows how many moves earned each grade for White, Black and both sides combined. The counts update as analysis runs and cover the whole game while you browse. Click a move or press ← or → to see its grade below the board.
 
-Stockfish compares each move with its best choice from the same position, without the opponent's Elo limit. Live reviews run during move animations with both clocks paused. A drop of less than one pawn is a **Good move** (✓), one to under two pawns is a **Mistake** (?), and two or more is a **Blunder** (??). These are estimates from short searches.
+The evaluation bar on the left follows the position you’re reviewing, including the starting position. A positive score favors White and a negative score favors Black. Scores are in pawns. **+M** or **−M** means White or Black has a forced mate. The bar flips with the board. Use **Show eval bar** in the review sidebar to hide it. It starts on and remembers your choice.
+
+A gold book marks a **Book move** for either side while the moves match a line in **Computer opening**, excluding the Wayward Queen Attack. For example, **1. e4 e5** earns two books. **2. Qh5** leaves the book. This works even with **No preference** selected or **Show opening** off.
+
+For other moves, Stockfish compares the move with its first choice from the same position, without the opponent's Elo limit. Live reviews run during move animations with both clocks paused. Each move gets one grade.
+
+- **Brilliant (!!)** rewards a sound sacrifice. The move newly offers a knight, bishop, rook or queen for a net loss of at least two pawns after captures and recaptures on that square. The opponent can decline. The move must be within 0.2 pawns of the best evaluation and leave the player no worse than half a pawn behind. Another move winning by at least three pawns rules out Brilliant.
+- **Best (★)** marks Stockfish’s first choice when it doesn’t qualify as Brilliant.
+- **Good move (✓)** loses less than one pawn of evaluation. A **Mistake (?)** loses one to under two pawns. A **Blunder (??)** loses two or more.
+
+These grades are estimates from short searches. The review prioritizes the selected move and keeps grades earned during play.
 
 ### Play from a reviewed position
 

@@ -2,6 +2,7 @@ extends SceneTree
 
 const Chess = preload("res://game/chess.gd")
 const OpeningBook = preload("res://game/opening_book.gd")
+const Sacrifice = preload("res://game/sacrifice.gd")
 var failures := 0
 
 
@@ -85,23 +86,74 @@ func test_opening_book() -> void:
 				else:
 					verify(reply.is_empty(),id+" never plays for the human")
 				verify(state.play(move),"legal "+id+" move "+uci)
+				var index := state.history.size()-1
+				var standard := id!="wayward_queen" or index<2
+				verify(OpeningBook.is_book_move(state,index)==standard,id+" book grade for "+uci+" in "+variation)
 			if state.reason=="Checkmate":
 				verify(state.winner==opening.side and replies<=5,id+" delivers mate during the opening")
 				continue
 			verify(replies==5 and state.turn!=opening.side,id+" ends after five computer moves")
 			state.play(state.moves[0])
 			verify(OpeningBook.reply(state,id).is_empty(),id+" releases the next turn")
+			if state.history.size()>10:
+				verify(not OpeningBook.is_book_move(state,10),id+" ends book grading after five moves")
 	verify(OpeningBook.preview("ruy_lopez")=="1. e4 e5   2. Nf3 Nc6   3. Bb5 a6   4. Ba4 Nf6   5. O-O",
 		"preview includes move numbers and castling")
 	var state := Chess.new()
 	line(state,"d2d4")
 	for id in ["sicilian","","unknown"]:
 		verify(OpeningBook.reply(state,id).is_empty(),"no forced reply to d4 for "+id)
+	state = Chess.new()
+	line(state,"e2e4 e7e5 e1e2 b8c6")
+	verify(OpeningBook.is_book_move(state,0) and OpeningBook.is_book_move(state,1),
+		"review keeps the standard moves before a deviation")
+	verify(not OpeningBook.is_book_move(state,2) and not OpeningBook.is_book_move(state,3),
+		"the Bongcloud and a normal reply to it are out of book")
+	state.undo()
+	state.undo()
+	line(state,"g1f3 b8c6")
+	verify(OpeningBook.is_book_move(state,3),"undoing a deviation restores the book line")
+
+
+func test_sacrifices() -> void:
+	var state := Chess.new()
+	# Opera Game, 16.Qb8+ Nxb8 17.Rd8#. The material offer is real
+	# even though accepting it allows mate on a different square.
+	line(state,"e2e4 e7e5 g1f3 d7d6 d2d4 c8g4 d4e5 g4f3 d1f3 d6e5 f1c4 g8f6 f3b3 d8e7 b1c3 c7c6 c1g5 b7b5")
+	line(state,"c3b5 c6b5 c4b5 b8d7 e1c1 a8d8 d1d7 d8d7 h1d1 e7e6 b5d7 f6d7")
+	var key := state.position_key()
+	verify(Sacrifice.is_sacrifice(state,state.find_uci("b3b8")),"queen offer before the forced mate")
+	verify(state.position_key()==key and state.history.size()==30,"exchange analysis leaves the game intact")
+	line(state,"b3b8 d7b8")
+	verify(not Sacrifice.is_sacrifice(state,state.find_uci("d1d8")),"the mating move offers no capture")
+
+	state = Chess.new()
+	line(state,"e2e4 e7e5 b1c3 f8c5 a2a3")
+	verify(Sacrifice.is_sacrifice(state,state.find_uci("c5f2")),"Black offers a bishop for a pawn")
+	for example in [
+		["4k3/2p5/3b4/8/8/8/8/3RK3","d1d6",true,"rook for a bishop"],
+		["4k3/2p5/3n4/8/8/6B1/8/4K3","g3d6",false,"bishop for a knight"],
+		["3rk3/8/3q4/8/8/8/3Q4/4K3","d2d6",false,"queen trade"],
+		["4k3/8/5n2/8/1N2B3/8/8/K7","b4d5",false,"defended knight can be exchanged evenly"],
+		["7k/8/8/8/4n3/8/1K6/1N6","b1c3",false,"the king defends the last knight in an even exchange"],
+		["4r2k/8/5n2/8/1N2B3/8/8/4K3","b4d5",true,"a pinned bishop cannot recapture"],
+		["3rk3/8/5n2/8/1N2B3/8/8/K7","b4d5",true,"Nxd5 Bxd5 Rxd5 still wins material"],
+		["4k3/8/4b3/3B4/2P5/8/8/K7","c4c5",true,"a pawn move leaves its bishop undefended"],
+		["4k3/8/4b3/3B4/8/8/P7/K7","a2a3",false,"bishop was already hanging"],
+		["4k3/8/4b3/3B4/8/8/P7/K7","d5c4",false,"moving an already hanging bishop"],
+		["4k3/4p3/8/1N6/8/8/8/K3R3","b5d6",false,"a pinned pawn cannot take the knight"],
+		["1r2k3/P7/8/8/8/8/8/7K","a7a8q",false,"losing a newly promoted queen costs one pawn"],
+		["7k/8/8/1B6/8/8/K5p1/5r2","b5f1",true,"recapturing pawn promotes to a queen"],
+	]:
+		state = position(example[0])
+		var move := state.find_uci(example[1])
+		verify(not move.is_empty() and Sacrifice.is_sacrifice(state,move)==example[2],example[3])
 
 
 func _init() -> void:
 	test_fen()
 	test_opening_book()
+	test_sacrifices()
 	var state := Chess.new()
 	verify(state.position_key()=="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -","opening position key")
 	verify(perft(state,3)==8902,"initial perft(3)")

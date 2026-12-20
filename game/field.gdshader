@@ -142,8 +142,13 @@ void fragment() {
 			// Keep the outer border and legal-move disk readable during the sweep.
 			vec3 tint = sq==hint_destination ? teal : gold;
 			float inset = 1.-smoothstep(.42-aa,.46+aa,edge);
-			float rim = 1.-smoothstep(.015-aa,.015+aa,abs(edge-.404));
-			float fill = inset*(.33+.32*smoothstep(.16,.42,edge));
+			float dist = abs(edge-.404);
+			float rim = 1.-smoothstep(.015-aa,.015+aa,dist);
+			// Let the shading fade more slowly than the glow so faint pulses still read on pale stone.
+			float pale = smoothstep(.15,.52,dot(ALBEDO,vec3(.2126,.7152,.0722)));
+			float ink = 1.-smoothstep(.037-aa,.043+aa,dist);
+			ALBEDO *= 1.-sqrt(pulse)*pale*max(.9*inset,ink);
+			float fill = inset*(.33+.32*smoothstep(.16,.42,edge))*(1.-pale*ink);
 			if (code==3) {
 				fill *= smoothstep(.13,.20,r);
 			}

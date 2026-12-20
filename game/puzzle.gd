@@ -2,6 +2,8 @@ extends RefCounted
 ## A Lichess line starts with the opponent's last move. Keeping it in history
 ## highlights the move on the board and makes the next index the current ply.
 
+signal wrong_move
+
 const Chess = preload("res://game/chess.gd")
 const PuzzleBook = preload("res://game/puzzle_book.gd")
 
@@ -64,6 +66,7 @@ func accepts(move: Dictionary) -> bool:
 		if trial.reason!="Checkmate":
 			mistake = trial.history.back().san
 			_end_attempt()
+			wrong_move.emit()
 			return false
 	mistake = ""
 	return true

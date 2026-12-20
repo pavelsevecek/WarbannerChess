@@ -3,6 +3,7 @@ extends RefCounted
 
 const Chess = preload("res://game/chess.gd")
 const MatchClock = preload("res://game/match_clock.gd")
+const Sacrifice = preload("res://game/sacrifice.gd")
 const ARCHIVE = "res://bundle/stockfish-19.zip"
 const ARCHIVE_SHA256 = "3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7"
 const ENGINE_SHA256 = "45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd9854394901bcbd0"
@@ -15,7 +16,14 @@ const RANDOM_PLAY_ELO = 200
 const HINT = {"ms":1000}
 const REVIEW = {"ms":300}
 const MATE_SCORE = 100000
-const GRADES = ["Good move", "Mistake", "Blunder"]
+const BRILLIANT = "Brilliant"
+const BEST = "Best"
+const BOOK = "Book move"
+const GOOD = "Good move"
+const MISTAKE = "Mistake"
+const BLUNDER = "Blunder"
+const GRADES = [BRILLIANT, BEST, BOOK, GOOD, MISTAKE, BLUNDER]
+const WINNING_CP = 300
 const UNAVAILABLE = "Review unavailable"
 const LEVELS = [
 	{"name":"Easy", "elo":800, "candidates":48},
@@ -37,6 +45,7 @@ var _buffer := ""
 var _deadline := 0
 var _review_deadline := 0
 var _best_score: Variant = null
+var _review_alternatives := ""
 
 
 static func campaign_level(elo: int) -> Dictionary:
@@ -133,6 +142,8 @@ func close() -> void:
 	_state = State.OFF
 	_review_deadline = 0
 	_best_score = null
+	_review_alternatives = ""
+	score = null
 	error = ""
 
 
@@ -160,29 +171,63 @@ func _configure(level: Dictionary) -> void:
 static func grade(best: int, played: int) -> String:
 	# Both searches start on the player's turn. Scores are in centipawns.
 	var loss := best-played
-	return GRADES[2] if loss>=200 else (GRADES[1] if loss>=100 else GRADES[0])
+	return BLUNDER if loss>=200 else (MISTAKE if loss>=100 else GOOD)
 
 
-# Poll both searches from the position before the move. An empty grade means
-# the search is still running. Live and postgame reviews use the same budget.
+static func brilliant_candidate(game: Chess, move: Dictionary, best: int, played: int) -> bool:
+	return played>=-50 and best-played<=20 and Sacrifice.is_sacrifice(game,move)
+
+
+func _finish_grade(result: String) -> String:
+	_review_alternatives = ""
+	_best_score = null
+	_review_deadline = 0
+	return result
+
+
+# Start unrestricted. A second search scores either the played move or,
+# for a winning sacrifice, the best alternative. Both start on the mover's turn.
 func poll_grade(game: Chess, move: Dictionary) -> String:
 	if _review_deadline==0:
 		_review_deadline = Time.get_ticks_msec()+2500
-	var choice := poll_move(game,REVIEW,null,"" if _best_score==null else Chess.uci(move))
-	if error.is_empty() and Time.get_ticks_msec()<_review_deadline:
-		if choice.is_empty():
-			return ""
-		if _best_score==null and choice!=move and score!=null:
-			_best_score = score
-			return ""
-		if choice==move and (_best_score==null or score!=null):
-			var result := GRADES[0] if _best_score==null else grade(_best_score,score)
-			_best_score = null
-			_review_deadline = 0
-			return result
-	# Discard any late bestmove before the engine is used again.
-	close()
-	return UNAVAILABLE
+	var search_moves := _review_alternatives
+	if _best_score!=null and search_moves.is_empty():
+		search_moves = Chess.uci(move)
+	var choice := poll_move(game,REVIEW,null,search_moves)
+	if not error.is_empty() or Time.get_ticks_msec()>=_review_deadline:
+		# An optional search for alternatives can fail after Best was confirmed.
+		var confirmed: Variant = _best_score if not _review_alternatives.is_empty() else null
+		close()
+		score = confirmed
+		return BEST if confirmed!=null else UNAVAILABLE
+	if choice.is_empty():
+		return ""
+	if not _review_alternatives.is_empty():
+		# The bar must still show the played move's evaluation.
+		var brilliant: bool = choice!=move and score!=null and score<WINNING_CP
+		score = _best_score
+		return _finish_grade(BRILLIANT if brilliant else BEST)
+	if _best_score!=null:
+		if choice!=move or score==null:
+			return _finish_grade(UNAVAILABLE)
+		if _best_score<WINNING_CP and brilliant_candidate(game,move,_best_score,score):
+			return _finish_grade(BRILLIANT)
+		return _finish_grade(grade(_best_score,score))
+	if score==null:
+		return _finish_grade(BEST if choice==move else UNAVAILABLE)
+	_best_score = score
+	if choice!=move:
+		return ""
+	if not brilliant_candidate(game,move,score,score):
+		return _finish_grade(BEST)
+	if score<WINNING_CP or game.moves.size()==1:
+		return _finish_grade(BRILLIANT)
+	var alternatives := PackedStringArray()
+	for other in game.moves:
+		if other!=move:
+			alternatives.append(Chess.uci(other))
+	_review_alternatives = " ".join(alternatives)
+	return ""
 
 
 static func parse_score(line: String) -> Variant:
@@ -233,7 +278,7 @@ static func recaptures(game: Chess) -> PackedStringArray:
 	return replies
 
 
-func _search(game: Chess, clock: MatchClock, only_move: String) -> void:
+func _search(game: Chess, clock: MatchClock, search_moves: String) -> void:
 	score = null
 	_alternatives.clear()
 	# Replaying the full line also restores repetitions and special moves after undo.
@@ -257,12 +302,12 @@ func _search(game: Chess, clock: MatchClock, only_move: String) -> void:
 			var left: int = clock.remaining[game.turn]
 			var target := floori(left/30.+clock.increment_ms*.8)
 			budget = clampi(mini(target,left-100),1,budget)
-		var restrict := " searchmoves "+only_move if not only_move.is_empty() else ""
+		var restrict := " searchmoves "+search_moves if not search_moves.is_empty() else ""
 		_send("go movetime %d" % budget+restrict)
 	_state = State.SEARCHING
 
 
-func poll_move(game: Chess, level: Dictionary, clock: MatchClock, only_move := "") -> Dictionary:
+func poll_move(game: Chess, level: Dictionary, clock: MatchClock, search_moves := "") -> Dictionary:
 	if _state==State.OFF:
 		if not path.is_empty():
 			_process_info = OS.execute_with_pipe(path,[],false)
@@ -276,7 +321,7 @@ func poll_move(game: Chess, level: Dictionary, clock: MatchClock, only_move := "
 		if level!=_level:
 			_configure(level)
 		else:
-			_search(game,clock,only_move)
+			_search(game,clock,search_moves)
 
 	# A read can end halfway through a line, including the bestmove itself.
 	var available := _pipe.get_length()
@@ -289,8 +334,8 @@ func poll_move(game: Chess, level: Dictionary, clock: MatchClock, only_move := "
 			if _state==State.UCI and line=="uciok":
 				_configure(level)
 			elif _state==State.READY and line=="readyok":
-				_search(game,clock,only_move)
-			elif _state==State.SEARCHING and _level==REVIEW and line.begins_with("info depth "):
+				_search(game,clock,search_moves)
+			elif _state==State.SEARCHING and _level in [REVIEW,HINT] and line.begins_with("info depth "):
 				var value: Variant = parse_score(line)
 				if value!=null:
 					score = value

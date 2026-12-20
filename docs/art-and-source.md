@@ -10,7 +10,7 @@ Run `python art/music.py` to render all seven pieces with NumPy and FFmpeg. To r
 
 Each piece has three variations on its footsteps, hoofbeats or rolling wheels. The pace follows its stride or wheel rotation. On captures the sound starts with the wind-up, so the blade, arrow, staff, ram or scepter lands on the animation's contact frame.
 
-The game includes the finished stereo clips in `assets`. To remix the movements and attacks, put Kenney’s CC0 [Impact Sounds](https://kenney.nl/assets/impact-sounds) and [RPG Audio](https://kenney.nl/assets/rpg-audio) archives in `.preview` as `kenney_impact-sounds.zip` and `kenney_rpg-audio.zip`, then run `python art/foley.py`. Run `python art/endings.py` for the check drum, victory fanfare, defeat toll, draw chime and puzzle success sound. Both scripts use NumPy and accept a path to FFmpeg. To render just the puzzle chime, run `python art/endings.py ffmpeg puzzle_success`.
+The game includes the finished stereo clips in `assets`. To remix the movements and attacks, put Kenney’s CC0 [Impact Sounds](https://kenney.nl/assets/impact-sounds) and [RPG Audio](https://kenney.nl/assets/rpg-audio) archives in `.preview` as `kenney_impact-sounds.zip` and `kenney_rpg-audio.zip`, then run `python art/foley.py`. Run `python art/endings.py` for the check drum, victory fanfare, defeat toll, draw chime and puzzle sounds. Both scripts use NumPy and accept a path to FFmpeg. To render just the rising success chime and falling mistake chime, run `python art/endings.py ffmpeg puzzle_success puzzle_mistake`.
 
 ## Blender scenes and Godot assets
 
@@ -28,6 +28,8 @@ blender -b --factory-startup --python-exit-code 1 --python art/create.py
 Append `-- knight` to the Blender command to regenerate a single piece. Other targets are `paint`, `board`, `pawn`, `soldier_maps`, `bishop`, `rook`, `queen` and `king`.
 
 ## Army sets
+
+On captures, the Middle Eastern catapult and Roman ballista fire from their starting square. Godot extends the projectile’s flight along the rank or file and keeps the impact on frame 21. The rook rolls to the captured square after the defender falls. Rooks with battering rams roll into range before striking.
 
 Use `-- eastern` for the entire Middle Eastern set or prefix one role with `eastern_`, such as `-- eastern_rook`. These models reuse the shared texture maps. The spearman thrusts on frame 17. The catapult releases its stone on frame 15, hits on frame 21 and reloads as the throwing arm returns. Run `tests/eastern_view.gd` in place of `tests/view.gd` for the lineup, close-ups in both colors and contact poses.
 

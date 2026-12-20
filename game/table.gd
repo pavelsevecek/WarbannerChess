@@ -29,6 +29,8 @@ const MATCH_TRACKS = [
 const MENU_GAIN := 2.
 # Each slider defaults to the original mix (0 dB on its bus).
 const VOLUME_SLIDERS := {"music_volume":45,"effects_volume":80}
+# The last slider stop is Off. Only numeric speeds reach the animation players.
+const ANIMATION_OFF := Stage.MAX_ANIMATION_SPEED+Stage.ANIMATION_SPEED_STEP
 const RESULT_SOUNDS = {
 	HUD.ResultBanner.Outcome.VICTORY: preload("res://assets/victory.ogg"),
 	HUD.ResultBanner.Outcome.DEFEAT: preload("res://assets/defeat.ogg"),
@@ -115,14 +117,26 @@ var hint_move: Dictionary:
 	get: return history_hint.move if in_history() else (_cached_hint if _show_hint else {})
 var evaluate_moves := false
 var menu_evaluate := false
+var show_eval_bar := true
 var menu_show_opening := true
 var show_opening := menu_show_opening
 var show_coordinates := true
 var random_visuals := false
+var animation_slider: float:
+	get: return ANIMATION_OFF if stage.skip_animations else stage.animation_speed
+	set(value):
+		# A LAN move can arrive while Visuals is open.
+		if busy:
+			return
+		stage.skip_animations = snappedf(value,Stage.ANIMATION_SPEED_STEP)>Stage.MAX_ANIMATION_SPEED
+		if not stage.skip_animations:
+			stage.animation_speed = value
 var _openings: JSON
 var reviewing := false
 var _grade := ""
 var _ungraded: Array[int] = []
+var analyzing: bool:
+	get: return not _ungraded.is_empty()
 var _review_position: Chess
 var _analysis_failures := 0
 var preparing := Thread.new()
@@ -242,11 +256,15 @@ func _ready() -> void:
 		stage.night = settings.night
 	if settings.get("show_coordinates") is bool:
 		show_coordinates = settings.show_coordinates
+	if settings.get("show_eval_bar") is bool:
+		show_eval_bar = settings.show_eval_bar
 	if settings.get("random_visuals") is bool:
 		random_visuals = settings.random_visuals
 	var speed = settings.get("animation_speed")
 	if (speed is int or speed is float) and speed>=Stage.MIN_ANIMATION_SPEED and speed<=Stage.MAX_ANIMATION_SPEED:
 		stage.animation_speed = speed
+	if settings.get("skip_animations") is bool:
+		stage.skip_animations = settings.skip_animations
 	if settings.get("puzzle_auto_advance") is bool:
 		puzzle_auto_advance = settings.puzzle_auto_advance
 	if settings.get("sound") is bool:
@@ -338,6 +356,37 @@ func allows_analysis() -> bool:
 	return not puzzle and not in_lan and (not in_campaign or (not game.result.is_empty() and not _campaign_review_pending))
 
 
+func can_show_eval_bar() -> bool:
+	return started and allows_analysis() and (in_history() or not game.result.is_empty())
+
+
+func review_score() -> Variant:
+	# Scores are always from White's perspective. A resignation or a lost clock
+	# still leaves a playable position, unlike mate or a drawn board.
+	if not in_history() and not game.result.is_empty():
+		if game.reason=="Checkmate":
+			return game.winner*Stockfish.MATE_SCORE
+		if game.winner==0:
+			return 0
+	if view_ply>0:
+		return game.history[view_ply-1].get("eval_cp",history_hint.score)
+	return history_hint.score
+
+
+func eval_pending() -> bool:
+	return history_hint.searching or _ungraded.has(view_ply-1)
+
+
+func _prepare_review_eval() -> void:
+	# Grading already searches the played move. Book moves, older saves and
+	# positions browsed during play may need a separate position search.
+	if not show_eval_bar or not can_show_eval_bar() or review_score()!=null or eval_pending():
+		return
+	history_hint.prepare(game,view_ply)
+	if engine.path.is_empty():
+		_prepare_engine()
+
+
 func can_play_from_here() -> bool:
 	if not started or busy or hud.board_blocked or not allows_analysis():
 		return false
@@ -354,6 +403,19 @@ func move_grade(index: int) -> String:
 	if _ungraded.has(index):
 		return "Analyzing…"
 	return entry.get("grade",Stockfish.UNAVAILABLE)
+
+
+func move_counts() -> Dictionary:
+	# Each pair counts White and Black across the full game, even when
+	# reviewing an earlier move. Pending and unavailable grades stay separate.
+	var counts := {}
+	for grade in Stockfish.GRADES:
+		counts[grade] = Vector2i.ZERO
+	for entry in game.history:
+		var grade = entry.get("grade")
+		if grade in counts:
+			counts[grade] += Vector2i.RIGHT if entry.turn==1 else Vector2i.DOWN
+	return counts
 
 
 func opening_name() -> String:
@@ -382,6 +444,7 @@ func _view_history(ply: int) -> void:
 	ply = clampi(ply,0,game.history.size())
 	if ply!=view_ply:
 		_refresh(ply)
+		_prepare_review_eval()
 
 
 func live_turn() -> bool:
@@ -467,7 +530,7 @@ func _process(delta: float) -> void:
 			engine.path = path
 	if not preparing.is_started():
 		history_hint.poll(engine.path)
-		if not _ungraded.is_empty():
+		if analyzing:
 			_poll_analysis()
 	# Choosing a promotion for a premove mustn't stop the opponent's clock or search.
 	if not _hint_position:
@@ -672,7 +735,7 @@ func _suspend_match() -> Dictionary:
 		"opponent_opening":opponent_opening,
 		"difficulty":difficulty, "evaluate_moves":evaluate_moves, "show_opening":show_opening,
 		"index":campaign_index, "level":campaign_level, "pending":_campaign_review_pending,
-		"analyzing":not _ungraded.is_empty(), "started":started, "ply":view_ply,
+		"analyzing":analyzing, "started":started, "ply":view_ply,
 		"panel":hud.panel_open, "scroll":hud.scroll, "visuals":_visuals(),
 		"flipped":stage.flipped, "yaw":stage.yaw, "elevation":stage.elevation,
 		"zoom":stage.zoom, "focus":stage.focus}
@@ -731,7 +794,9 @@ func _restore_match(previous: Dictionary) -> void:
 	stage.focus = previous.focus
 	stage.frame()
 	if previous.analyzing:
-		_start_analysis()
+		_start_analysis(false)
+	else:
+		_prepare_review_eval()
 
 
 func _lan_menu(key: String) -> void:
@@ -822,6 +887,7 @@ func _start_puzzle(entry: Array, daily := false) -> void:
 		return
 	if not puzzle:
 		_before_puzzle = _suspend_match()
+		hud.panel_open = true
 		clock = MatchClock.new()
 		computer_side = 0
 		opponent_opening = ""
@@ -831,11 +897,11 @@ func _start_puzzle(entry: Array, daily := false) -> void:
 	if random_visuals and (not puzzle or puzzle.row!=entry):
 		_randomize_visuals()
 	puzzle = next
+	puzzle.wrong_move.connect(_play.bind(preload("res://assets/puzzle_mistake.ogg")))
 	puzzle_advance_progress = 0.
 	game = puzzle.game
 	hud.game = game
 	hud.modal = ""
-	hud.panel_open = true
 	_clear_hint()
 	_refresh()
 	stage.flipped = puzzle.side<0
@@ -896,9 +962,10 @@ func _finish_game() -> void:
 	# A computer move can finish while an earlier position is on screen.
 	if in_history():
 		_refresh()
-	if game.reason=="Checkmate":
+	var mate := game.reason=="Checkmate"
+	if mate:
 		stage.kneel(game.turn)
-	hud.banner.play(game,opponent_side())
+	hud.banner.play(game,opponent_side(),mate and not stage.skip_animations)
 	_play(RESULT_SOUNDS[hud.banner.outcome])
 	if in_lan:
 		lan.close()
@@ -910,13 +977,23 @@ func _finish_game() -> void:
 		_start_analysis()
 
 
-func _start_analysis() -> void:
+func _start_analysis(open_panel := true) -> void:
 	_campaign_review_pending = false
+	if open_panel:
+		hud.panel_open = true
+		hud.reveal_move(view_ply)
 	for i in game.history.size():
-		if game.history[i].get("grade") not in Stockfish.GRADES:
+		var entry := game.history[i]
+		if entry.get("grade") in Stockfish.GRADES:
+			continue
+		if OpeningBook.is_book_move(game,i):
+			entry.grade = Stockfish.BOOK
+			entry.postgame = true
+		else:
 			_ungraded.append(i)
-	if not _ungraded.is_empty() and engine.path.is_empty():
+	if analyzing and engine.path.is_empty():
 		_prepare_engine()
+	_prepare_review_eval()
 
 
 func _stop_analysis() -> void:
@@ -925,6 +1002,13 @@ func _stop_analysis() -> void:
 	_review_position = null
 	_analysis_failures = 0
 	engine.close()
+
+
+func _record_grade(entry: Dictionary, grade: String) -> void:
+	entry.grade = grade
+	# poll_grade finishes with the score of the played move, from the mover's side.
+	if grade!=Stockfish.BOOK and grade!=Stockfish.UNAVAILABLE and engine.score!=null:
+		entry.eval_cp = engine.score*entry.turn
 
 
 func _poll_analysis() -> void:
@@ -941,7 +1025,7 @@ func _poll_analysis() -> void:
 	var grade := engine.poll_grade(_review_position,entry.move)
 	if grade.is_empty():
 		return
-	entry.grade = grade
+	_record_grade(entry,grade)
 	entry.postgame = true
 	_ungraded.erase(idx)
 	_review_position = null
@@ -1008,7 +1092,7 @@ func _randomize_visuals() -> void:
 func _visuals() -> Dictionary:
 	return {"white_piece_set":stage.piece_set(1), "black_piece_set":stage.piece_set(-1),
 		"environment":stage.environment, "night":stage.night, "show_coordinates":show_coordinates,
-		"random_visuals":random_visuals, "animation_speed":stage.animation_speed}
+		"random_visuals":random_visuals, "animation_speed":stage.animation_speed, "skip_animations":stage.skip_animations}
 
 
 func _restore_visuals(visuals: Dictionary) -> void:
@@ -1036,6 +1120,7 @@ func _save_settings() -> void:
 		for key in ["white_piece_set","black_piece_set","environment"]:
 			settings[key] = previous.visuals[key]
 	settings.puzzle_auto_advance = puzzle_auto_advance
+	settings.show_eval_bar = show_eval_bar
 	settings.sound = sound
 	settings.music_volume = music_volume
 	settings.effects_volume = effects_volume
@@ -1320,13 +1405,17 @@ func _play_move(move: Dictionary) -> void:
 	# Lock in the accepted move even if the app closes during the animation.
 	_after_move = Chess.new(game)
 	_after_move.play(move)
+	var grade_move := evaluate_moves and computer_side!=0 and not computer_turn()
+	_grade = ""
+	if grade_move and OpeningBook.is_book_move(_after_move,game.history.size()):
+		_grade = Stockfish.BOOK
+		_after_move.history.back().grade = _grade
 	_save(_after_move)
 	_update_input_position()
-	_grade = ""
 	if computer_turn():
 		# Analyze the reply during the animation without advancing the live board.
 		_prepare_hint(_after_move)
-	elif evaluate_moves and computer_side!=0:
+	elif grade_move and _grade.is_empty():
 		_review_move(move)
 	if live:
 		await stage.perform(move)
@@ -1335,7 +1424,7 @@ func _play_move(move: Dictionary) -> void:
 	game.play(move)
 	_after_move = null
 	if not _grade.is_empty():
-		game.history.back().grade = _grade
+		_record_grade(game.history.back(),_grade)
 	busy = false
 	if live:
 		view_ply = game.history.size()
@@ -1345,7 +1434,7 @@ func _play_move(move: Dictionary) -> void:
 	if not game.result.is_empty():
 		_finish_game()
 	else:
-		if not _grade.is_empty():
+		if not _grade.is_empty() and _grade!=Stockfish.BOOK:
 			_save()
 		_update_input_position()
 		if live and game.check:
@@ -1433,7 +1522,7 @@ func _action(key: String) -> void:
 					if _show_hint:
 						_cached_hint = puzzle.hint()
 				return
-			"resign","panel","new","campaign","opening","evaluate":
+			"resign","new","campaign","opening","evaluate":
 				return
 	if key=="resign" and not live_turn():
 		return
@@ -1463,6 +1552,14 @@ func _action(key: String) -> void:
 			_view_history(key.trim_prefix("history_").to_int())
 		"latest":
 			_view_history(game.history.size())
+		"eval_bar":
+			if hud.modal=="" and can_show_eval_bar():
+				show_eval_bar = not show_eval_bar
+				if show_eval_bar:
+					_prepare_review_eval()
+				elif history_hint.searching and not history_hint.shown:
+					history_hint.clear()
+				_save_settings()
 		"opening":
 			if hud.modal=="new":
 				menu_show_opening = not menu_show_opening
@@ -1626,6 +1723,9 @@ func _single_match_action(key: String) -> void:
 		"random_visuals":
 			random_visuals = not random_visuals
 			_save_settings()
+		"animation_normal","animation_off":
+			animation_slider = ANIMATION_OFF if key=="animation_off" else 1.
+			_save_settings()
 		"computer","local":
 			menu_computer = key!="local"
 			engine_missing = false
@@ -1678,7 +1778,7 @@ func _drag_slider(x: float) -> void:
 	var bar: Rect2 = hud.hits[pressed]
 	var fraction := clampf((x-bar.position.x)/bar.size.x,0.,1.)
 	if pressed=="animation_speed":
-		stage.animation_speed = lerpf(Stage.MIN_ANIMATION_SPEED,Stage.MAX_ANIMATION_SPEED,fraction)
+		animation_slider = lerpf(Stage.MIN_ANIMATION_SPEED,ANIMATION_OFF,fraction)
 	else:
 		_set_volume(pressed,roundi(100.*fraction))
 
@@ -1711,7 +1811,7 @@ func _settings_input(event: InputEvent) -> void:
 			if event.pressed and is_slider(key) and pressed=="":
 				var direction := 1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1
 				if key=="animation_speed":
-					stage.animation_speed += direction*Stage.ANIMATION_SPEED_STEP
+					animation_slider += direction*Stage.ANIMATION_SPEED_STEP
 				else:
 					var level := music_volume if key=="music_volume" else effects_volume
 					_set_volume(key,level+direction*5)
@@ -1796,7 +1896,7 @@ func _mouse(event: InputEventMouseButton) -> void:
 		MOUSE_BUTTON_MIDDLE:
 			panning = event.pressed and not blocked
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
-			if not event.pressed or hud.action_at(pos) in ["panel","hint","latest"]:
+			if not event.pressed or hud.action_at(pos) in ["panel","hint","puzzle_next","latest"]:
 				return
 			var inward := event.button_index==MOUSE_BUTTON_WHEEL_UP
 			if on_panel and hud.modal in ["","resume"]:
