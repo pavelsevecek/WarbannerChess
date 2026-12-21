@@ -61,11 +61,12 @@ static func replay(data: Dictionary, preset: String, computer_side := 0) -> Dict
 				"Good move": grade = Stockfish.GOOD
 			if grade not in Stockfish.GRADES:
 				continue
-			# Reclassify openings graded by older versions against today's book.
-			if OpeningBook.is_book_move(game,game.history.size()-1):
-				game.history.back().grade = Stockfish.BOOK
+			# Recheck grades determined by the position when replaying older games.
+			var instant := Stockfish.instant_grade(game,game.history.size()-1)
+			if not instant.is_empty():
+				game.history.back().grade = instant
 				continue
-			if grade==Stockfish.BOOK:
+			if grade in [Stockfish.BOOK,Stockfish.FORCED]:
 				continue
 			game.history.back().grade = grade
 			# Older saves have only the grade. Ignore malformed losses so review can recalculate them.

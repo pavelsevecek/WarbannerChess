@@ -120,6 +120,8 @@ To try a variation, move a piece for the side to play. You control both sides. T
 
 Click **Continue review** above the board to discard the variation and return to the position you selected. Trial moves leave the recorded game, grade totals and **My mistakes** list unchanged.
 
+**Forced (□)** marks the only legal move available to the player. It applies even when the king is out of check.
+
 Both sides earn the **Book** grade and a gold book icon for moves that follow a line in **Computer opening**, excluding the Wayward Queen Attack. For example, **1. e4 e5** earns two books. **2. Qh5** leaves the book. This works even with **No preference** selected or **Show named positions** off.
 
 For other moves, Stockfish compares what you played with its first choice from the same position. Background and postgame analysis use the same full-strength searches of 300 ms each. Stockfish can reuse a completed hint search if it had at least 300 ms at full strength. Each move gets one grade.

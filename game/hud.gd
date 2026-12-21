@@ -25,10 +25,11 @@ const GREEN = Color("83dba5")
 const VIOLET = Color("ce9aff")
 const GRADE_COLORS = {
 	Stockfish.BRILLIANT:Color("50e2d2"), Stockfish.BEST:Color("b1d978"), Stockfish.BOOK:GOLD,
-	Stockfish.GOOD:GREEN, Stockfish.MISTAKE:Color("ffbb60"), Stockfish.BLUNDER:RED,
+	Stockfish.FORCED:Color("b4c9db"), Stockfish.GOOD:GREEN, Stockfish.MISTAKE:Color("ffbb60"), Stockfish.BLUNDER:RED,
 }
 const GRADE_MARKS = {
-	Stockfish.BRILLIANT:"!!", Stockfish.BEST:"★", Stockfish.GOOD:"✓", Stockfish.MISTAKE:"?", Stockfish.BLUNDER:"??",
+	Stockfish.BRILLIANT:"!!", Stockfish.BEST:"★", Stockfish.FORCED:"□",
+	Stockfish.GOOD:"✓", Stockfish.MISTAKE:"?", Stockfish.BLUNDER:"??",
 }
 const GLYPHS = ["","♟","♞","♝","♜","♛","♚"]
 const WIDTH := 334.
@@ -507,6 +508,7 @@ func _breakdown(x: float, learn: bool) -> void:
 	var counts: Dictionary = table.move_counts()
 	var graded := 0
 	var y := 219.
+	var row_height := (LEARN_BUTTON_Y-y)/(Stockfish.GRADES.size()-1)
 	for grade in Stockfish.GRADES:
 		var pair: Vector2i = counts[grade]
 		var total := pair.x+pair.y
@@ -516,7 +518,7 @@ func _breakdown(x: float, learn: bool) -> void:
 		_text(str(pair.x),Vector2(x+174,y),16,PALE if pair.x else MUTED,sans,true)
 		_text(str(pair.y),Vector2(x+231,y),16,PALE if pair.y else MUTED,sans,true)
 		_text(str(total),Vector2(x+286,y),16,GOLD if total else MUTED,sans,true)
-		y += 20
+		y += row_height
 	var heading := "Moves"
 	if table.analyzing:
 		heading = "%d / %d graded" % [graded,game.history.size()]
@@ -689,7 +691,7 @@ func _move_grade(board_width: float) -> void:
 	draw_rect(Rect2(rect.position,Vector2(3,44)),color)
 	_text(entry.san,rect.position+Vector2(48,29),19,PALE,sans,true)
 	draw_line(rect.position+Vector2(95,10),rect.position+Vector2(95,34),EDGE)
-	var marked := label in [Stockfish.BOOK,Stockfish.BEST,Stockfish.BRILLIANT]
+	var marked := label in [Stockfish.BOOK,Stockfish.FORCED,Stockfish.BEST,Stockfish.BRILLIANT]
 	if marked:
 		_grade_mark(rect.position+Vector2(122,22),label)
 	_text(label,rect.position+Vector2(182 if marked else 169,29),17 if label in GRADE_COLORS else 14,color,sans,true)

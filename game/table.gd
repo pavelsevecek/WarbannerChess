@@ -440,7 +440,7 @@ func eval_pending() -> bool:
 
 
 func _prepare_review_eval() -> void:
-	# Grading already searches the played move. Book moves, older saves and
+	# Grading already searches the played move. Instant grades, older saves and
 	# positions browsed during play may need a separate position search.
 	if not show_eval_bar or not can_show_eval_bar() or review_score()!=null or eval_pending():
 		return
@@ -1205,8 +1205,10 @@ func _finish_game() -> void:
 
 func _cached_review(index: int) -> String:
 	var entry := game.history[index]
-	if not entry.has("review_grade") and OpeningBook.is_book_move(game,index):
-		entry.review_grade = Stockfish.BOOK
+	if not entry.has("review_grade"):
+		var grade := Stockfish.instant_grade(game,index)
+		if not grade.is_empty():
+			entry.review_grade = grade
 	return entry.get("review_grade","")
 
 
@@ -1270,7 +1272,7 @@ func _collect_mistake(index: int, grade: String) -> void:
 func _record_score(line: Chess, index: int, grade: String, source: Stockfish) -> void:
 	# poll_grade finishes with the score of the played move, from the mover's side.
 	var entry := line.history[index]
-	if grade!=Stockfish.BOOK and grade!=Stockfish.UNAVAILABLE and source.score!=null:
+	if grade!=Stockfish.UNAVAILABLE and source.score!=null:
 		entry.eval_cp = source.score*entry.turn
 		entry.loss_cp = source.loss_cp
 		if grade in [Stockfish.MISTAKE,Stockfish.BLUNDER]:
@@ -1695,8 +1697,10 @@ func _play_variation(move: Dictionary) -> void:
 		return
 	var index := _review_board.history.size()-1
 	var entry := _review_board.history[index]
-	if OpeningBook.is_book_move(_review_board,index):
-		entry.grade = Stockfish.BOOK
+	# Keep rapid replies queued behind a pending search so the variation advances in order.
+	var instant := Stockfish.instant_grade(_review_board,index)
+	if not instant.is_empty() and not _variation_position:
+		entry.grade = instant
 	else:
 		entry.review_hint = history_hint.review_hint()
 		if not _variation_position:
@@ -1816,16 +1820,16 @@ func _play_move(move: Dictionary) -> void:
 	_after_move = Chess.new(game)
 	_after_move.play(move)
 	var grade_move := evaluate_moves and computer_side!=0 and not computer_turn()
-	_grade = ""
-	if grade_move and OpeningBook.is_book_move(_after_move,game.history.size()):
-		_grade = Stockfish.BOOK
+	_grade = Stockfish.instant_grade(_after_move,game.history.size()) if grade_move else ""
+	var needs_review := grade_move and _grade.is_empty()
+	if not _grade.is_empty():
 		_after_move.history.back().grade = _grade
 	_save(_after_move)
 	_update_input_position()
 	if computer_turn():
 		# Analyze the reply during the animation without advancing the live board.
 		_prepare_hint(_after_move)
-	elif grade_move and _grade.is_empty():
+	elif needs_review:
 		_review_move(move,hint)
 	if live:
 		await stage.perform(move)
@@ -1835,7 +1839,8 @@ func _play_move(move: Dictionary) -> void:
 	_after_move = null
 	if not _grade.is_empty():
 		game.history.back().grade = _grade
-		_record_score(game,game.history.size()-1,_grade,engine)
+		if needs_review:
+			_record_score(game,game.history.size()-1,_grade,engine)
 	elif not hint.is_empty():
 		game.history.back().review_hint = hint
 	_match_busy = false
@@ -1847,7 +1852,7 @@ func _play_move(move: Dictionary) -> void:
 	if not game.result.is_empty():
 		_finish_game()
 	else:
-		if not _grade.is_empty() and _grade!=Stockfish.BOOK:
+		if needs_review:
 			_save()
 		_update_input_position()
 		if live and game.check:

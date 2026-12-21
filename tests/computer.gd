@@ -603,6 +603,27 @@ func test_background() -> void:
 	engine.close()
 
 
+func test_forced() -> void:
+	var game := Chess.new()
+	var engine := Stockfish.new()
+	verify(game.load_fen("7k/5K2/8/8/8/8/8/6R1 b - - 0 1") and not game.check
+		and engine.poll_grade(game,game.find_uci("h8h7"))=="Forced","the only legal move can be a quiet king move")
+	verify(game.load_fen("8/P7/8/8/8/6q1/5k2/7K w - - 0 1"),"promotion fixture")
+	var queen := game.find_uci("a7a8q")
+	verify(engine.poll_grade(game,queen,{"move":queen,"score":0})=="Best",
+		"four promotions to the same square are different legal moves")
+
+	table.Autosave.write(save_path,["e2e4","f7f6","d1h5"],1,0,null,true)
+	open_table()
+	await click("resume")
+	table.execute(table.game.find_uci("g7g6"))
+	verify(not table.reviewing and table.Autosave.read(save_path).game.history[3].get("grade")=="Forced",
+		"save the only reply to Qh5+ during the animation without waiting for Stockfish")
+	await wait_for_turn(4)
+	verify(table.move_grade(3)=="Forced" and not table.game.history[3].has("eval_cp"),
+		"a live forced reply never inherits a previous score")
+
+
 func test_brilliant() -> void:
 	# 9.Qg8+!! Rxg8 10.Nf7#. Only the queen sacrifice wins.
 	var moves := "e2e4 e7e5 g1f3 g8f6 d2d4 f8c5 d4e5 e8g8 f3g5 d7d6 g5f7 f6e4 d1d5 b8c6 f7h6 g8h8".split(" ")
@@ -642,6 +663,7 @@ func test_brilliant() -> void:
 		"include live grades and opening moves alongside completed background reviews")
 	await wait_for_grades()
 	counts = table.move_counts()
+	verify(table.move_grade(17)=="Forced" and counts.Forced.y>=1,"Black's only reply Rxg8 counts as Forced")
 	var totals := Vector2i.ZERO
 	for category in Stockfish.GRADES:
 		totals += counts[category]
@@ -661,7 +683,7 @@ func test_brilliant() -> void:
 	table.destination(response.to)
 	await wait_for_eval()
 	verify(table.move_grade(16,table.view_position)=="Brilliant" and table.hud._grade_index()==17
-		and table.move_grade(17,table.view_position) in Stockfish.GRADES,
+		and table.move_grade(17,table.view_position)=="Forced",
 		"grade the trial sacrifice and immediate reply separately with the bar hidden and animations off")
 	await click("continue_review")
 	verify(table.move_grade(16)=="Brilliant" and table.move_counts()==counts,"keep the original Brilliant")
@@ -1068,6 +1090,7 @@ func run() -> void:
 	OS.set_environment("STOCKFISH_PATH",original_path)
 	await test_play_from_here()
 	await test_opponent_openings()
+	await test_forced()
 	await test_brilliant()
 	await test_background()
 

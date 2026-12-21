@@ -98,6 +98,10 @@ func test_replay() -> void:
 	var legacy := Autosave.replay({"moves":["e2e4","e7e5","d1h5"],"grades":{"1":"Book move","3":"Good move"}},"Unlimited",-1)
 	verify(legacy.game.history[0].grade=="Book" and legacy.game.history[2].grade=="Good",
 		"keep saved Book and Good grades when shortening their labels")
+	var forced := Autosave.replay({"moves":["e2e4","f7f6","d1h5","g7g6"],
+		"grades":{"2":"Forced","4":"Best"}},"Unlimited",1)
+	verify(not forced.game.history[1].has("grade") and forced.game.history[3].grade=="Forced",
+		"restore Forced only when the player had one legal move")
 	var grades := [{"grade":"Mistake","loss_cp":143},{},{"grade":"Blunder","loss_cp":99961}]
 	verify(Autosave.write(save_path,["f2f3","e7e5","g2g4"],-1,0,null,true,grades),"save move losses")
 	var restored: Array = Autosave.read(save_path).game.history

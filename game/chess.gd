@@ -395,7 +395,7 @@ func play(move: Dictionary) -> bool:
 	if result != "" or not moves.has(move):
 		return false
 	history.append({"board":board,"turn":turn,"check":check,"ep":ep,"rights":rights,"clock":halfmove,
-		"fullmove":fullmove,"move":move,"san":_notation(move)})
+		"fullmove":fullmove,"move":move,"san":_notation(move),"forced":moves.size()==1})
 	advance(move)
 	refresh()
 	if check:

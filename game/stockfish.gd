@@ -3,6 +3,7 @@ extends RefCounted
 
 const Chess = preload("res://game/chess.gd")
 const MatchClock = preload("res://game/match_clock.gd")
+const OpeningBook = preload("res://game/opening_book.gd")
 const Sacrifice = preload("res://game/sacrifice.gd")
 const ARCHIVE = "res://bundle/stockfish-19.zip"
 const ARCHIVE_SHA256 = "3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7"
@@ -20,10 +21,11 @@ const MATE_SCORE = 100000
 const BRILLIANT = "Brilliant"
 const BEST = "Best"
 const BOOK = "Book"
+const FORCED = "Forced"
 const GOOD = "Good"
 const MISTAKE = "Mistake"
 const BLUNDER = "Blunder"
-const GRADES = [BRILLIANT, BEST, BOOK, GOOD, MISTAKE, BLUNDER]
+const GRADES = [BRILLIANT, BEST, BOOK, FORCED, GOOD, MISTAKE, BLUNDER]
 const WINNING_CP = 300
 const PUZZLE_GAP := 150 # Minimum lead over the second-best legal move, in centipawns.
 const UNAVAILABLE = "Review unavailable"
@@ -184,6 +186,12 @@ func _configure(level: Dictionary) -> void:
 	_state = State.READY
 
 
+static func instant_grade(game: Chess, index: int) -> String:
+	if game.history[index].forced:
+		return FORCED
+	return BOOK if OpeningBook.is_book_move(game,index) else ""
+
+
 static func grade(best: int, played: int) -> String:
 	# Both searches start on the player's turn. Scores are in centipawns.
 	var loss := best-played
@@ -236,6 +244,10 @@ func poll_grade(game: Chess, move: Dictionary, hint := {}, check_puzzle := false
 	if _review_deadline==0:
 		loss_cp = 0
 		gap_cp = 0
+		if game.moves.size()==1 and game.moves[0]==move:
+			score = hint.get("score")
+			reply_uci = ""
+			return FORCED
 		_review_deadline = Time.get_ticks_msec()+2500
 		if not hint.is_empty():
 			choice = hint.move
@@ -279,7 +291,7 @@ func poll_grade(game: Chess, move: Dictionary, hint := {}, check_puzzle := false
 		return ""
 	if not brilliant_candidate(game,move,score,score):
 		return _finish_grade(BEST)
-	if score<WINNING_CP or game.moves.size()==1:
+	if score<WINNING_CP:
 		return _finish_grade(BRILLIANT)
 	return _compare_alternatives(game,BEST)
 
