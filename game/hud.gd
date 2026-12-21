@@ -46,7 +46,7 @@ const PREVIEWS := {
 }
 const FOOTER_HEIGHT := 64.
 const MATCH_BUTTON_HEIGHT := 48
-const LEARN_BUTTON_Y := 329
+const LEARN_BUTTON_Y := 319
 const HISTORY_ROW_HEIGHT := 26
 const THREAT_KEY_WIDTH := 490.
 const PERSONAL_PAGE_SIZE := 7
@@ -165,7 +165,7 @@ func _slide_panel(delta: float) -> void:
 
 
 func over_panel(at: Vector2) -> bool:
-	return at.x >= size.x-stage.panel_width or action_at(at) in ["panel","hint","puzzle_next","latest","cancel"]
+	return at.x >= size.x-stage.panel_width or action_at(at) in ["panel","hint","puzzle_next","latest","continue_review","cancel"]
 
 
 func action_at(at: Vector2) -> String:
@@ -284,7 +284,8 @@ func _text_button(rect: Rect2, action: String, label: String, enabled := true) -
 	if enabled:
 		hits[action] = rect
 	var color := GOLD if rect.has_point(mouse) else MUTED
-	_text(label,rect.get_center()+Vector2(0,6),15,color if enabled else Color("697171"),sans,true)
+	# Keep the same top spacing as Controls even when the click area is taller.
+	_text(label,rect.position+Vector2(rect.size.x*.5,26),15,color if enabled else Color("697171"),sans,true)
 
 
 func _section(x: float, y: float, label: String) -> void:
@@ -451,11 +452,12 @@ func _lan_status(board_width: float) -> void:
 
 
 func _turn(x: float) -> void:
-	var turn: int = table.view_turn
-	var checked: bool = table.view_check
+	var position: Chess = table.view_position
+	var turn: int = -position.turn if table.animating_variation else position.turn
+	var checked: bool = position.check and not table.animating_variation
 	var light := turn==1
-	if not table.in_history() and game.winner!=0:
-		light = game.winner==1
+	if position.winner!=0:
+		light = position.winner==1
 	var compact := _show_breakdown
 	var box := Rect2(x+24,129 if compact else 147,WIDTH-48,50 if compact else 84)
 	draw_rect(box,Color("1e282a"))
@@ -463,8 +465,10 @@ func _turn(x: float) -> void:
 	draw_rect(Rect2(box.position,Vector2(3,box.size.y)),PALE if light else Color("5586ad"))
 	_king(Vector2(x+52 if compact else x+61,box.get_center().y),light,16 if compact else 24)
 	var status := Chess.side(turn)+" to move"
-	var note := "Move "+str((table.view_ply>>1)+1)
-	if table.in_history():
+	var note := "Move "+str(position.fullmove)
+	if table.exploring:
+		note = "Variation   ·   "+note
+	elif table.in_history():
 		note = "Review   ·   "+note
 	elif table.in_lan:
 		status = _lan_turn()
@@ -474,7 +478,10 @@ func _turn(x: float) -> void:
 		if table.computer_turn():
 			status = "Stockfish moves" if table.busy else "Thinking…"
 		note = Chess.side(turn)+"   ·   "+note
-	if table.busy and modal!="resume" and not table.computer_turn():
+	if table.animating_variation:
+		status = Chess.side(turn)+" moves"
+		note = "Variation   ·   "+position.history.back().san
+	elif table.busy and modal!="resume" and not table.computer_turn():
 		status = Chess.side(turn)+" moves"
 		if table.premoves.size()<table.MAX_PREMOVES and table.input_position.result.is_empty():
 			note = "Premove as "+Chess.side(table.input_position.turn)
@@ -488,9 +495,9 @@ func _turn(x: float) -> void:
 	elif table.hover>=0 and board[table.hover] and not checked:
 		var piece: int = board[table.hover]
 		note = Chess.side(signi(piece))+" "+Chess.NAMES[absi(piece)].to_lower()+" on "+Chess.square_name(table.hover)
-	if not table.in_history() and not game.result.is_empty():
-		status = game.result
-		note = game.reason
+	if not table.animating_variation and not position.result.is_empty():
+		status = position.result
+		note = position.reason
 	var at := Vector2(x+81,150) if compact else Vector2(x+101,187)
 	_text(status,at,19 if compact else 23,PALE,serif)
 	_text(note,at+Vector2(1,20 if compact else 24),15,RED if checked else MUTED,sans)
@@ -536,7 +543,7 @@ func _threat_toggle(x: float, y: float) -> void:
 func _ledger(x: float) -> void:
 	var top := 270
 	if modal!="resume":
-		var y := LEARN_BUTTON_Y+MATCH_BUTTON_HEIGHT+4 if _show_breakdown else 239
+		var y := LEARN_BUTTON_Y+MATCH_BUTTON_HEIGHT if _show_breakdown else 239
 		if _show_evaluation_toggle:
 			_toggle(x,y,"evaluate","Evaluate my moves",table.evaluate_moves)
 			y += 34
@@ -609,12 +616,13 @@ func _premoves(board_width: float) -> void:
 
 func _advance_opening(delta: float) -> void:
 	# Keep the mate visible while its position is on the board.
-	if game.reason=="Checkmate" and not table.in_history():
+	var position: Chess = table.view_position
+	if position.reason=="Checkmate":
 		_opening_text = table.mate_name()
 		_opening_fade = 0.
 		return
 	var label: String = table.opening_name()
-	if label!=_opening_text or label.is_empty() or game.history[table.view_ply-1].opening_age<OPENING_HOLD_MOVES:
+	if label!=_opening_text or label.is_empty() or position.history.back().opening_age<OPENING_HOLD_MOVES:
 		_opening_fade = 0.
 	else:
 		_opening_fade = minf(_opening_fade+delta,OPENING_FADE_SECONDS)
@@ -652,6 +660,8 @@ func _opening(board_width: float, right: float) -> void:
 
 
 func _grade_index() -> int:
+	if table.exploring:
+		return table.view_position.history.size()-1
 	if table.in_history() or not game.result.is_empty():
 		return table.view_ply-1
 	# Keep the player's last grade visible through the computer's reply.
@@ -662,7 +672,7 @@ func _grade_index() -> int:
 
 func _move_grade(board_width: float) -> void:
 	var idx := _grade_index()
-	var label: String = table.move_grade(idx) if idx>=0 else ""
+	var label: String = table.move_grade(idx,table.view_position) if idx>=0 else ""
 	var left := board_width*.5-122
 	if _threat_map:
 		var width := THREAT_KEY_WIDTH+(254. if not label.is_empty() else 0.)
@@ -671,7 +681,7 @@ func _move_grade(board_width: float) -> void:
 		left += THREAT_KEY_WIDTH+10.
 	if label.is_empty():
 		return
-	var entry := game.history[idx]
+	var entry: Dictionary = table.view_position.history[idx]
 	var color: Color = GRADE_COLORS.get(label,MUTED)
 	var rect := Rect2(left,size.y-64,244,44)
 	draw_rect(rect,BG)
@@ -725,8 +735,7 @@ func _prisoners(x: float, y: float, compact := false) -> void:
 		var label := Chess.side(team)+" took" if compact else "By "+Chess.side(team)
 		_text(label,Vector2(x+30,row),15,MUTED,sans)
 		var taken := []
-		for idx in table.view_ply:
-			var item := game.history[idx]
+		for item in table.view_position.history:
 			if item.move.captured*team<0:
 				taken.append(absi(item.move.captured))
 		taken.sort()
@@ -2039,7 +2048,8 @@ func _update_threats() -> void:
 	if side!=_threat_side or not is_same(_threat_board,table.view_board):
 		_threat_side = side
 		_threat_board = table.view_board
-		_threat_map = ThreatMap.new(game,table.view_ply,side)
+		var position: Chess = table.view_position
+		_threat_map = ThreatMap.new(position,position.history.size(),side)
 		stage.earth.set_shader_parameter("threats",_threat_map.flags)
 	var sq := _threat_focus()
 	if sq>=0:
@@ -2060,8 +2070,8 @@ func _field() -> void:
 			_text(str(i+1),rank+Vector2(0,6),17,PALE,serif,true,5)
 	var cells := PackedInt32Array()
 	cells.resize(64)
-	if table.view_ply>0:
-		var last: Dictionary = game.history[table.view_ply-1].move
+	if not table.view_position.history.is_empty():
+		var last: Dictionary = table.view_position.history.back().move
 		cells[last.src]=1
 		cells[last.to]=1
 	for move in table.premoves:
@@ -2095,7 +2105,11 @@ func _draw() -> void:
 		var right := board_width-20. if table.lesson else _panel_toggle(board_width)-10.
 		if table.can_show_eval_bar() and table.show_eval_bar:
 			_eval_bar()
-		if table.in_history():
+		if table.exploring:
+			right -= 182.
+			_button(Rect2(right,20,182,44),"continue_review","Continue review",true)
+			right -= 10.
+		elif table.in_history():
 			right = _history_button(right)-10.
 		if table.can_hint():
 			right = _hint_button(right)-10.

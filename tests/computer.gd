@@ -336,6 +336,48 @@ func test_campaign_strength() -> void:
 	engine.close()
 
 
+func test_review_variation() -> void:
+	# After 1.f3, try 1...e6 instead of the recorded 1...e5, then allow mate.
+	await click("history_1")
+	await wait_for_eval()
+	var game: Chess = table.game
+	var line := game.uci_history()
+	var grades := game.history.map(func(entry): return entry.grade)
+	var counts: Dictionary = table.move_counts()
+	var puzzles: int = table.personal.entries.size()
+	var board: PackedInt32Array = table.view_board
+	var score: Variant = table.review_score()
+	table.select(14)
+	verify(table.selected==-1 and not table.hud.hits.has("continue_review"),"only Black can move after 1.f3")
+	table.select(52)
+	table.destination(44)
+	await wait_for_turn(line.size())
+	await wait_for_eval()
+	var after_e6: Variant = table.review_score()
+	verify(table.view_board[44]==-Chess.PAWN and table.view_turn==1
+		and after_e6 is int and absi(after_e6)<Stockfish.MATE_SCORE,"evaluate the alternative Black move")
+	verify(table.hud._grade_index()==1 and table.move_grade(1,table.view_position) in Stockfish.GRADES
+		and table.move_grade(1)=="Mistake","show the trial grade for 1...e6 and keep the recorded grade for 1...e5")
+	table.select(14)
+	table.destination(30)
+	await wait_for_turn(line.size())
+	await wait_for_eval()
+	verify(table.view_turn==-1 and table.review_score()==-Stockfish.MATE_SCORE
+		and table.view_position.history.back().get("grade")=="Blunder","2.g4 blunders mate for Black")
+	table.select(59)
+	table.destination(31)
+	await wait_for_turn(line.size())
+	await wait_for_eval()
+	verify(table.view_position.reason=="Checkmate" and table.view_position.history.back().get("grade")=="Best",
+		"grade the mating move 2...Qh4#")
+	verify(table.move_counts()==counts and game.history.map(func(entry): return entry.grade)==grades
+		and table.personal.entries.size()==puzzles,"trial grades leave the match grades, breakdown and puzzles intact")
+	await click("continue_review")
+	verify(table.game==game and game.uci_history()==line and game.reason=="Checkmate"
+		and table.view_ply==1 and table.view_board==board and table.review_score()==score,
+		"Continue review restores the selected position and evaluation without changing the match")
+
+
 func test_play_from_here() -> void:
 	# Black can capture en passant at the selected move, but not at the live position.
 	table.Autosave.write(save_path,"a2a3 e7e5 a3a4 e5e4 d2d4 g8f6".split(" "),0,0)
@@ -607,6 +649,22 @@ func test_brilliant() -> void:
 	table._view_history(17)
 	verify(table.hud._show_breakdown and table.move_counts()==counts and table.review_score()==Stockfish.MATE_SCORE,
 		"the full game breakdown stays visible on the queen sacrifice")
+	table.show_eval_bar = false
+	table.stage.skip_animations = true
+	table._view_history(16)
+	table.select(offer.src)
+	table.destination(offer.to)
+	verify(table.hud._grade_index()==16 and table.move_grade(16,table.view_position)=="Analyzing…",
+		"the new variation starts with its own pending grade")
+	var response: Dictionary = table.game.history[17].move
+	table.select(response.src)
+	table.destination(response.to)
+	await wait_for_eval()
+	verify(table.move_grade(16,table.view_position)=="Brilliant" and table.hud._grade_index()==17
+		and table.move_grade(17,table.view_position) in Stockfish.GRADES,
+		"grade the trial sacrifice and immediate reply separately with the bar hidden and animations off")
+	await click("continue_review")
+	verify(table.move_grade(16)=="Brilliant" and table.move_counts()==counts,"keep the original Brilliant")
 
 
 func run() -> void:
@@ -714,8 +772,22 @@ func run() -> void:
 		and table.view_ply==0,"Visuals pauses the computer turn during review")
 	await click("cancel")
 	verify(table.hint_move.is_empty() and not table.hint_pending,"no suggestion until requested in history")
-	await click("hint")
+	table.select(11)
+	table.destination(27)
+	verify(table.busy and table.eval_pending(),"evaluate the variation during the animation")
 	await wait_for_turn(2)
+	verify(table.view_position.history.back().get("grade")=="Book","grade the trial 1.d4 as Book")
+	await click("hint")
+	await wait_for_hint()
+	verify(table.view_board[27]==Chess.PAWN and table.game.board[28]==Chess.PAWN
+		and table.input_position.moves.has(table.hint_move) and table.hint_move.piece<0,
+		"the live reply to e4 leaves Black's trial move and hint after d4 available")
+	table.select(52)
+	table.destination(36)
+	verify(table.eval_pending() and table.hint_move.is_empty(),"a new variation move replaces the hint search")
+	await wait_for_turn(2)
+	await click("continue_review")
+	await click("hint")
 	await wait_for_hint()
 	verify(table.show_opening and table.opening_name().is_empty(),"review hides the live opening after a reply")
 	verify(table.hud._grade_index()==-1,"no grade on the starting position")
@@ -929,6 +1001,7 @@ func run() -> void:
 		"postgame review grades Stockfish's move without changing the viewed position")
 	verify(table.review_score()==-Stockfish.MATE_SCORE,"evaluation shows the forced mate for Black")
 	verify(table.game.history[1].get("grade")=="Mistake","keep the original saved grade")
+	await test_review_variation()
 	await click("latest")
 	verify(table.game.reason=="Checkmate" and table.game.history.size()==4 and table.hint_move.is_empty(),
 		"analysis preserves the completed game")
@@ -980,6 +1053,13 @@ func run() -> void:
 	await click("history_1")
 	verify(table.view_ply==1 and table.move_grade(0)==original_grade and table.move_grade(3)==Stockfish.UNAVAILABLE
 		and not table.busy,"missing Stockfish preserves cached grades and leaves the new move unavailable")
+	table.select(52)
+	table.destination(44)
+	await wait_for_turn(4)
+	await wait_for_eval()
+	verify(table.move_grade(1,table.view_position)==Stockfish.UNAVAILABLE and table.review_score()==null,
+		"missing Stockfish leaves the variation playable without a stale grade or score")
+	await click("continue_review")
 	await click("play_from_here")
 	await click("confirm")
 	verify(table.engine_missing and table.game.reason=="Resignation" and table.view_ply==1,

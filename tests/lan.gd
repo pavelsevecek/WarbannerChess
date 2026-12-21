@@ -121,7 +121,8 @@ func test_timed_game() -> void:
 		"both boards credit Black's increment")
 	host._action("undo")
 	host._view_history(1)
-	verify(host.in_history() and not host.can_hint() and not host.can_play_from_here(),"review without assistance")
+	verify(host.in_history() and not host.can_hint() and not host.can_play_from_here() and not host._can_select(),
+		"LAN history is read-only and unassisted")
 	verify(not host.can_show_eval_bar() and not host.history_hint.searching,"no evaluation bar in LAN history")
 	verify(host._review_position==null and host._next_review==0,"no background grading in LAN games")
 	move(guest,"g1f3")

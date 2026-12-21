@@ -121,9 +121,18 @@ func run() -> void:
 	table._action("resign")
 	verify(table.hud.modal=="","cannot resign from a historical position")
 	verify(table.in_history() and table.clock.is_running(),"review leaves the live clock running")
+	var spent: PackedInt64Array = table.clock.spent.duplicate()
+	table.select(11)
+	table.destination(27)
+	verify(table.view_board[27]==1 and table.game.board[28]==1 and table.clock.is_running()
+		and table.clock.spent==spent,"a trial d4 leaves the live e4 and its clock intact")
 	expire_turn()
-	verify(table._tick_clock() and not table.in_history() and table.stage.pieces.has(28),
-		"timeout restores the live board")
+	verify(table._tick_clock() and table.busy and table.game.reason=="Time expired" and not table.clock.is_running(),
+		"a timeout ends the live game immediately during a variation animation")
+	while table.busy:
+		await process_frame
+	verify(not table.in_history() and not table.exploring and table.stage.pieces.has(28)
+		and not table.stage.pieces.has(27) and table.hud.banner.visible,"timeout restores the live board after the animation")
 	table._action("undo")
 	table.execute(table.game.find_uci("e2e4"))
 	while table.busy:
@@ -172,5 +181,16 @@ func run() -> void:
 	verify(table.hud.modal=="" and table.game.result=="Draw","timeout during promotion against bare king")
 	verify(table.hud.banner.visible and table.hud.banner.outcome==table.hud.banner.Outcome.DRAW,
 		"neutral banner for a timeout draw")
+	table._action("cancel")
+	table.select(48)
+	table.destination(56)
+	table._action(str(table.Chess.KNIGHT))
+	while table.busy:
+		await process_frame
+	verify(table.view_board[56]==table.Chess.KNIGHT and table.view_position.reason=="Insufficient material"
+		and table.review_score()==0 and not table._can_select(),"underpromotion ends a variation in a draw")
+	table._action("continue_review")
+	verify(table.view_board[48]==table.Chess.PAWN and table.game.reason=="Time · No mating material"
+		and not table.clock.is_running(),"return to the final position without restarting a timed-out game")
 	print("Time control: ",failures," failures")
 	quit(failures)

@@ -117,14 +117,25 @@ func test_history() -> void:
 	var motion := InputEventMouseMotion.new()
 	motion.position = table.stage.project(table.Stage.center(E4))
 	table._input(motion)
-	verify(table.hover==E4 and not table.live_turn(),"Hover inspects a square during read-only review")
+	verify(table.hover==E4 and not table.live_turn(),"Hover inspects a square during review")
+	table.select(52)
+	table.destination(36)
+	verify(not table.busy and table.stage.pieces.has(36),"Animations off also applies to variations")
+	await redraw()
+	verify(table.hud._threat_map!=null and (table.hud._threat_map.flags[E4]&ThreatMap.ATTACKED)==0
+		and (table.hud._threat_map.flags[27]&ThreatMap.COVERED)!=0,"Trial e5 controls d4 and leaves e4 safe")
+	table._action("continue_review")
+	table.stage.skip_animations = false
+	table.select(51)
+	table.destination(35)
+	await redraw()
+	verify(table.busy and table.hud._threat_map==null,"No overlay during a review animation")
+	while table.busy:
+		await process_frame
+	table.stage.skip_animations = true
 	table._action("latest")
 	await redraw()
 	verify(table.hud._threat_map!=null and table.hud._threat_map.flags==latest,"Latest restores the live map")
-	table.busy = true
-	await redraw()
-	verify(table.hud._threat_map==null,"No overlay during animation")
-	table.busy = false
 	table._action("help")
 	press_t()
 	await redraw()

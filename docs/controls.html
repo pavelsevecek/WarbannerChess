@@ -122,7 +122,11 @@
     </tr>
     <tr>
       <td><strong>Review a position</strong></td>
-      <td>Click a move in the history or use <code>←</code> and <code>→</code> to step through individual moves, even with the panel closed</td>
+      <td>Click a move in the history or use <code>←</code> and <code>→</code> to switch positions instantly. The arrow keys also work with the panel closed.</td>
+    </tr>
+    <tr>
+      <td><strong>Try a variation</strong></td>
+      <td>Click or drag a piece for the side to play. Moves and captures use your usual animation settings. Click <strong>Continue review</strong> above the board to discard the variation and return to the selected position.</td>
     </tr>
     <tr>
       <td><strong>Retry mistakes after a game</strong></td>
@@ -159,9 +163,9 @@
 <p>Blue squares mark your <strong>premoves</strong>. The bar above the board shows their order. To move the same piece again, select the square where it will land. Against Stockfish or a LAN opponent, you queue only your own moves. On a shared computer, the queue alternates sides. If a premove becomes illegal, the game drops it and all later premoves.</p>
 
 <h3>Move history</h3>
-<p>Review shows the position immediately after the selected move. From the first move, press <code>←</code> to see the starting position. The board is read-only during review. Clocks keep running and Stockfish or your LAN opponent can still reply.</p>
+<p>Review shows the position immediately after the selected move. From the first move, press <code>←</code> to see the starting position. You can try variations in local and computer games and in campaign reviews after the game. During a live game, clocks keep running and Stockfish or your LAN opponent can still reply.</p>
 
-<p>Click <strong>Hint</strong> beside <strong>Latest</strong> to see Stockfish’s best move for the side to move in the displayed position. This works for either color in computer and local games and in finished campaign games. Selecting another position clears the suggestion.</p>
+<p>Click <strong>Hint</strong> above the board to see Stockfish’s best move for the side to move in the displayed position. This also works while trying a variation. Moving a piece or selecting another position clears the suggestion.</p>
 
 <h3>Rules and game endings</h3>
 <p>The view stays in place between moves unless you flip it. Moves use standard algebraic notation. Captures play out before the turn changes. Castling, en passant, check, checkmate, stalemate, common insufficient-material positions and all four promotions are supported. This version ends the game automatically on the third repetition or after 100 half-moves without a capture or pawn move.</p>

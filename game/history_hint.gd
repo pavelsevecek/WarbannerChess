@@ -25,6 +25,10 @@ func toggle(game: Chess, ply: int) -> void:
 		prepare(game,ply)
 
 
+func review_hint() -> Dictionary:
+	return _engine.review_hint(_best)
+
+
 func prepare(game: Chess, ply: int) -> void:
 	if _position or not _best.is_empty():
 		return
@@ -51,7 +55,7 @@ func poll(path: String) -> void:
 				_position.history.back().eval_cp = score
 			# The best reply is the baseline for grading the following move.
 			if not _next_entry.is_empty():
-				_next_entry.review_hint = _engine.review_hint(_best)
+				_next_entry.review_hint = review_hint()
 	if failed or not _best.is_empty():
 		_position = null
 

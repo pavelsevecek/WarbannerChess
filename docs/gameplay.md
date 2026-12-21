@@ -116,6 +116,10 @@ The breakdown shows how many moves earned each grade for White, Black and both s
 
 The evaluation bar on the left follows the position you’re reviewing, including the starting position. A positive score favors White and a negative score favors Black. Scores are in pawns. **+M** or **−M** means White or Black has a forced mate. The bar flips with the board. Use **Show eval bar** in the review sidebar to hide it. It starts on and remembers your choice.
 
+To try a variation, move a piece for the side to play. You control both sides. The game uses the same grading rules for trial moves and recorded moves. Each grade appears below the board even when the evaluation bar is hidden. If the bar is visible, it updates after each move.
+
+Click **Continue review** above the board to discard the variation and return to the position you selected. Trial moves leave the recorded game, grade totals and **My mistakes** list unchanged.
+
 Both sides earn the **Book** grade and a gold book icon for moves that follow a line in **Computer opening**, excluding the Wayward Queen Attack. For example, **1. e4 e5** earns two books. **2. Qh5** leaves the book. This works even with **No preference** selected or **Show named positions** off.
 
 For other moves, Stockfish compares what you played with its first choice from the same position. Background and postgame analysis use the same full-strength searches of 300 ms each. Stockfish can reuse a completed hint search if it had at least 300 ms at full strength. Each move gets one grade.

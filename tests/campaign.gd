@@ -185,7 +185,7 @@ func test_setup_and_resume() -> void:
 	await check_no_undo()
 	await check_no_assistance()
 	table._view_history(1)
-	verify(table.in_history(),"campaign allows history")
+	verify(table.in_history() and not table._can_select(),"live campaign history is read-only")
 	await check_no_assistance()
 	table._action("play_from_here")
 	verify(table.hud.modal=="" and table.clock.is_running(),"live campaign positions cannot start practice games")
@@ -267,7 +267,7 @@ func check_archive(index: int, reason := "Checkmate", analyze := false) -> void:
 	await click("review_"+str(index))
 	await create_timer(table.hud.SLIDE_SECONDS).timeout
 	verify(table.in_archive and table.campaign_index==index and table.hud.modal=="" and table.hud.panel_open
-		and not table.clock.is_running() and not table.can_undo(),"read-only review of game %d" % (index+1))
+		and not table.clock.is_running() and not table.can_undo(),"review of archived game %d" % (index+1))
 	verify(table.can_show_eval_bar() and table.hud.hits.has("eval_bar"),"archived games have an evaluation toggle")
 	if reason=="Checkmate":
 		verify(table.review_score()==table.game.winner*Stockfish.MATE_SCORE,"archived checkmate shows the winning side")
@@ -280,6 +280,15 @@ func check_archive(index: int, reason := "Checkmate", analyze := false) -> void:
 		await wait_for_review()
 		verify(table.view_ply==4 and table.move_grade(3) in Stockfish.GRADES and not table.hint_move.is_empty()
 			and Chess.uci(table.hint_move)=="d1h5","archived history supports grades and Qh5 mate hint")
+		table.select(3)
+		table.destination(39)
+		while table.busy:
+			await process_frame
+		verify(table.exploring and table.view_position.reason=="Checkmate" and table.hint_move.is_empty()
+			and table.review_score()==Stockfish.MATE_SCORE and not table._can_select(),"try the mating move in the archive")
+		await click("continue_review")
+		verify(table.in_archive and table.view_ply==4 and table.view_board[3]==Chess.QUEEN
+			and table._can_select(),"return to the archived position before mate")
 	await click("campaign")
 	verify(not table.in_archive and table.hud.modal=="campaign" and table.campaign_index==original
 		and table.game.board==board and table.clock.remaining==remaining and not table.clock.is_running()

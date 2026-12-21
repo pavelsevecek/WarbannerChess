@@ -449,11 +449,24 @@ func test_history() -> void:
 	table.select(52)
 	press_key(KEY_LEFT)
 	verify(table.selected==-1 and table.targets.is_empty(),"review clears selection")
-	verify(table.stage.pieces.has(4) and table.stage.pieces.has(7),"left reverses castling instantly with panel closed")
+	verify(not table.busy and table.stage.pieces.has(4) and table.stage.pieces.has(7),
+		"left reverses castling instantly with panel closed")
 	click(52,true)
 	click(36,false)
 	table._action("undo")
-	verify(table.selected==-1 and not table.busy and not table.can_undo(),"history is read-only")
+	verify(table.selected==-1 and not table.busy and not table.can_undo(),"Black cannot move or undo on White's reviewed turn")
+	await play(4,6,true)
+	verify(table.view_turn==-1 and table.view_board[6]==Chess.KING and table.view_board[5]==Chess.ROOK
+		and contacts.has(&"wheel") and contacts.has(&"king_step"),"drag to animate both castling pieces in a variation")
+	await play(32,18) # ...Qxc3
+	await process_frame
+	await process_frame
+	verify(table.view_board[18]==-Chess.QUEEN and table.hud._grade_index()==13
+		and not table.hud.hits.has("latest"),"capture the knight on the variation board")
+	contacts.clear()
+	click_button("continue_review")
+	verify(not table.busy and table.view_ply==12 and table.view_board[4]==Chess.KING and table.view_board[7]==Chess.ROOK
+		and table.view_board[18]==Chess.KNIGHT and game.uci_history()==line,"return before castling with the sidebar closed")
 	table._action("panel")
 	await create_timer(table.hud.SLIDE_SECONDS).timeout
 	await process_frame
@@ -490,9 +503,11 @@ func test_history() -> void:
 	verify(table.view_ply==0 and table.stage.pieces.size()==32 and table.hud.hits.has("history_1"),
 		"left stops at the start and scrolls to the first row")
 	press_key(KEY_RIGHT)
-	verify(table.view_ply==1 and table.stage.pieces.has(28) and not table.stage.pieces.has(12),"right steps one ply")
+	verify(not table.busy and table.view_ply==1 and table.stage.pieces.has(28) and not table.stage.pieces.has(12),
+		"right advances instantly")
 	click_button("history_3")
-	verify(table.view_ply==3 and table.stage.pieces.size()==31 and table.stage.pieces.has(59),"click White's capture")
+	verify(not table.busy and contacts.is_empty() and table.view_ply==3 and table.stage.pieces.size()==31
+		and table.stage.pieces.has(59),"clicking a recorded capture updates the board instantly and silently")
 	click_button("latest")
 	verify(not table.in_history() and table.stage.pieces.has(6) and table.stage.pieces.has(5),"return to castled board")
 	await process_frame
@@ -848,7 +863,7 @@ func play(a: int, b: int, drag := false) -> void:
 		"neither army changes during a move")
 	await until_idle()
 	table.stage.piece_sound.disconnect(check_sync)
-	var move: Dictionary = table.game.history.back().move
+	var move: Dictionary = table.view_position.history.back().move
 	var kind := absi(move.piece)
 	var strikes := contacts.filter(func(cue): return cue in STRIKES)
 	var expected: StringName = &"bow_shot" if camel else STRIKES[kind]
@@ -857,7 +872,7 @@ func play(a: int, b: int, drag := false) -> void:
 	verify(strikes==([expected] if move.captured else []),"one matching attack per capture")
 	verify(contacts.has(&"boot" if archer else STEPS[kind]),"movement matches the piece")
 	for sq in 64:
-		verify(table.stage.pieces.has(sq)==(table.game.board[sq]!=0),"occupancy %d" % sq)
+		verify(table.stage.pieces.has(sq)==(table.view_board[sq]!=0),"occupancy %d" % sq)
 		if table.stage.pieces.has(sq):
 			verify(table.stage.pieces[sq].position.is_equal_approx(Stage.center(sq)),"position %d" % sq)
 
@@ -1636,10 +1651,14 @@ func run() -> void:
 	verify(table.game.result.is_empty() and not banner.visible,"undo removes the banner")
 	hud._advance_opening(0.)
 	verify(hud._opening_text=="Barnes Opening","undo clears the mate name")
-	# The computer can deliver mate while a previous position is on screen.
+	# A live reply can finish the game while a trial move is still in motion.
 	table._view_history(1)
 	table.computer_side = -1
+	table.select(52)
+	table.destination(44)
 	table.execute(table.game.find_uci("d8h4"))
+	verify(table.game.reason=="Checkmate" and table.busy and table.exploring and not banner.visible,
+		"record live mate without interrupting the variation animation")
 	await until_idle()
 	verify(not table.in_history(),"return to the board for the mating move")
 	verify_poses(1,true)

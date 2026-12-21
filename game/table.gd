@@ -1,5 +1,7 @@
 extends Node3D
 
+signal variation_finished
+
 const Stage = preload("res://game/stage.gd")
 const Chess = preload("res://game/chess.gd")
 const HUD = preload("res://game/hud.gd")
@@ -110,15 +112,19 @@ var in_lan: bool:
 	get: return not _before_lan.is_empty()
 var save_failed := false
 var game := Chess.new()
-# Number of moves shown on the board. The live game always owns the full line.
+# The cursor stays on the recorded move while a variation grows on a private board.
 var view_ply := 0
-# Each entry holds the position immediately before its move.
+var _review_board: Chess
+var view_position: Chess:
+	get: return _review_board if _review_board else game
+var exploring: bool:
+	get: return _review_board!=null and _review_board.history.size()>view_ply
 var view_board: PackedInt32Array:
-	get: return game.history[view_ply].board if in_history() else game.board
+	get: return view_position.board
 var view_turn: int:
-	get: return game.history[view_ply].turn if in_history() else game.turn
+	get: return view_position.turn
 var view_check: bool:
-	get: return game.history[view_ply].check if in_history() else game.check
+	get: return view_position.check
 var clock := MatchClock.new()
 var stage := Stage.new()
 var hud := HUD.new()
@@ -128,9 +134,9 @@ var _hint_position: Chess
 var _cached_hint := {}
 var _show_hint := false
 var hint_pending: bool:
-	get: return history_hint.pending if in_history() else _show_hint and _cached_hint.is_empty()
+	get: return history_hint.pending if _review_board else _show_hint and _cached_hint.is_empty()
 var hint_move: Dictionary:
-	get: return history_hint.move if in_history() else (_cached_hint if _show_hint else {})
+	get: return history_hint.move if _review_board else (_cached_hint if _show_hint else {})
 var evaluate_moves := false
 var menu_evaluate := false
 var show_eval_bar := true
@@ -157,6 +163,8 @@ var analyzing: bool:
 	get: return not _ungraded.is_empty()
 var _review_engine := Stockfish.new()
 var _review_position: Chess
+var _variation_engine := Stockfish.new()
+var _variation_position: Chess
 var _next_review := 0
 var _background_failed := false
 var _analysis_failures := 0
@@ -180,7 +188,11 @@ var engine_missing := false
 var selected := -1
 var hover := -1
 var targets := {}
-var busy := false
+# Review animations lock the board, but the live clock and opponent keep running.
+var _match_busy := false
+var animating_variation := false
+var busy: bool:
+	get: return _match_busy or animating_variation
 var premoves: Array[Dictionary] = []
 var _after_move: Chess
 var input_position := game
@@ -355,7 +367,7 @@ func _exit_tree() -> void:
 	incoming_music.stop()
 	# During an animation the save already contains the accepted move.
 	if started and not in_lan and clock.preset!=MatchClock.UNLIMITED and (in_campaign or not game.history.is_empty()) \
-			and game.result.is_empty() and (not busy or _starting_game):
+			and game.result.is_empty() and (not _match_busy or _starting_game):
 		if clock.tick(game.turn):
 			game.timeout()
 		_save()
@@ -363,6 +375,7 @@ func _exit_tree() -> void:
 		preparing.wait_to_finish()
 	history_hint.clear()
 	_review_engine.close()
+	_variation_engine.close()
 	engine.close()
 
 
@@ -409,17 +422,20 @@ func review_score() -> Variant:
 		return null
 	# Scores are always from White's perspective. A resignation or a lost clock
 	# still leaves a playable position, unlike mate or a drawn board.
-	if not in_history() and not game.result.is_empty():
-		if game.reason=="Checkmate":
-			return game.winner*Stockfish.MATE_SCORE
-		if game.winner==0:
+	var position := view_position
+	if not position.result.is_empty():
+		if position.reason=="Checkmate":
+			return position.winner*Stockfish.MATE_SCORE
+		if position.winner==0:
 			return 0
-	if view_ply>0:
-		return game.history[view_ply-1].get("eval_cp",history_hint.score)
+	if not position.history.is_empty():
+		return position.history.back().get("eval_cp",history_hint.score)
 	return history_hint.score
 
 
 func eval_pending() -> bool:
+	if exploring:
+		return history_hint.searching or not _review_board.history.back().has("grade")
 	return history_hint.searching or _ungraded.has(view_ply-1)
 
 
@@ -428,16 +444,22 @@ func _prepare_review_eval() -> void:
 	# positions browsed during play may need a separate position search.
 	if not show_eval_bar or not can_show_eval_bar() or review_score()!=null or eval_pending():
 		return
-	history_hint.prepare(game,view_ply)
+	history_hint.prepare(view_position if exploring else game,view_position.history.size())
 	if engine.path.is_empty():
 		_prepare_engine()
 
 
-func can_play_from_here() -> bool:
+func _can_move_in_review() -> bool:
 	if not started or busy or hud.board_blocked or not allows_analysis():
 		return false
+	if _review_board:
+		return _review_board.result.is_empty()
 	# A resignation or timeout ends the match while the board is still playable.
-	return in_history() or game.reason in ["Resignation","Time expired","Time · No mating material"]
+	return game.reason in ["Resignation","Time expired","Time · No mating material"]
+
+
+func can_play_from_here() -> bool:
+	return not exploring and _can_move_in_review()
 
 
 func can_learn() -> bool:
@@ -449,10 +471,12 @@ func can_learn() -> bool:
 	return false
 
 
-func move_grade(index: int) -> String:
+func move_grade(index: int, line: Chess = game) -> String:
 	if not allows_analysis():
 		return ""
-	var entry := game.history[index]
+	var entry := line.history[index]
+	if line==_review_board and index>=view_ply:
+		return entry.get("grade","Analyzing…")
 	if game.result.is_empty():
 		return entry.get("grade","") if evaluate_moves else ""
 	if _ungraded.has(index) and entry.get("grade") not in Stockfish.GRADES:
@@ -474,34 +498,36 @@ func move_counts() -> Dictionary:
 
 
 func opening_name() -> String:
-	if not show_opening or puzzle or lesson or view_ply==0:
+	var history := view_position.history
+	if not show_opening or puzzle or lesson or history.is_empty():
 		return ""
 	if not _openings:
 		_openings = load("res://game/openings.json")
 	# Cache each name on its move so undo and review follow the same line.
 	# On resume or mid-game activation, catch up only to the displayed move.
-	var start := view_ply
-	while start>0 and not game.history[start-1].has("opening"):
+	var start := history.size()
+	while start>0 and not history[start-1].has("opening"):
 		start -= 1
-	var label: String = game.history[start-1].opening if start>0 else ""
-	for i in range(start,view_ply):
-		var entry := game.history[i]
+	var label: String = history[start-1].opening if start>0 else ""
+	for i in range(start,history.size()):
+		var entry := history[i]
 		entry.opening = _openings.data.get(entry.position_after,label)
 		# A different position can still have the same opening name.
-		entry.opening_age = game.history[i-1].opening_age+1 if i>0 and entry.opening==label else 0
+		entry.opening_age = history[i-1].opening_age+1 if i>0 and entry.opening==label else 0
 		label = entry.opening
 	return label
 
 
 func mate_name() -> String:
-	if not show_opening or in_history() or game.reason!="Checkmate" or (puzzle and not puzzle.solved):
+	var position := view_position
+	if not show_opening or position.reason!="Checkmate" or (puzzle and not puzzle.solved):
 		return ""
 	# The player can solve a puzzle with a different mate from the recorded line.
-	if game.history.is_empty():
-		return MatePatterns.identify(game)
-	var entry: Dictionary = game.history.back()
+	if position.history.is_empty():
+		return MatePatterns.identify(position)
+	var entry: Dictionary = position.history.back()
 	if not entry.has("mate_name"):
-		entry.mate_name = MatePatterns.identify(game)
+		entry.mate_name = MatePatterns.identify(position)
 	return entry.mate_name
 
 
@@ -509,7 +535,7 @@ func _view_history(ply: int) -> void:
 	if puzzle or lesson or not started or busy or hud.board_blocked:
 		return
 	ply = clampi(ply,0,game.history.size())
-	if ply!=view_ply:
+	if ply!=view_ply or exploring:
 		_refresh(ply)
 		_prepare_review_eval()
 
@@ -530,20 +556,20 @@ func _can_play() -> bool:
 func _can_select() -> bool:
 	if puzzle or lesson:
 		return live_turn()
+	if _review_board or not game.result.is_empty():
+		return _can_move_in_review()
 	if in_lan and lan.pending:
 		return false
-	return started and (not busy or _after_move!=null) and not hud.board_blocked and not in_history() \
+	return started and (not busy or _after_move!=null) and not hud.board_blocked \
 		and input_position.result.is_empty() and premoves.size()<MAX_PREMOVES
 
 
 func can_hint() -> bool:
 	if puzzle or lesson:
 		return live_turn()
-	if not allows_analysis():
-		return false
-	if in_history():
-		return started and not busy and not hud.board_blocked
-	return computer_side!=0 and _can_play()
+	if _review_board:
+		return _can_move_in_review()
+	return allows_analysis() and computer_side!=0 and _can_play()
 
 
 func _prepare_hint(state: Chess) -> void:
@@ -563,7 +589,7 @@ func _clear_hint() -> void:
 
 
 func can_undo() -> bool:
-	if in_campaign or puzzle or lesson or in_lan:
+	if in_campaign or puzzle or lesson or in_lan or exploring:
 		return false
 	# Keep the starting position and any opening move made by the computer.
 	var first_turn := clock.start_ply + (1 if computer_side==clock.start_side else 0)
@@ -595,14 +621,14 @@ func _process(delta: float) -> void:
 		var path: String = preparing.wait_to_finish()
 		if _starting_game:
 			_starting_game = false
-			busy = false
+			_match_busy = false
 			engine_missing = path.is_empty()
 			if not engine_missing:
 				_start_game(path)
 		elif _pending_personal>=0:
 			var index := _pending_personal
 			_pending_personal = -1
-			busy = false
+			_match_busy = false
 			engine.path = path
 			if path.is_empty():
 				personal_error = "Stockfish unavailable"
@@ -612,6 +638,8 @@ func _process(delta: float) -> void:
 			engine.path = path
 			_background_failed = path.is_empty()
 	if not preparing.is_started():
+		if _variation_position:
+			_poll_variation()
 		if history_hint.searching:
 			if _review_position and (history_hint.pending or game.result.is_empty()):
 				_cancel_review()
@@ -624,7 +652,7 @@ func _process(delta: float) -> void:
 			_poll_background()
 	# Choosing a promotion for a premove mustn't stop the opponent's clock or search.
 	if not _hint_position:
-		if busy or (hud.board_blocked and hud.modal!="promote") or not computer_turn():
+		if _match_busy or (hud.board_blocked and hud.modal!="promote") or not computer_turn():
 			return
 		if not in_campaign and not opponent_opening.is_empty():
 			var reply := OpeningBook.reply(game,opponent_opening)
@@ -783,8 +811,8 @@ func _campaign_action(key: String) -> void:
 func _request_engine() -> void:
 	# Verify and unpack the bundled engine without stalling rendering.
 	_starting_game = _prepare_engine()
-	busy = _starting_game
-	engine_missing = not busy
+	_match_busy = _starting_game
+	engine_missing = not _starting_game
 
 
 func _start_campaign_game() -> void:
@@ -1032,7 +1060,7 @@ func _personal_menu(key: String) -> void:
 		if engine.path.is_empty():
 			if _prepare_engine():
 				_pending_personal = index
-				busy = true
+				_match_busy = true
 			else:
 				personal_error = "Stockfish unavailable"
 		else:
@@ -1153,6 +1181,10 @@ func _finish_game() -> void:
 	_save()
 	_clear_premoves()
 	engine.close()
+	# A live timeout or mating reply can arrive mid-capture. Let the stage
+	# finish using the moving pieces before replacing them with the final board.
+	if animating_variation:
+		await variation_finished
 	# A computer move can finish while an earlier position is on screen.
 	if in_history():
 		_refresh()
@@ -1231,20 +1263,20 @@ func _collect_mistake(index: int, grade: String) -> void:
 		game.history[index].personal_added = true
 		# Background grading can finish while the next accepted move is animating.
 		# Live grades are already saved by _play_move.
-		if game.result.is_empty() and (not busy or _after_move):
+		if game.result.is_empty() and (not _match_busy or _after_move):
 			_save(_after_move)
 
 
-func _record_score(index: int, grade: String, source: Stockfish) -> void:
+func _record_score(line: Chess, index: int, grade: String, source: Stockfish) -> void:
 	# poll_grade finishes with the score of the played move, from the mover's side.
-	var entry := game.history[index]
+	var entry := line.history[index]
 	if grade!=Stockfish.BOOK and grade!=Stockfish.UNAVAILABLE and source.score!=null:
 		entry.eval_cp = source.score*entry.turn
 		entry.loss_cp = source.loss_cp
 		if grade in [Stockfish.MISTAKE,Stockfish.BLUNDER]:
 			entry.reply_uci = source.reply_uci
 			entry.gap_cp = source.gap_cp
-			if source.gap_cp>=Stockfish.PUZZLE_GAP and _check_puzzle(index):
+			if line==game and source.gap_cp>=Stockfish.PUZZLE_GAP and _check_puzzle(index):
 				_collect_mistake(index,grade)
 
 
@@ -1260,8 +1292,28 @@ func _poll_review(index: int) -> String:
 			# Keep the result with this exact move, out of live labels and autosaves.
 			entry.review_grade = grade
 			entry.erase("review_hint")
-			_record_score(index,grade,_review_engine)
+			_record_score(game,index,grade,_review_engine)
 	return grade
+
+
+func _poll_variation() -> void:
+	# The player can move again before a search finishes. Grade each move
+	# against its own starting position, advancing only after a complete score.
+	var index := _variation_position.history.size()
+	var entry := _review_board.history[index]
+	_variation_engine.path = engine.path
+	var grade := _variation_engine.poll_grade(_variation_position,entry.move,entry.review_hint)
+	if grade.is_empty():
+		return
+	entry.grade = grade
+	entry.erase("review_hint")
+	_record_score(_review_board,index,grade,_variation_engine)
+	if index+1<_review_board.history.size():
+		_variation_position.play(entry.move)
+	else:
+		_variation_position = null
+		if grade!=Stockfish.UNAVAILABLE:
+			_prepare_review_eval()
 
 
 func _poll_background() -> void:
@@ -1270,7 +1322,7 @@ func _poll_background() -> void:
 	if _background_failed or computer_turn() or _hint_position or history_hint.searching:
 		return
 	if not _review_position:
-		if busy or (hud.board_blocked and not _campaign_review_pending):
+		if _match_busy or (hud.board_blocked and not _campaign_review_pending):
 			return
 		# Walk the committed line once, including moves restored from a save.
 		while _next_review<game.history.size():
@@ -1553,6 +1605,10 @@ func _clear_premoves() -> void:
 
 
 func _update_input_position() -> void:
+	if _review_board:
+		# A live opponent can reply while the player is exploring an earlier move.
+		input_position = _review_board
+		return
 	input_position = _after_move if _after_move else game
 	if not input_position.result.is_empty():
 		premoves.clear()
@@ -1623,9 +1679,41 @@ func _submit(move: Dictionary) -> void:
 	_clear_selection()
 	if _can_play():
 		execute(move)
+	elif _can_move_in_review():
+		_play_variation(move)
 	elif _can_select():
 		premoves.append(move)
 		_update_input_position()
+
+
+func _play_variation(move: Dictionary) -> void:
+	if not _review_board:
+		# Resignation and timeout can leave a playable final position.
+		_review_board = Chess.new(game)
+		_review_board.refresh()
+	if not _review_board.play(move):
+		return
+	var index := _review_board.history.size()-1
+	var entry := _review_board.history[index]
+	if OpeningBook.is_book_move(_review_board,index):
+		entry.grade = Stockfish.BOOK
+	else:
+		entry.review_hint = history_hint.review_hint()
+		if not _variation_position:
+			_variation_position = Chess.new(_review_board,index)
+		if engine.path.is_empty():
+			_prepare_engine()
+	history_hint.clear()
+	input_position = _review_board
+	animating_variation = true
+	_prepare_review_eval()
+	await stage.perform(move)
+	animating_variation = false
+	if _review_board.reason=="Checkmate":
+		stage.kneel(view_turn)
+	elif view_check:
+		_play(preload("res://assets/check.ogg"))
+	variation_finished.emit()
 
 
 func _review_move(move: Dictionary, hint: Dictionary) -> void:
@@ -1641,7 +1729,7 @@ func _review_move(move: Dictionary, hint: Dictionary) -> void:
 func _retry_mistake(move: Dictionary) -> void:
 	if not live_turn() or not game.moves.has(move):
 		return
-	busy = true
+	_match_busy = true
 	var hint := engine.review_hint(_cached_hint)
 	_clear_hint()
 	var trial := Chess.new(game)
@@ -1666,13 +1754,13 @@ func _retry_mistake(move: Dictionary) -> void:
 		_play(preload("res://assets/puzzle_success.ogg"))
 	elif lesson.grade!=Stockfish.UNAVAILABLE:
 		_play(preload("res://assets/puzzle_mistake.ogg"))
-	busy = false
+	_match_busy = false
 
 
 func _play_puzzle_move(move: Dictionary) -> void:
 	if not live_turn() or not puzzle.accepts(move):
 		return
-	busy = true
+	_match_busy = true
 	_clear_hint()
 	await stage.perform(move)
 	game.play(move)
@@ -1689,7 +1777,7 @@ func _play_puzzle_move(move: Dictionary) -> void:
 		view_ply = game.history.size()
 		if game.check:
 			_play(preload("res://assets/check.ogg"))
-	busy = false
+	_match_busy = false
 
 
 func execute(move: Dictionary) -> void:
@@ -1714,7 +1802,7 @@ func _play_move(move: Dictionary) -> void:
 	var live := not in_history()
 	if not live and not computer_turn() and not in_lan:
 		return
-	if busy or not game.result.is_empty() or not game.moves.has(move) or (not in_lan and _tick_clock()):
+	if _match_busy or not game.result.is_empty() or not game.moves.has(move) or (not in_lan and _tick_clock()):
 		return
 	clock.finish_move(game.turn)
 	var hint := engine.review_hint(_cached_hint)
@@ -1723,7 +1811,7 @@ func _play_move(move: Dictionary) -> void:
 	# an earlier committed move can finish grading during the animation.
 	if computer_side!=0 and _review_position:
 		_cancel_review()
-	busy = true
+	_match_busy = true
 	# Lock in the accepted move even if the app closes during the animation.
 	_after_move = Chess.new(game)
 	_after_move.play(move)
@@ -1747,10 +1835,10 @@ func _play_move(move: Dictionary) -> void:
 	_after_move = null
 	if not _grade.is_empty():
 		game.history.back().grade = _grade
-		_record_score(game.history.size()-1,_grade,engine)
+		_record_score(game,game.history.size()-1,_grade,engine)
 	elif not hint.is_empty():
 		game.history.back().review_hint = hint
-	busy = false
+	_match_busy = false
 	if live:
 		view_ply = game.history.size()
 		hud.scroll = 0
@@ -1907,6 +1995,8 @@ func _action(key: String) -> void:
 			_view_history(key.trim_prefix("history_").to_int())
 		"latest":
 			_view_history(game.history.size())
+		"continue_review":
+			_view_history(view_ply)
 		"threats":
 			if not hud.board_blocked and can_show_threats():
 				show_threats = not show_threats
@@ -1935,8 +2025,8 @@ func _action(key: String) -> void:
 		"hint":
 			if not can_hint():
 				return
-			if in_history():
-				history_hint.toggle(game,view_ply)
+			if _review_board:
+				history_hint.toggle(view_position if exploring else game,view_position.history.size())
 				if history_hint.pending and engine.path.is_empty():
 					_prepare_engine()
 			else:
@@ -1969,6 +2059,12 @@ func _action(key: String) -> void:
 				hud.hits.clear()
 				if not in_lan and hud.modal=="" and game.result.is_empty():
 					clock.start()
+				return
+			if hud.modal=="" and selected>=0 and can_show_eval_bar():
+				_clear_selection()
+				return
+			if hud.modal=="" and exploring:
+				_view_history(view_ply)
 				return
 			if hud.modal=="" and in_history():
 				_view_history(game.history.size())
@@ -2127,9 +2223,12 @@ func _refresh(ply := -1) -> void:
 	_stop_sounds()
 	hud.banner.hide()
 	history_hint.clear()
+	_variation_engine.close()
+	_variation_position = null
 	_show_hint = false
-	_clear_premoves()
 	view_ply = game.history.size() if ply<0 else ply
+	_review_board = Chess.new(game,view_ply) if in_history() else null
+	_clear_premoves()
 	hud.reveal_move(view_ply)
 	var reviewing_mate := ply==game.history.size() and game.reason=="Checkmate"
 	stage.populate(view_board,game.turn if reviewing_mate else 0)
@@ -2263,7 +2362,7 @@ func _mouse(event: InputEventMouseButton) -> void:
 		MOUSE_BUTTON_MIDDLE:
 			panning = event.pressed and not blocked
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
-			if not event.pressed or hud.action_at(pos) in ["panel","hint","puzzle_next","latest"]:
+			if not event.pressed or hud.action_at(pos) in ["panel","hint","puzzle_next","latest","continue_review"]:
 				return
 			var inward := event.button_index==MOUSE_BUTTON_WHEEL_UP
 			if on_panel and hud.modal in ["","resume"]:

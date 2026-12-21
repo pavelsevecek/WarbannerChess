@@ -30,7 +30,8 @@
 | Pan while zoomed in | Middle drag |
 | Turn the board around | F |
 | Restore the current side's view | R |
-| Review a position | Click a move in the history or use ← and → to step through individual moves, even with the panel closed |
+| Review a position | Click a move in the history or use ← and → to switch positions instantly. The arrow keys also work with the panel closed. |
+| Try a variation | Click or drag a piece for the side to play. Moves and captures use your usual animation settings. Click **Continue review** above the board to discard the variation and return to the selected position. |
 | Retry mistakes after a game | Once grading finishes, click **Learn from your mistakes** in the review sidebar. Click **Hint** or press H for help. Use **Skip** or **Next** to move on. |
 | End practice | Click **Back to review** or press Esc. Esc clears a selection or hint first. |
 | Play the displayed position against the computer | During review, click **Play from here** in the sidebar, choose a side and click **Start game**. |
@@ -46,9 +47,9 @@ Blue squares mark your **premoves**. The bar above the board shows their order. 
 
 ## Move history
 
-Review shows the position immediately after the selected move. From the first move, press ← to see the starting position. The board is read-only during review. Clocks keep running and Stockfish or your LAN opponent can still reply.
+Review shows the position immediately after the selected move. From the first move, press ← to see the starting position. You can try variations in local and computer games and in campaign reviews after the game. During a live game, clocks keep running and Stockfish or your LAN opponent can still reply.
 
-Click **Hint** beside **Latest** to see Stockfish’s best move for the side to move in the displayed position. This works for either color in computer and local games and in finished campaign games. Selecting another position clears the suggestion.
+Click **Hint** above the board to see Stockfish’s best move for the side to move in the displayed position. This also works while trying a variation. Moving a piece or selecting another position clears the suggestion.
 
 ## Rules and game endings
 
