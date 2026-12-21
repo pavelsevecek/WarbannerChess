@@ -48,19 +48,39 @@ static func replay(data: Dictionary, preset: String, computer_side := 0) -> Dict
 		return {}
 	var game := Chess.new()
 	var grades = data.get("grades",{})
+	var losses = data.get("loss_cp",{})
 	for text in data.moves:
 		if not text is String or not game.play(game.find_uci(text)):
 			return {}
 		if game.history.size()>clock.start_ply and game.turn==computer_side and grades is Dictionary:
-			var grade = grades.get(str(game.history.size()))
-			if grade in Stockfish.GRADES:
-				# Reclassify openings graded by older versions against today's book.
-				if OpeningBook.is_book_move(game,game.history.size()-1):
-					game.history.back().grade = Stockfish.BOOK
-				elif grade!=Stockfish.BOOK:
-					game.history.back().grade = grade
+			var ply := str(game.history.size())
+			var grade = grades.get(ply)
+			# Older saves used the full display labels as grade names.
+			match grade:
+				"Book move": grade = Stockfish.BOOK
+				"Good move": grade = Stockfish.GOOD
+			if grade not in Stockfish.GRADES:
+				continue
+			# Reclassify openings graded by older versions against today's book.
+			if OpeningBook.is_book_move(game,game.history.size()-1):
+				game.history.back().grade = Stockfish.BOOK
+				continue
+			if grade==Stockfish.BOOK:
+				continue
+			game.history.back().grade = grade
+			# Older saves have only the grade. Ignore malformed losses so review can recalculate them.
+			if grade in [Stockfish.MISTAKE,Stockfish.BLUNDER] and losses is Dictionary:
+				var loss = losses.get(ply)
+				if loss is float and loss>=0 and loss<=2*Stockfish.MATE_SCORE \
+						and loss==floorf(loss) and Stockfish.grade(int(loss),0)==grade:
+					game.history.back().loss_cp = int(loss)
 	if not game.result.is_empty():
 		return {}
+	# Regrading a resumed game must not bring back an already solved puzzle.
+	if data.get("personal_plies") is Array:
+		for i in data.personal_plies:
+			if i is float and i==floorf(i) and i>=clock.start_ply and i<game.history.size():
+				game.history[int(i)].personal_added = true
 	return {"game":game, "clock":clock, "show_opening":data.get("show_opening") is bool and data.show_opening}
 
 
@@ -69,7 +89,7 @@ static func write(path: String, moves: PackedStringArray, computer_side: int, di
 		opponent_opening := "") -> bool:
 	if moves.is_empty():
 		return not FileAccess.file_exists(path) or DirAccess.remove_absolute(path)==OK
-	var data := encode(moves,clock,show_opening)
+	var data := encode(moves,clock,show_opening,history)
 	data.version = VERSION
 	data.computer_side = computer_side
 	data.difficulty = difficulty
@@ -81,16 +101,28 @@ static func write(path: String, moves: PackedStringArray, computer_side: int, di
 		if evaluate_moves:
 			data.evaluate_moves = true
 		var grades := {}
+		var losses := {}
 		for i in range(clock.start_ply if clock else 0,history.size()):
-			if history[i].get("grade") in Stockfish.GRADES:
-				grades[str(i+1)] = history[i].grade
+			var entry: Dictionary = history[i]
+			if entry.get("grade") in Stockfish.GRADES:
+				grades[str(i+1)] = entry.grade
+				if entry.grade in [Stockfish.MISTAKE,Stockfish.BLUNDER] and entry.has("loss_cp"):
+					losses[str(i+1)] = entry.loss_cp
 		if not grades.is_empty():
 			data.grades = grades
+		if not losses.is_empty():
+			data.loss_cp = losses
 	return SaveFile.write(path,data)
 
 
-static func encode(moves: PackedStringArray, clock: MatchClock, show_opening: bool) -> Dictionary:
+static func encode(moves: PackedStringArray, clock: MatchClock, show_opening: bool, history: Array = []) -> Dictionary:
 	var data := {"moves":moves}
+	var added := []
+	for i in range(clock.start_ply if clock else 0,history.size()):
+		if history[i].get("personal_added",false):
+			added.append(i)
+	if not added.is_empty():
+		data.personal_plies = added
 	if show_opening:
 		data.show_opening = true
 	if clock and clock.start_ply>0:

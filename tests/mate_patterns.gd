@@ -87,6 +87,12 @@ func _init() -> void:
 	check_mate(diagram("7k/6Q1/5P2/8/8/8/8/K7"),"Lolli's Mate")
 	check_mate(diagram("1kr5/Q7/1P6/8/8/8/8/7K"),"Damiano's Mate")
 	check_mate(diagram("7r/5Q1k/7p/8/8/8/8/K7"),"Epaulette Mate")
+	# Lichess 097U6, 42...Kf5 43.Qe5#. The pawn on f4 belongs to White.
+	var puzzle := Chess.new()
+	verify(puzzle.load_fen("8/2Q5/4prkq/3p4/5P2/8/6R1/6K1 b - - 12 42"),"load 097U6")
+	for move in ["g6f5","c7e5"]:
+		verify(puzzle.play(puzzle.find_uci(move)),"097U6 "+move)
+	check_mate(puzzle,"")
 	# No recognized pattern, despite mate. The bishop on c1 is boxed in.
 	check_mate(diagram("5bkr/6pp/4B3/8/8/2PP4/8/K1B5"),"")
 	check_mate(diagram("k7/1Q6/2K5/8/8/8/8/8"),"")

@@ -62,7 +62,7 @@ func test_progress() -> void:
 	verify(campaign.save(path,game,clock,true),"save moves")
 	var data := SaveFile.read(path)
 	verify(not data.match.has("grades") and not data.match.has("evaluate_moves"),"no saved evaluation")
-	data.match.grades = {"1":"Good move"}
+	data.match.grades = {"1":"Good"}
 	data.match.evaluate_moves = true
 	SaveFile.write(path,data)
 	saved = Campaign.read(path)

@@ -420,7 +420,7 @@ func test_opponent_openings() -> void:
 	await wait_for_turn(2)
 	verify(not table.show_opening and table.game.uci_history()=="e2e4 c7c5".split(" "),
 		"Black plays the Sicilian with opening names hidden")
-	verify(table.move_grade(0)=="Book move","book grades are independent of opening names")
+	verify(table.move_grade(0)=="Book","book grades are independent of opening names")
 	open_table()
 	verify(table.menu_opponent_opening=="sicilian" and table.opponent_opening=="sicilian",
 		"restore the opening preference and saved game")
@@ -439,7 +439,7 @@ func test_opponent_openings() -> void:
 	table.execute(table.game.find_uci("h2h3"))
 	verify(table.reviewing and not table.clock.is_running(),"off-book moves are graded during the animation")
 	await wait_for_turn(3)
-	verify(table.move_grade(2) in Stockfish.GRADES and table.move_grade(2)!="Book move","grade the first deviation normally")
+	verify(table.move_grade(2) in Stockfish.GRADES and table.move_grade(2)!="Book","grade the first deviation normally")
 	await check_reply(0)
 	table._action("undo")
 	await finish_opening("e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6","c1e3",0)
@@ -475,8 +475,8 @@ func test_opponent_openings() -> void:
 		await wait_for_turn(ply+2)
 	verify(table.game.reason=="Checkmate" and table.game.history.back().san=="Qxf7#",
 		"the Wayward Queen Attack punishes 3...Nf6 even on Easy")
-	verify(table.move_grade(0)=="Book move" and table.move_grade(1)=="Book move"
-		and table.move_grade(2)!="Book move","Qh5 leaves the book even when chosen in setup")
+	verify(table.move_grade(0)=="Book" and table.move_grade(1)=="Book"
+		and table.move_grade(2)!="Book","Qh5 leaves the book even when chosen in setup")
 	table._action("undo")
 	await finish_opening("e2e4 e7e5 d1h5 b8c6 f1c4 g7g6 h5f3 g8f6 g1e2","f8g7",0)
 
@@ -584,7 +584,7 @@ func test_brilliant() -> void:
 	while grade.is_empty():
 		grade = engine.poll_grade(winning,winning.find_uci("d5g8"))
 		await process_frame
-	verify(grade=="Best" and engine.score==Stockfish.MATE_SCORE,
+	verify(grade=="Best" and engine.score==Stockfish.MATE_SCORE and engine.loss_cp==0,
 		"an overwhelming alternative rules out Brilliant without replacing the mate score")
 	engine.close()
 	await table.execute(offer)
@@ -596,7 +596,7 @@ func test_brilliant() -> void:
 	await table.execute(table.game.find_uci("h6f7"))
 	verify(table.game.reason=="Checkmate" and table.move_grade(18)=="Best","the follow-up mate is Best")
 	var counts: Dictionary = table.move_counts()
-	verify(counts.Brilliant.x>=1 and counts.Best.x>=1 and counts["Book move"]==Vector2i(2,1),
+	verify(counts.Brilliant.x>=1 and counts.Best.x>=1 and counts.Book==Vector2i(2,1),
 		"include live grades and opening moves alongside completed background reviews")
 	await wait_for_grades()
 	counts = table.move_counts()
@@ -614,7 +614,7 @@ func run() -> void:
 	verify(Stockfish.parse_score("info depth 14 score cp -25 nodes 123")==-25,"signed centipawns")
 	verify(Stockfish.parse_score("info depth 10 score cp 150 lowerbound")==null,"skip search bounds")
 	verify(Stockfish.parse_score("info depth 11 score mate -2")==-Stockfish.MATE_SCORE,"forced loss")
-	verify(Stockfish.grade(40,-59)=="Good move" and Stockfish.grade(40,-60)=="Mistake"
+	verify(Stockfish.grade(40,-59)=="Good" and Stockfish.grade(40,-60)=="Mistake"
 		and Stockfish.grade(40,-159)=="Mistake" and Stockfish.grade(40,-160)=="Blunder","grade thresholds")
 	if Stockfish.executable().is_empty():
 		printerr("Stockfish is required for this test. See README.md.")
@@ -690,17 +690,17 @@ func run() -> void:
 	table.select(12)
 	table.destination(28)
 	verify(table.busy and not table.reviewing and not table.clock.is_running(),"book moves skip the engine search")
-	verify(table.Autosave.read(save_path).game.history[0].get("grade")=="Book move",
+	verify(table.Autosave.read(save_path).game.history[0].get("grade")=="Book",
 		"the accepted opening move already has its grade during the animation")
 	await wait_for_turn(1)
-	verify(table.game.history[0].get("grade")=="Book move","White's opening gets a book grade")
+	verify(table.game.history[0].get("grade")=="Book","White's opening gets a book grade")
 	verify(table.opening_name()=="King's Pawn Game","opening and grade are independent")
 	open_table()
 	await create_timer(.2,true,false,true).timeout
 	verify(table.hud.modal=="resume" and table.computer_turn() and table.engine.path.is_empty(),"wait before searching")
 	verify(table.difficulty==3 and table.game.history.size()==1,"restore White on Expert before reply")
 	verify(table.clock.preset=="3+2","restore timed computer game")
-	verify(table.evaluate_moves and table.game.history[0].get("grade")=="Book move","restore review")
+	verify(table.evaluate_moves and table.game.history[0].get("grade")=="Book","restore review")
 	await click("resume")
 	table._view_history(0)
 	var deadline := Time.get_ticks_msec()+10000
@@ -729,7 +729,7 @@ func run() -> void:
 	verify(table.view_board==table.game.board and table.can_hint() and table.hint_move.is_empty(),
 		"return to the live reply without the historical suggestion")
 	verify(not table.game.history[1].has("grade"),"opponent receives no grade")
-	verify(not table.can_show_eval_bar() and table.hud._grade_index()==0 and table.move_grade(0)=="Book move",
+	verify(not table.can_show_eval_bar() and table.hud._grade_index()==0 and table.move_grade(0)=="Book",
 		"live label keeps the player's grade through the reply")
 	verify(table.game.turn==1 and table.can_undo(),"Stockfish replies to White")
 	verify(table.clock.spent[1]>0 and table.clock.remaining[-1]==182000-table.clock.spent[1],
@@ -771,9 +771,9 @@ func run() -> void:
 	verify(table.hud.banner.outcome==HUD.ResultBanner.Outcome.DEFEAT and not table.hud.hits.has("resign"),
 		"resignation shows defeat and removes the button")
 	await wait_for_grades()
-	verify(not table.evaluate_moves and table.game.history[0].get("grade")=="Book move",
+	verify(not table.evaluate_moves and table.game.history[0].get("grade")=="Book",
 		"resignation grades White's opening with live evaluation off")
-	verify(table.hud._grade_index()==0 and table.move_grade(0)=="Book move",
+	verify(table.hud._grade_index()==0 and table.move_grade(0)=="Book",
 		"show the last grade after resignation")
 	verify(table.can_show_eval_bar() and table.hud.hits.has("eval_bar") and table.show_eval_bar,
 		"show the evaluation bar by default after resignation")
@@ -863,6 +863,10 @@ func run() -> void:
 	table.execute(table.game.find_uci("g2g4"))
 	await wait_for_turn(3)
 	verify(table.game.history[2].get("grade")=="Blunder","allowing mate is a blunder")
+	verify(table.engine.loss_cp>Stockfish.MATE_SCORE/2,"mate threat loses the difference between the two searches")
+	verify(table.engine.gap_cp<Stockfish.PUZZLE_GAP and not table.personal.entries.any(
+		func(entry): return entry.line=="f2f3 e7e5 g2g4"),
+		"Even allowing mate is excluded from personal puzzles when many moves prevent it")
 	await wait_for_turn(4)
 	await click("undo")
 	verify(table.game.history.size()==2 and not table.game.history[0].has("grade"),"undo removes grade")
@@ -989,5 +993,6 @@ func run() -> void:
 
 	DirAccess.remove_absolute(save_path)
 	DirAccess.remove_absolute(settings_path)
+	DirAccess.remove_absolute(save_path+".personal")
 	print("Stockfish integration: ",failures," failures")
 	quit(failures)

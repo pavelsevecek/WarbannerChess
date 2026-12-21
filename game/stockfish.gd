@@ -19,12 +19,13 @@ const REVIEW = {"ms":300}
 const MATE_SCORE = 100000
 const BRILLIANT = "Brilliant"
 const BEST = "Best"
-const BOOK = "Book move"
-const GOOD = "Good move"
+const BOOK = "Book"
+const GOOD = "Good"
 const MISTAKE = "Mistake"
 const BLUNDER = "Blunder"
 const GRADES = [BRILLIANT, BEST, BOOK, GOOD, MISTAKE, BLUNDER]
 const WINNING_CP = 300
+const PUZZLE_GAP := 150 # Minimum lead over the second-best legal move, in centipawns.
 const UNAVAILABLE = "Review unavailable"
 const LEVELS = [
 	{"name":"Easy", "elo":800, "candidates":48},
@@ -37,6 +38,9 @@ enum State { OFF, UCI, READY, IDLE, SEARCHING }
 var error := ""
 var path := ""
 var score: Variant = null
+var loss_cp := 0
+var gap_cp := 0
+var reply_uci := ""
 var _state := State.OFF
 var _level := {}
 var _alternatives := PackedStringArray()
@@ -49,7 +53,8 @@ var _deadline := 0
 var _search_ms := 0
 var _review_deadline := 0
 var _best_score: Variant = null
-var _review_alternatives := ""
+var _best_move := {}
+var _comparison := {}
 
 
 static func campaign_level(elo: int) -> Dictionary:
@@ -146,8 +151,12 @@ func close() -> void:
 	_state = State.OFF
 	_review_deadline = 0
 	_best_score = null
-	_review_alternatives = ""
+	_best_move = {}
+	_comparison = {}
 	score = null
+	loss_cp = 0
+	gap_cp = 0
+	reply_uci = ""
 	error = ""
 
 
@@ -186,10 +195,30 @@ static func brilliant_candidate(game: Chess, move: Dictionary, best: int, played
 
 
 func _finish_grade(result: String) -> String:
-	_review_alternatives = ""
+	_best_move = {}
+	_comparison = {}
 	_best_score = null
 	_review_deadline = 0
 	return result
+
+
+# Excluding the best move lets Stockfish search for the strongest runner-up.
+# Keep the original move's grade, evaluation and reply through this optional search.
+func _compare_alternatives(game: Chess, result: String) -> String:
+	var alternatives := PackedStringArray()
+	for other in game.moves:
+		if other!=_best_move:
+			alternatives.append(Chess.uci(other))
+	_comparison = {"moves":" ".join(alternatives), "grade":result, "score":score,
+		"loss":loss_cp, "reply":reply_uci}
+	return ""
+
+
+func _finish_comparison(saved: Dictionary) -> String:
+	score = saved.score
+	loss_cp = saved.loss
+	reply_uci = saved.reply
+	return _finish_grade(saved.grade)
 
 
 # Only a completed full-strength hint can replace the unrestricted search.
@@ -202,52 +231,57 @@ func review_hint(move: Dictionary) -> Dictionary:
 
 # A second search scores either the played move or, for a winning sacrifice,
 # the best alternative. Both searches start on the mover's turn.
-func poll_grade(game: Chess, move: Dictionary, hint := {}) -> String:
+func poll_grade(game: Chess, move: Dictionary, hint := {}, check_puzzle := false) -> String:
 	var choice := {}
 	if _review_deadline==0:
+		loss_cp = 0
+		gap_cp = 0
 		_review_deadline = Time.get_ticks_msec()+2500
 		if not hint.is_empty():
 			choice = hint.move
 			score = hint.score
 	if choice.is_empty():
-		var search_moves := _review_alternatives
+		var search_moves: String = _comparison.get("moves","")
 		if _best_score!=null and search_moves.is_empty():
 			search_moves = Chess.uci(move)
 		choice = poll_move(game,REVIEW,null,search_moves)
 	if not error.is_empty() or Time.get_ticks_msec()>=_review_deadline:
-		# An optional search for alternatives can fail after Best was confirmed.
-		var confirmed: Variant = _best_score if not _review_alternatives.is_empty() else null
+		var confirmed := _comparison
 		close()
-		score = confirmed
-		return BEST if confirmed!=null else UNAVAILABLE
+		return UNAVAILABLE if confirmed.is_empty() else _finish_comparison(confirmed)
 	if choice.is_empty():
 		return ""
-	if not _review_alternatives.is_empty():
-		# The bar must still show the played move's evaluation.
-		var brilliant: bool = choice!=move and score!=null and score<WINNING_CP
-		score = _best_score
-		return _finish_grade(BRILLIANT if brilliant else BEST)
+	if not _comparison.is_empty():
+		if choice!=_best_move and score!=null:
+			if _comparison.grade==BEST:
+				if score<WINNING_CP:
+					_comparison.grade = BRILLIANT
+			else:
+				# The played move is itself one of the alternatives.
+				gap_cp = clampi(_best_score-score,0,loss_cp)
+		return _finish_comparison(_comparison)
 	if _best_score!=null:
 		if choice!=move or score==null:
 			return _finish_grade(UNAVAILABLE)
+		# The restricted search can score a move higher than the initial search.
+		loss_cp = maxi(0,_best_score-score)
 		if _best_score<WINNING_CP and brilliant_candidate(game,move,_best_score,score):
 			return _finish_grade(BRILLIANT)
-		return _finish_grade(grade(_best_score,score))
+		var result := grade(_best_score,score)
+		if check_puzzle and loss_cp>=PUZZLE_GAP:
+			return _compare_alternatives(game,result)
+		return _finish_grade(result)
 	if score==null:
 		return _finish_grade(BEST if choice==move else UNAVAILABLE)
 	_best_score = score
+	_best_move = choice
 	if choice!=move:
 		return ""
 	if not brilliant_candidate(game,move,score,score):
 		return _finish_grade(BEST)
 	if score<WINNING_CP or game.moves.size()==1:
 		return _finish_grade(BRILLIANT)
-	var alternatives := PackedStringArray()
-	for other in game.moves:
-		if other!=move:
-			alternatives.append(Chess.uci(other))
-	_review_alternatives = " ".join(alternatives)
-	return ""
+	return _compare_alternatives(game,BEST)
 
 
 static func parse_score(line: String) -> Variant:
@@ -384,6 +418,8 @@ func poll_move(game: Chess, level: Dictionary, clock: MatchClock, search_moves :
 					score = value
 			elif _state==State.SEARCHING and line.begins_with("bestmove "):
 				var uci := line.get_slice(" ",1)
+				# In a restricted review search, ponder is the reply to the played move.
+				reply_uci = line.get_slice(" ponder ",1)
 				var move := game.find_uci(uci)
 				if move.is_empty() or (not _alternatives.is_empty() and uci not in _alternatives):
 					error = "Stockfish returned an illegal move."

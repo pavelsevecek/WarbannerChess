@@ -93,8 +93,20 @@ func test_replay() -> void:
 	verify(Autosave.write(save_path,["f2f3","e7e5","g2g4","d8h4"],0,1),"save mate")
 	verify(Autosave.read(save_path).is_empty(),"no unfinished game after checkmate")
 	var old := Autosave.replay({"moves":["e2e4","e7e5","d1h5"],"grades":{"1":"Good move","3":"Book move"}},"Unlimited",-1)
-	verify(old.game.history[0].grade=="Book move" and not old.game.history[2].has("grade"),
+	verify(old.game.history[0].grade=="Book" and not old.game.history[2].has("grade"),
 		"restore old evaluations using the standard opening list and reject incorrect book labels")
+	var legacy := Autosave.replay({"moves":["e2e4","e7e5","d1h5"],"grades":{"1":"Book move","3":"Good move"}},"Unlimited",-1)
+	verify(legacy.game.history[0].grade=="Book" and legacy.game.history[2].grade=="Good",
+		"keep saved Book and Good grades when shortening their labels")
+	var grades := [{"grade":"Mistake","loss_cp":143},{},{"grade":"Blunder","loss_cp":99961}]
+	verify(Autosave.write(save_path,["f2f3","e7e5","g2g4"],-1,0,null,true,grades),"save move losses")
+	var restored: Array = Autosave.read(save_path).game.history
+	verify(restored[0].get("loss_cp")==143 and restored[2].get("loss_cp")==99961
+		and restored[2].loss_cp is int,"restore centipawn losses including a missed mate threat")
+	for invalid in [null,"143",-20.,141.5,99.,201.,300000.]:
+		var replay := Autosave.replay({"moves":["f2f3"],"grades":{"1":"Mistake"},"loss_cp":{"1":invalid}},"Unlimited",-1)
+		verify(replay.game.history[0].grade=="Mistake" and not replay.game.history[0].has("loss_cp"),
+			"ignore missing, malformed or inconsistent loss while preserving the grade")
 	for invalid in ["italian","obsolete",42]:
 		SaveFile.write(save_path,{"version":1,"moves":["e2e4"],"computer_side":-1,
 			"difficulty":2,"opponent_opening":invalid})
@@ -340,26 +352,26 @@ func test_random_visuals() -> void:
 	click_at(table.hud.hits.coordinates.get_center())
 	click_at(table.hud.hits.random_visuals.get_center())
 	verify(table.random_visuals and table.stage.piece_set(1)=="knights" and table.stage.piece_set(-1)=="knights"
-		and table.stage.environment=="forest","enabling random visuals waits for a new game")
+		and table.stage.environment=="forest" and table.stage.night,"enabling random visuals waits for a new game")
 	table._action("cancel")
 	# A single draw can repeat any of the previous choices.
-	seed(42)
 	var draws: Array[Dictionary] = []
 	for i in 5:
 		if i:
 			table._action("new")
+		seed(100+i)
 		table._action("confirm")
 		draws.append(table._visuals())
-		verify(table.stage.night and not table.show_coordinates,"random visuals keep lighting and coordinates")
+		verify(not table.show_coordinates,"random visuals keep the coordinate setting")
 	var chosen: Dictionary = draws.back()
-	for key in ["white_piece_set","black_piece_set","environment"]:
+	for key in ["white_piece_set","black_piece_set","environment","night"]:
 		verify(draws.any(func(draw): return draw[key]!=chosen[key]),key+" varies between games")
 	verify(draws.any(func(draw): return draw.white_piece_set!=draw.black_piece_set),"armies can differ")
 	await table.execute(table.game.find_uci("e2e4"))
 	await open_table()
 	verify(table.random_visuals and table._visuals()==chosen,"restore random visuals and the chosen board")
 	table._action("resume")
-	verify(table.started and table._visuals()==chosen,"resuming keeps the same armies and environment")
+	verify(table.started and table._visuals()==chosen,"resuming keeps the same visuals")
 	table._action("random_visuals")
 	table._action("new")
 	table._action("confirm")

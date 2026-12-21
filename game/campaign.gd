@@ -254,7 +254,7 @@ static func read(path: String) -> RefCounted:
 
 
 static func _encode_match(saved: Dictionary) -> Dictionary:
-	return Autosave.encode(saved.game.uci_history(),saved.clock,saved.show_opening)
+	return Autosave.encode(saved.game.uci_history(),saved.clock,saved.show_opening,saved.game.history)
 
 
 func save(path: String, position: Chess = null, clock: MatchClock = null, show_opening := false) -> bool:

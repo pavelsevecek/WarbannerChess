@@ -101,8 +101,8 @@ func _straight(checker: Vector2i, piece: int, back: Vector2i) -> String:
 		var label := _contact_rook(d,t,corner,interior)
 		if not label.is_empty():
 			return label
-	# One shoulder can be a protected attacker in the broader Lichess theme.
-	if _piece(t) and _piece(-t) and (_piece(t)<0 or _piece(-t)<0):
+	# The king's own pieces must block both flanks perpendicular to the check.
+	if _piece(t)<0 and _piece(-t)<0:
 		return "Epaulette Mate"
 	if piece==Q and interior and checker==d and _piece(-d+t)<0 and _piece(-d-t)<0:
 		return "Swallow's Tail Mate"

@@ -4,7 +4,7 @@
 | --- | --- |
 | Read credits and licenses | Click **Credits** beside **Volume** on the new-game or saved-game screen. Scroll to read each document. Press Esc or click **Back** to return. |
 | Show or hide the sidebar | Click the chevron at the top right of the board. Matches start with the sidebar hidden. Puzzle mode starts with it open and keeps your choice between puzzles. |
-| Randomize armies and environment | Turn on **Random for new games** in **Visuals**. Each new puzzle, local game, LAN game or computer game picks an army for each side and an environment at random. **Retry** and **Replay** keep the same visuals. The switch is off by default and has no effect on campaigns or resumed games. |
+| Randomize armies, environment and lighting | Turn on **Random for new games** in **Visuals**. Each new puzzle, local game, LAN game or computer game randomly selects an army for each side, an environment and either **Day** or **Night**. **Retry** and **Replay** keep the same visuals. The switch is off by default and has no effect on campaigns or resumed games. |
 | Change the environment | Open **Visuals** and click a preview to choose **Forest** (default), **Desert**, **Snowy tundra**, **Roman forum**, **Castle courtyard**, **Japanese garden** or **Persian palace**. All seven work with day and night lighting. |
 | Change the lighting | Open **Visuals** and choose **Day** (default) or **Night**. At night, torches and flaming weapons light the board. Archers, catapults and ballistas fire burning projectiles. |
 | Show or hide board coordinates | In **Visuals**, toggle **Show coordinates** to display or hide the file letters (A–H) and rank numbers (1–8). This is on by default. |
@@ -13,8 +13,11 @@
 | Skip a song | In **Volume**, click the next-track button beside the title. Skipping the menu theme starts the shuffled playlist. |
 | Mute or restore both channels | Click the speaker beside **Volume**. Muting keeps both slider settings. |
 | Show or dismiss a Stockfish hint | Press **H** or click **Hint** on your turn against the computer or while reviewing a position outside LAN games. In campaigns, hints are available only in postgame review. |
-| Reveal the next puzzle move | Press **H** or click **Hint**. This ends the rated attempt. Press **H** again to hide the move. |
-| Leave a puzzle | Click **Back to puzzles** or press Esc with no selection, hint or dialog open. |
+| Show or hide threats | During a **Computer** game or any postgame review, press **T** or toggle **Show threats** in the sidebar. Hover over any square or select one of your pieces to see who controls the square. |
+| Practice a position from your games | In **Puzzles**, click **View list** under **My mistakes**. Select a row or click **Play random** if you have more than one puzzle. Choose **Retry** after a hint or **Replay** after a solve to repeat the position. |
+| Reveal the next puzzle move | Press **H** or click **Hint**. This ends a rated attempt. In **My mistakes**, the current attempt won’t count toward the three solves. Press **H** again to hide the move. |
+| Move to another puzzle | Click **Next puzzle** or **Skip puzzle**, or turn on **Auto-advance** to move on after a solve. |
+| Leave a puzzle | Click **Back to puzzles** or **Back to list** in **My mistakes**. You can also press Esc, which clears a selection, hint or dialog first. |
 | Select and move | Click a piece and then a highlighted square, or drag between them |
 | Queue up to five premoves | Click or drag during a move animation or while waiting for Stockfish or your LAN opponent |
 | Clear all premoves | Press Esc or click **Clear** above the board |
@@ -28,6 +31,8 @@
 | Turn the board around | F |
 | Restore the current side's view | R |
 | Review a position | Click a move in the history or use ← and → to step through individual moves, even with the panel closed |
+| Retry mistakes after a game | Once grading finishes, click **Learn from your mistakes** in the review sidebar. Click **Hint** or press H for help. Use **Skip** or **Next** to move on. |
+| End practice | Click **Back to review** or press Esc. Esc clears a selection or hint first. |
 | Play the displayed position against the computer | During review, click **Play from here** in the sidebar, choose a side and click **Start game**. |
 | Scroll the move list | Mouse wheel over the list |
 | Return to the current position | Click **Latest** or the last move, or press Esc |

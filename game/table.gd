@@ -7,10 +7,12 @@ const Stockfish = preload("res://game/stockfish.gd")
 const OpeningBook = preload("res://game/opening_book.gd")
 const MatePatterns = preload("res://game/mate_patterns.gd")
 const HistoryHint = preload("res://game/history_hint.gd")
+const MistakeReview = preload("res://game/mistake_review.gd")
 const Autosave = preload("res://game/autosave.gd")
 const Campaign = preload("res://game/campaign.gd")
 const Puzzle = preload("res://game/puzzle.gd")
 const PuzzleBook = preload("res://game/puzzle_book.gd")
+const PersonalPuzzles = preload("res://game/personal_puzzles.gd")
 const SaveFile = preload("res://game/save_file.gd")
 const MatchClock = preload("res://game/match_clock.gd")
 const LanMatch = preload("res://game/lan_match.gd")
@@ -59,6 +61,17 @@ var save_path := SaveFile.directory().path_join(SaveFile.AUTOSAVE)
 var settings_path := SaveFile.directory().path_join(SaveFile.SETTINGS)
 var campaign_path := SaveFile.directory().path_join(SaveFile.CAMPAIGN)
 var puzzle_path := SaveFile.directory().path_join(SaveFile.PUZZLES)
+var personal_path := SaveFile.directory().path_join(SaveFile.PERSONAL)
+var personal: PersonalPuzzles:
+	get:
+		if not personal:
+			personal = PersonalPuzzles.new(personal_path)
+		return personal
+var personal_entry := {}
+var personal_hinted := false
+var personal_page := 0
+var personal_error := ""
+var _pending_personal := -1
 var puzzles: PuzzleBook
 var puzzle: Puzzle
 var puzzle_auto_advance := false
@@ -66,6 +79,8 @@ var puzzle_advance_progress := 0.
 var puzzle_error := false
 var _puzzle_origin := ""
 var _before_puzzle := {}
+var lesson: MistakeReview
+var _before_lesson := {}
 var campaign: Campaign
 # Keep the board's game number while reviewing a win. The save already points to the next game.
 var campaign_index := -1
@@ -119,6 +134,7 @@ var hint_move: Dictionary:
 var evaluate_moves := false
 var menu_evaluate := false
 var show_eval_bar := true
+var show_threats := false
 # Keep the existing opening preference in settings, saves and campaign records.
 var menu_show_opening := true
 var show_opening := menu_show_opening
@@ -235,6 +251,8 @@ func _ready() -> void:
 			campaign_path = "" if save_path.is_empty() else save_path+".campaign"
 		if puzzle_path==folder.path_join(SaveFile.PUZZLES):
 			puzzle_path = "" if save_path.is_empty() else save_path+".puzzles"
+		if personal_path==folder.path_join(SaveFile.PERSONAL):
+			personal_path = "" if save_path.is_empty() else save_path+".personal"
 	campaign = Campaign.read(campaign_path)
 	var saved := Autosave.read(save_path)
 	if not saved.is_empty():
@@ -263,6 +281,8 @@ func _ready() -> void:
 		show_coordinates = settings.show_coordinates
 	if settings.get("show_eval_bar") is bool:
 		show_eval_bar = settings.show_eval_bar
+	if settings.get("show_threats") is bool:
+		show_threats = settings.show_threats
 	if settings.get("random_visuals") is bool:
 		random_visuals = settings.random_visuals
 	var speed = settings.get("animation_speed")
@@ -360,11 +380,28 @@ func in_history() -> bool:
 
 func allows_analysis() -> bool:
 	# Campaign grading runs privately until the player opens the review.
-	return not puzzle and not in_lan and (not in_campaign or (not game.result.is_empty() and not _campaign_review_pending))
+	return not puzzle and not lesson and not in_lan \
+		and (not in_campaign or (not game.result.is_empty() and not _campaign_review_pending))
 
 
 func can_show_eval_bar() -> bool:
 	return started and allows_analysis() and (in_history() or not game.result.is_empty())
+
+
+func can_show_threats() -> bool:
+	if not started or puzzle:
+		return false
+	if lesson:
+		# Only postgame retries belong to review. My mistakes uses the same board.
+		return personal_entry.is_empty()
+	# Browsing history must never expose assistance while a competitive game is live.
+	if game.result.is_empty():
+		return computer_side!=0 and not in_lan and not in_campaign
+	return not in_campaign or not _campaign_review_pending
+
+
+func threats_visible() -> bool:
+	return show_threats and can_show_threats() and not busy and not hud.board_blocked and not hud.banner.visible
 
 
 func review_score() -> Variant:
@@ -403,13 +440,22 @@ func can_play_from_here() -> bool:
 	return in_history() or game.reason in ["Resignation","Time expired","Time · No mating material"]
 
 
+func can_learn() -> bool:
+	if not started or game.result.is_empty() or not allows_analysis() or analyzing or engine.path.is_empty():
+		return false
+	for i in range(clock.start_ply,game.history.size()):
+		if MistakeReview.eligible(game.history[i],computer_side):
+			return true
+	return false
+
+
 func move_grade(index: int) -> String:
 	if not allows_analysis():
 		return ""
 	var entry := game.history[index]
 	if game.result.is_empty():
 		return entry.get("grade","") if evaluate_moves else ""
-	if _ungraded.has(index):
+	if _ungraded.has(index) and entry.get("grade") not in Stockfish.GRADES:
 		return "Analyzing…"
 	return entry.get("grade",Stockfish.UNAVAILABLE)
 
@@ -428,7 +474,7 @@ func move_counts() -> Dictionary:
 
 
 func opening_name() -> String:
-	if not show_opening or puzzle or view_ply==0:
+	if not show_opening or puzzle or lesson or view_ply==0:
 		return ""
 	if not _openings:
 		_openings = load("res://game/openings.json")
@@ -460,7 +506,7 @@ func mate_name() -> String:
 
 
 func _view_history(ply: int) -> void:
-	if puzzle or not started or busy or hud.board_blocked:
+	if puzzle or lesson or not started or busy or hud.board_blocked:
 		return
 	ply = clampi(ply,0,game.history.size())
 	if ply!=view_ply:
@@ -470,7 +516,7 @@ func _view_history(ply: int) -> void:
 
 func live_turn() -> bool:
 	return started and not busy and not hud.board_blocked and not in_history() \
-		and game.result.is_empty() and (not puzzle or not puzzle.solved)
+		and game.result.is_empty() and (not puzzle or not puzzle.solved) and (not lesson or not lesson.solved)
 
 
 func resigning_side() -> int:
@@ -482,7 +528,7 @@ func _can_play() -> bool:
 
 
 func _can_select() -> bool:
-	if puzzle:
+	if puzzle or lesson:
 		return live_turn()
 	if in_lan and lan.pending:
 		return false
@@ -491,7 +537,7 @@ func _can_select() -> bool:
 
 
 func can_hint() -> bool:
-	if puzzle:
+	if puzzle or lesson:
 		return live_turn()
 	if not allows_analysis():
 		return false
@@ -501,7 +547,7 @@ func can_hint() -> bool:
 
 
 func _prepare_hint(state: Chess) -> void:
-	if not in_campaign and computer_side!=0 and state.turn!=computer_side and state.result.is_empty():
+	if lesson or (not in_campaign and computer_side!=0 and state.turn!=computer_side and state.result.is_empty()):
 		if _review_position:
 			_cancel_review()
 		_hint_position = state
@@ -517,7 +563,7 @@ func _clear_hint() -> void:
 
 
 func can_undo() -> bool:
-	if in_campaign or puzzle or in_lan:
+	if in_campaign or puzzle or lesson or in_lan:
 		return false
 	# Keep the starting position and any opening move made by the computer.
 	var first_turn := clock.start_ply + (1 if computer_side==clock.start_side else 0)
@@ -533,12 +579,16 @@ func _process(delta: float) -> void:
 	_mix_music(delta)
 	_tick_clock()
 	lan.poll()
-	if puzzle and puzzle.solved and puzzle_auto_advance and puzzles.has_next(puzzle.row):
+	if puzzle_auto_advance and not busy and ((puzzle and puzzle.solved and puzzles.has_next(puzzle.row)) \
+			or (lesson and lesson.solved and has_next_personal())):
 		# Keep the result visible while a dialog is open or a button is held.
 		if not hud.board_blocked and not hud.volume_open and pressed.is_empty():
 			puzzle_advance_progress += delta/PUZZLE_ADVANCE_SECONDS
 			if puzzle_advance_progress>=1.:
-				_start_puzzle(puzzles.pick())
+				if puzzle:
+					_start_puzzle(puzzles.pick())
+				else:
+					_next_personal()
 	if _show_progress and not hud.banner.visible and not hud.board_blocked:
 		_open_campaign()
 	if preparing.is_started() and not preparing.is_alive():
@@ -549,6 +599,15 @@ func _process(delta: float) -> void:
 			engine_missing = path.is_empty()
 			if not engine_missing:
 				_start_game(path)
+		elif _pending_personal>=0:
+			var index := _pending_personal
+			_pending_personal = -1
+			busy = false
+			engine.path = path
+			if path.is_empty():
+				personal_error = "Stockfish unavailable"
+			else:
+				_play_personal(index)
 		else:
 			engine.path = path
 			_background_failed = path.is_empty()
@@ -580,6 +639,9 @@ func _process(delta: float) -> void:
 	if not engine.error.is_empty():
 		if _hint_position:
 			_hint_position = null
+			if lesson:
+				lesson.grade = Stockfish.UNAVAILABLE
+				_show_hint = false
 			if not _show_hint:
 				# A failed background search mustn't interrupt play. Hint can retry.
 				engine.close()
@@ -590,6 +652,8 @@ func _process(delta: float) -> void:
 	elif not move.is_empty():
 		if _hint_position:
 			_cached_hint = move
+			if not personal_entry.is_empty() and _show_hint:
+				personal_hinted = true
 			_background_failed = false
 			_hint_position = null
 		else:
@@ -900,6 +964,10 @@ func _puzzle_menu(key: String) -> void:
 	puzzle_error = false
 	if key=="cancel":
 		hud.modal = _puzzle_origin
+	elif key=="puzzle_personal":
+		personal_error = ""
+		personal_page = 0
+		hud.modal = "personal"
 	elif key.begins_with("puzzle_level_"):
 		puzzles.filter_by(key.trim_prefix("puzzle_level_").to_int(),puzzles.theme)
 	elif key.begins_with("puzzle_theme_"):
@@ -946,6 +1014,100 @@ func _leave_puzzle() -> void:
 	hud.modal = "puzzles"
 	_restore_match(_before_puzzle)
 	_before_puzzle = {}
+
+
+func _personal_menu(key: String) -> void:
+	personal_error = ""
+	if key=="cancel":
+		hud.modal = "puzzles"
+	elif key=="personal_prev" and personal_page>0:
+		personal_page -= 1
+	elif key=="personal_next" and (personal_page+1)*HUD.PERSONAL_PAGE_SIZE<personal.entries.size():
+		personal_page += 1
+	elif key=="personal_random" or key.begins_with("personal_play_"):
+		if personal.entries.is_empty():
+			return
+		var index := randi_range(0,personal.entries.size()-1) if key=="personal_random" \
+			else key.trim_prefix("personal_play_").to_int()
+		if engine.path.is_empty():
+			if _prepare_engine():
+				_pending_personal = index
+				busy = true
+			else:
+				personal_error = "Stockfish unavailable"
+		else:
+			_play_personal(index)
+
+
+func _play_personal(index: int) -> void:
+	if index<0 or index>=personal.entries.size():
+		return
+	var entry := personal.entries[index]
+	var source := personal.replay(entry)
+	if not source:
+		personal.discard(entry)
+		if lesson:
+			_leave_lesson()
+		_clamp_personal_page()
+		personal_error = "Could not load this position"
+		return
+	if not lesson:
+		personal.shuffle(entry)
+	personal_page = index/HUD.PERSONAL_PAGE_SIZE
+	personal_entry = entry
+	# Only the final move is the exercise. The prefix restores the exact position
+	# and lets Stockfish see castling rights, en passant and repetitions.
+	_begin_lesson(MistakeReview.new(source,0,source.history.size()-1))
+
+
+func _clamp_personal_page() -> void:
+	personal_page = mini(personal_page,maxi(0,personal.entries.size()-1)/HUD.PERSONAL_PAGE_SIZE)
+
+
+func has_next_personal() -> bool:
+	return not personal_entry.is_empty() \
+		and personal.entries.size()>(0 if personal_entry.solves>=PersonalPuzzles.TARGET else 1)
+
+
+func _next_personal() -> void:
+	if has_next_personal():
+		_play_personal(personal.next_index(personal_entry))
+
+
+func _begin_lesson(next: MistakeReview) -> void:
+	if not lesson:
+		_before_lesson = _suspend_match()
+	lesson = next
+	computer_side = 0
+	clock = MatchClock.new()
+	started = true
+	hud.modal = ""
+	hud.panel_open = true
+	_load_mistake()
+
+
+func _load_mistake() -> void:
+	_clear_hint()
+	personal_hinted = false
+	puzzle_advance_progress = 0.
+	game = lesson.position()
+	hud.game = game
+	_refresh()
+	stage.flipped = game.turn<0
+	stage.reset_view()
+
+
+func _leave_lesson() -> void:
+	_clear_hint()
+	engine.close()
+	lesson = null
+	if not personal_entry.is_empty():
+		personal_entry = {}
+		personal_hinted = false
+		_clamp_personal_page()
+		hud.modal = "personal"
+	_restore_match(_before_lesson)
+	_before_lesson = {}
 
 
 func _reset_campaign_board() -> void:
@@ -1024,6 +1186,10 @@ func _start_analysis(open_panel := true) -> void:
 	for i in game.history.size():
 		var entry := game.history[i]
 		if entry.get("grade") in Stockfish.GRADES:
+			# Older saves may lack the loss or the comparison with the second-best move.
+			if entry.grade in [Stockfish.MISTAKE,Stockfish.BLUNDER] and (not entry.has("loss_cp") \
+					or (entry.loss_cp>=Stockfish.PUZZLE_GAP and not entry.has("gap_cp") and _check_puzzle(i))):
+				_ungraded.append(i)
 			continue
 		var grade := _cached_review(i)
 		if not grade.is_empty():
@@ -1053,10 +1219,33 @@ func _stop_analysis() -> void:
 	engine.close()
 
 
-func _record_score(entry: Dictionary, grade: String, source: Stockfish) -> void:
+func _check_puzzle(index: int) -> bool:
+	var entry := game.history[index]
+	return not in_archive and index>=clock.start_ply and entry.turn!=computer_side \
+		and not entry.get("personal_added",false)
+
+
+func _collect_mistake(index: int, grade: String) -> void:
+	personal.add(game,index,grade)
+	if not personal.save_failed:
+		game.history[index].personal_added = true
+		# Background grading can finish while the next accepted move is animating.
+		# Live grades are already saved by _play_move.
+		if game.result.is_empty() and (not busy or _after_move):
+			_save(_after_move)
+
+
+func _record_score(index: int, grade: String, source: Stockfish) -> void:
 	# poll_grade finishes with the score of the played move, from the mover's side.
+	var entry := game.history[index]
 	if grade!=Stockfish.BOOK and grade!=Stockfish.UNAVAILABLE and source.score!=null:
 		entry.eval_cp = source.score*entry.turn
+		entry.loss_cp = source.loss_cp
+		if grade in [Stockfish.MISTAKE,Stockfish.BLUNDER]:
+			entry.reply_uci = source.reply_uci
+			entry.gap_cp = source.gap_cp
+			if source.gap_cp>=Stockfish.PUZZLE_GAP and _check_puzzle(index):
+				_collect_mistake(index,grade)
 
 
 func _poll_review(index: int) -> String:
@@ -1064,19 +1253,19 @@ func _poll_review(index: int) -> String:
 		_review_position = Chess.new(game,index)
 		_review_engine.path = engine.path
 	var entry := game.history[index]
-	var grade := _review_engine.poll_grade(_review_position,entry.move,entry.get("review_hint",{}))
+	var grade := _review_engine.poll_grade(_review_position,entry.move,entry.get("review_hint",{}),_check_puzzle(index))
 	if not grade.is_empty():
 		_review_position = null
 		if grade!=Stockfish.UNAVAILABLE:
 			# Keep the result with this exact move, out of live labels and autosaves.
 			entry.review_grade = grade
 			entry.erase("review_hint")
-			_record_score(entry,grade,_review_engine)
+			_record_score(index,grade,_review_engine)
 	return grade
 
 
 func _poll_background() -> void:
-	if not started or puzzle or in_lan:
+	if not started or puzzle or lesson or in_lan:
 		return
 	if _background_failed or computer_turn() or _hint_position or history_hint.searching:
 		return
@@ -1117,8 +1306,9 @@ func _poll_analysis() -> void:
 	if grade.is_empty():
 		return
 	var entry := game.history[idx]
-	entry.grade = grade
-	entry.postgame = true
+	if entry.get("grade") not in Stockfish.GRADES:
+		entry.grade = grade
+		entry.postgame = true
 	_ungraded.erase(idx)
 	# A broken executable should not be relaunched for every remaining move.
 	_analysis_failures = _analysis_failures+1 if grade==Stockfish.UNAVAILABLE else 0
@@ -1127,7 +1317,7 @@ func _poll_analysis() -> void:
 
 
 func _save(accepted: Chess = null) -> void:
-	if in_archive or puzzle or in_lan:
+	if in_archive or puzzle or lesson or in_lan:
 		return
 	var position := accepted if accepted else game
 	if in_campaign:
@@ -1176,6 +1366,7 @@ func _randomize_visuals() -> void:
 	var white: String = armies.pick_random()
 	var black: String = armies.pick_random()
 	stage.environment = Stage.ENVIRONMENTS.keys().pick_random()
+	stage.night = randf()<.5
 	stage.set_piece_set(1,white)
 	stage.set_piece_set(-1,black)
 
@@ -1208,10 +1399,11 @@ func _save_settings() -> void:
 	settings.merge(_regular_visuals if in_campaign else _visuals())
 	if puzzle or in_lan:
 		var previous := _before_lan if in_lan else _before_puzzle
-		for key in ["white_piece_set","black_piece_set","environment"]:
+		for key in ["white_piece_set","black_piece_set","environment","night"]:
 			settings[key] = previous.visuals[key]
 	settings.puzzle_auto_advance = puzzle_auto_advance
 	settings.show_eval_bar = show_eval_bar
+	settings.show_threats = show_threats
 	settings.sound = sound
 	settings.music_volume = music_volume
 	settings.effects_volume = effects_volume
@@ -1303,7 +1495,7 @@ func _skip_track() -> void:
 
 
 func _mix_music(delta: float) -> void:
-	var menu := hud.setup_open or hud.modal=="puzzles" or (not in_campaign and hud.modal in ["campaign","campaign_setup","challenge"])
+	var menu := hud.setup_open or hud.modal in ["puzzles","personal"] or (not in_campaign and hud.modal in ["campaign","campaign_setup","challenge"])
 	if not menu:
 		_playlist_in_menu = false
 	menu = menu and not _playlist_in_menu
@@ -1438,11 +1630,43 @@ func _submit(move: Dictionary) -> void:
 
 func _review_move(move: Dictionary, hint: Dictionary) -> void:
 	reviewing = true
+	_grade = ""
 	while _grade.is_empty():
-		_grade = engine.poll_grade(game,move,hint)
+		_grade = engine.poll_grade(game,move,hint,not lesson)
 		if _grade.is_empty():
 			await get_tree().process_frame
 	reviewing = false
+
+
+func _retry_mistake(move: Dictionary) -> void:
+	if not live_turn() or not game.moves.has(move):
+		return
+	busy = true
+	var hint := engine.review_hint(_cached_hint)
+	_clear_hint()
+	var trial := Chess.new(game)
+	trial.play(move)
+	# Keep the position in place on a miss. Grade alternatives at full strength,
+	# using the same comparison as the original review.
+	if move==lesson.original.move and hint.get("move")!=move:
+		lesson.record(trial,lesson.original.grade,lesson.original.get("reply_uci",""))
+	else:
+		await _review_move(move,hint)
+		lesson.record(trial,_grade,engine.reply_uci)
+	if lesson.solved:
+		if not personal_entry.is_empty() and not personal_hinted:
+			personal.solve(personal_entry)
+		await stage.perform(move)
+		game = trial
+		hud.game = game
+		view_ply = game.history.size()
+		input_position = game
+		if game.reason=="Checkmate":
+			stage.kneel(game.turn)
+		_play(preload("res://assets/puzzle_success.ogg"))
+	elif lesson.grade!=Stockfish.UNAVAILABLE:
+		_play(preload("res://assets/puzzle_mistake.ogg"))
+	busy = false
 
 
 func _play_puzzle_move(move: Dictionary) -> void:
@@ -1469,7 +1693,9 @@ func _play_puzzle_move(move: Dictionary) -> void:
 
 
 func execute(move: Dictionary) -> void:
-	if puzzle:
+	if lesson:
+		await _retry_mistake(move)
+	elif puzzle:
 		await _play_puzzle_move(move)
 	elif in_lan:
 		if not busy and not in_history() and game.result.is_empty():
@@ -1521,7 +1747,7 @@ func _play_move(move: Dictionary) -> void:
 	_after_move = null
 	if not _grade.is_empty():
 		game.history.back().grade = _grade
-		_record_score(game.history.back(),_grade,engine)
+		_record_score(game.history.size()-1,_grade,engine)
 	elif not hint.is_empty():
 		game.history.back().review_hint = hint
 	busy = false
@@ -1570,13 +1796,16 @@ func _action(key: String) -> void:
 		if not busy:
 			_campaign_action(key)
 		return
-	if key=="puzzle_auto_advance" and (hud.modal=="puzzles" or (puzzle and not hud.board_blocked)):
+	if key=="puzzle_auto_advance" and (hud.modal=="puzzles" or ((puzzle or not personal_entry.is_empty()) and not hud.board_blocked)):
 		puzzle_auto_advance = not puzzle_auto_advance
 		puzzle_advance_progress = 0.
 		_save_settings()
 		return
 	if hud.modal=="puzzles":
 		_puzzle_menu(key)
+		return
+	if hud.modal=="personal":
+		_personal_menu(key)
 		return
 	if hud.modal=="openings":
 		if key.begins_with("opening_"):
@@ -1599,6 +1828,30 @@ func _action(key: String) -> void:
 				_submit(m)
 				break
 		return
+	if lesson:
+		match key:
+			"lesson_next":
+				if not personal_entry.is_empty():
+					_next_personal()
+				elif not hud.board_blocked and lesson.index+1<lesson.plies.size():
+					lesson.index += 1
+					_load_mistake()
+				return
+			"personal_replay":
+				if not personal_entry.is_empty() and personal_entry.solves<PersonalPuzzles.TARGET:
+					_load_mistake()
+				return
+			"lesson_exit":
+				_leave_lesson()
+				return
+			"cancel":
+				if not hud.board_blocked and selected<0 and not _show_hint:
+					_leave_lesson()
+					return
+			"hint","threats","help","flip","reset","volume","sound","skip_track":
+				pass
+			_:
+				return
 	if puzzle and not hud.board_blocked:
 		match key:
 			"puzzle_menu":
@@ -1638,6 +1891,9 @@ func _action(key: String) -> void:
 		_show_hint = false
 		history_hint.shown = false
 	match key:
+		"learn":
+			if not hud.board_blocked and can_learn():
+				_begin_lesson(MistakeReview.new(game,computer_side,clock.start_ply))
 		"new","play_from_here":
 			_open_setup(key=="play_from_here")
 		"campaign":
@@ -1651,6 +1907,12 @@ func _action(key: String) -> void:
 			_view_history(key.trim_prefix("history_").to_int())
 		"latest":
 			_view_history(game.history.size())
+		"threats":
+			if not hud.board_blocked and can_show_threats():
+				show_threats = not show_threats
+				if not _can_select():
+					hover = -1
+				_save_settings()
 		"eval_bar":
 			if hud.modal=="" and can_show_eval_bar():
 				show_eval_bar = not show_eval_bar
@@ -1679,6 +1941,8 @@ func _action(key: String) -> void:
 					_prepare_engine()
 			else:
 				_show_hint = not _show_hint
+				if not personal_entry.is_empty() and _show_hint and not _cached_hint.is_empty():
+					personal_hinted = true
 				if hint_pending and not _hint_position:
 					_prepare_hint(game)
 		"panel":
@@ -1709,7 +1973,7 @@ func _action(key: String) -> void:
 			if hud.modal=="" and in_history():
 				_view_history(game.history.size())
 				return
-			if hud.modal=="" and in_archive:
+			if hud.modal=="" and in_archive and not lesson:
 				_close_archive()
 				return
 			hud.banner.hide()
@@ -1968,6 +2232,7 @@ func _input(event: InputEvent) -> void:
 				KEY_F: _action("flip")
 				KEY_H: _action("hint")
 				KEY_R: _action("reset")
+				KEY_T: _action("threats")
 				KEY_Z:
 					if event.is_command_or_control_pressed():
 						_action("undo")
@@ -1978,9 +2243,10 @@ func _input(event: InputEvent) -> void:
 		elif panning:
 			stage.pan(event.position,event.relative)
 		hover = -1
-		if _can_select() and not (orbiting or panning or hud.over_panel(event.position)):
+		var selectable := _can_select()
+		if (selectable or threats_visible()) and not (orbiting or panning or hud.over_panel(event.position)):
 			hover = stage.pick(event.position,targets.keys())
-		var interactive := hud.action_at(event.position)!="" or (hover>=0 and
+		var interactive := hud.action_at(event.position)!="" or (selectable and hover>=0 and
 			(targets.has(hover) or input_position.board[hover]*input_position.turn>0))
 		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if interactive else Input.CURSOR_ARROW)
 	if event is InputEventMouseButton:

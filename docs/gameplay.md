@@ -40,6 +40,20 @@ Your local puzzle rating starts at 1200. Solving a new puzzle on the first try r
 
 Choose **Back to puzzles** to change filters, then **Back** to return to the previous menu. Puzzle progress is saved separately in `%APPDATA%\Warbanner Chess\puzzles.json`. Your match and campaign stay intact.
 
+### My mistakes
+
+In **Puzzles**, click **View list** under **My mistakes**. The list stays in the order you collected the positions. Select a row to start just before that move, or choose **Play random** if you have more than one puzzle. These puzzles require Stockfish and leave your puzzle rating and streak unchanged.
+
+**Next puzzle**, **Skip puzzle** and **Auto-advance** show each remaining position once in random order, then reshuffle the puzzles. **Retry** and **Replay** repeat the current position.
+
+When Stockfish grades a move **Mistake** or **Blunder**, the game automatically adds the position only if Stockfish rates its best move **at least 1.5 pawns above the second-best move**. This applies to live, background and postgame analysis. There’s no limit per game. Repeated positions share one entry.
+
+In **Computer** and **Campaign** games, only your moves count. In **Local player**, both sides count. LAN games, reviews of archived wins and moves carried over by **Play from here** are excluded.
+
+Solve a position **three times without hints** to remove it from the list. Each **Good**, **Best** or **Brilliant** move counts as one solve. You can correct a wrong move without losing progress. Using **Hint** or pressing H makes that attempt practice only.
+
+A fresh mistake in the same position can add it back. Practice in **Learn from your mistakes** after a game doesn’t count toward the three solves. Your list and progress are saved in `%APPDATA%\Warbanner Chess\personal_puzzles.json`.
+
 ## Time controls
 
 **Time control** defaults to **Unlimited**. Choose 1, 3, 5, 10 or 30 minutes per player for a fixed clock. The other presets add time after each move. For example, **3+2** gives each player three minutes to start and two extra seconds per move. Other options are **1+1**, **2+1**, **5+3**, **10+5** and **15+10**.
@@ -76,6 +90,18 @@ In a single **Computer** match, Stockfish prepares a hint in the background for 
 
 The squares light up in order from the piece to its destination. A gold pulse follows the path, pauses on the mint-green landing square, then repeats. Knights trace an L. You can still play any legal move, and your clock keeps running in timed games.
 
+## Show threats
+
+Press **T** or toggle **Show threats** in the sidebar. It starts off and remembers your choice. During play, only **Computer** games allow it, even when browsing the move history. After the game, it works in every review, including **Local player**, LAN, **Campaign** and archived campaign wins. You can also use it in **Learn from your mistakes**. It stays off in puzzles, including **My mistakes**.
+
+The markings follow your side even if you flip the board. In **Local player** review, they follow the side to move in the displayed position.
+
+- **Red shading** marks squares your opponent controls. A **red ring** marks one of your pieces under attack. It pulses if the opponent’s last move created a new attack.
+- **Gold diamonds** mark your undefended pieces, except the king.
+- **Violet brackets** mark pieces pinned to your king.
+
+Hover over any square or select one of your pieces to see animated lines from the pieces that control the square. Red lines come from opposing pieces and green lines from yours. Pinned pieces still control squares even when they can’t legally capture there.
+
 ## Move evaluation and review
 
 In **Local player** and **Computer** games, Stockfish automatically grades completed moves in the background while you think. The computer’s replies and hints take priority. By default, grades stay hidden until the game ends.
@@ -90,15 +116,25 @@ The breakdown shows how many moves earned each grade for White, Black and both s
 
 The evaluation bar on the left follows the position you’re reviewing, including the starting position. A positive score favors White and a negative score favors Black. Scores are in pawns. **+M** or **−M** means White or Black has a forced mate. The bar flips with the board. Use **Show eval bar** in the review sidebar to hide it. It starts on and remembers your choice.
 
-A gold book marks a **Book move** for either side while the moves match a line in **Computer opening**, excluding the Wayward Queen Attack. For example, **1. e4 e5** earns two books. **2. Qh5** leaves the book. This works even with **No preference** selected or **Show named positions** off.
+Both sides earn the **Book** grade and a gold book icon for moves that follow a line in **Computer opening**, excluding the Wayward Queen Attack. For example, **1. e4 e5** earns two books. **2. Qh5** leaves the book. This works even with **No preference** selected or **Show named positions** off.
 
 For other moves, Stockfish compares what you played with its first choice from the same position. Background and postgame analysis use the same full-strength searches of 300 ms each. Stockfish can reuse a completed hint search if it had at least 300 ms at full strength. Each move gets one grade.
 
 - **Brilliant (!!)** rewards a sound sacrifice. The move newly offers a knight, bishop, rook or queen for a net loss of at least two pawns after captures and recaptures on that square. The opponent can decline. The move must be within 0.2 pawns of the best evaluation and leave the player no worse than half a pawn behind. Another move winning by at least three pawns rules out Brilliant.
 - **Best (★)** marks Stockfish’s first choice when it doesn’t qualify as Brilliant.
-- **Good move (✓)** loses less than one pawn of evaluation. A **Mistake (?)** loses one to under two pawns. A **Blunder (??)** loses two or more.
+- A move earns **Good (✓)** if it loses less than one pawn of evaluation. A **Mistake (?)** loses one to under two pawns. A **Blunder (??)** loses two or more.
 
 These grades are estimates from short searches.
+
+### Learn from your mistakes
+
+Once Stockfish finishes grading the game, click **Learn from your mistakes** in the review sidebar. You can retry up to three moves graded **Mistake** or **Blunder** that cost you the most in Stockfish’s evaluation. The 1.5-pawn gap required for **My mistakes** doesn’t apply here.
+
+In **Computer** and **Campaign** games, including saved campaign wins, you retry your own moves. In **Local player**, the game picks up to three moves across both sides. LAN games and moves carried over by **Play from here** are excluded.
+
+Each position starts just before the mistake. When Stockfish provides a reply, the sidebar shows how the opponent could answer your move. Find a **Good**, **Best** or **Brilliant** move to solve it. Any move that loses less than one pawn of evaluation counts.
+
+If you miss, try again from the same position. Click **Hint** or press H for a suggestion. You can skip a position or choose **Back to review** at any time. Practice leaves the game, clocks and saves unchanged.
 
 ### Play from a reviewed position
 

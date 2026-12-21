@@ -12,6 +12,8 @@ uniform bool castle = false;
 uniform bool volcanic = false;
 uniform bool garden = false;
 uniform int cells[64];
+// Bit flags from ThreatMap. Keep move and check highlights independent.
+uniform int threats[64];
 uniform int hover = -1;
 uniform float hint_glow[64];
 uniform int hint_destination = -1;
@@ -137,6 +139,34 @@ void fragment() {
 			glow += solid*(.105 + (hot ? .04 : 0.) + border*(.46+corners*.94));
 		}
 		EMISSION = glow*color;
+		int threat = threats[sq];
+		if (threat!=0) {
+			vec3 red = vec3(1.,.065,.045);
+			if ((threat & 1)!=0) {
+				float wash = 1.-smoothstep(.40,.46,edge);
+				ALBEDO *= mix(vec3(1.),vec3(.94,.51,.52),wash);
+				EMISSION += red*.082*wash;
+			}
+			if ((threat & 2)!=0) {
+				// Pulse when the opponent's last move introduced an attacker.
+				float fresh = (threat & 16)!=0 ? .5+.5*sin(TIME*4.) : 0.;
+				float ring = abs(r-.35-.04*fresh);
+				ALBEDO *= .15+.85*smoothstep(.033-aa,.033+aa,ring);
+				EMISSION += red*(.97+fresh)*(1.-smoothstep(.019-aa,.019+aa,ring));
+			}
+			if ((threat & 8)!=0) {
+				float bracket = max(abs(edge-.385)-.018,.24-min(p.x,p.y));
+				ALBEDO *= .12+.88*smoothstep(.01-aa,.01+aa,bracket);
+				EMISSION += vec3(.63,.21,1.4)*(1.-smoothstep(-aa,aa,bracket));
+			}
+			if ((threat & 4)!=0) {
+				float diamond = abs(p.x-.36)+p.y;
+				float ink = 1.-smoothstep(.103-aa,.103+aa,diamond);
+				ALBEDO *= 1.-.94*ink;
+				EMISSION *= 1.-ink;
+				EMISSION += gold*1.35*(1.-smoothstep(.076-aa,.076+aa,diamond));
+			}
+		}
 		float pulse = hint_glow[sq];
 		if (pulse>0.) {
 			// Keep the outer border and legal-move disk readable during the sweep.

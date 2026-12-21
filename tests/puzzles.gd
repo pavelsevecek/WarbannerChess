@@ -126,14 +126,15 @@ func test_resume() -> void:
 	seed(42)
 	await click("puzzle_daily")
 	verify(table.puzzle.daily and table.puzzle.row==table.puzzles.daily(),"Daily matches local date")
-	verify(table._visuals()!=match_visuals and table.stage.night,"Daily puzzle randomizes the board and keeps lighting")
-	var draws: Array[Dictionary] = []
-	for i in 5:
+	verify(table._visuals()!=match_visuals,"Daily puzzle randomizes the board")
+	var draws: Array[Dictionary] = [table._visuals()]
+	for i in 4:
 		seed(100+i)
 		await click("puzzle_next")
 		draws.append(table._visuals())
-	for key in ["white_piece_set","black_piece_set","environment"]:
+	for key in ["white_piece_set","black_piece_set","environment","night"]:
 		verify(draws.any(func(draw): return draw[key]!=draws[0][key]),key+" varies between puzzles")
+	verify(table.stage.night!=match_visuals.night,"Save an army change with different puzzle lighting")
 	await click("visuals")
 	await click("white_eastern")
 	await click("cancel")

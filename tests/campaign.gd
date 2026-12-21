@@ -324,7 +324,7 @@ func test_results() -> void:
 	await check_no_assistance()
 	table._action("campaign")
 	await click("campaign_review")
-	verify(table.move_grade(0)=="Book move" and table.move_grade(1)==grade and table.review_score()==score
+	verify(table.move_grade(0)=="Book" and table.move_grade(1)==grade and table.review_score()==score
 		and not table.analyzing and not table.can_undo(),"Review game reveals the cached grades and score immediately")
 	table._action("latest")
 	table._action("undo")
@@ -440,7 +440,7 @@ func test_challenge() -> void:
 	await win_first_challenge_game()
 	await click("campaign_review")
 	await wait_for_review()
-	verify(table.campaign_index==90 and table.move_grade(0)=="Book move" and table.move_grade(1) in Stockfish.GRADES and not table.can_undo(),
+	verify(table.campaign_index==90 and table.move_grade(0)=="Book" and table.move_grade(1) in Stockfish.GRADES and not table.can_undo(),
 		"review game 91 immediately without unlocking its tile")
 	await open_table()
 	await click("campaign")
@@ -607,7 +607,7 @@ func run() -> void:
 	await test_challenge_from_setup()
 	await test_openings()
 	table.free()
-	for path in [save_path,settings_path,campaign_path]:
+	for path in [save_path,settings_path,campaign_path,save_path+".personal"]:
 		DirAccess.remove_absolute(path)
 	print("Campaign: ",failures," failures")
 	quit(failures)

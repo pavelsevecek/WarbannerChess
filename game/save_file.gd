@@ -4,6 +4,7 @@ extends RefCounted
 const AUTOSAVE = "autosave.json"
 const CAMPAIGN = "campaign.json"
 const PUZZLES = "puzzles.json"
+const PERSONAL = "personal_puzzles.json"
 const SETTINGS = "settings.json"
 
 

@@ -2,11 +2,13 @@ extends Control
 ## All the chess overlay geometry is drawn in viewport coordinates, at UI resolution.
 
 const Chess = preload("res://game/chess.gd")
+const ThreatMap = preload("res://game/threat_map.gd")
 const Stage = preload("res://game/stage.gd")
 const Stockfish = preload("res://game/stockfish.gd")
 const OpeningBook = preload("res://game/opening_book.gd")
 const MatchClock = preload("res://game/match_clock.gd")
 const Campaign = preload("res://game/campaign.gd")
+const MistakeReview = preload("res://game/mistake_review.gd")
 const PuzzleBook = preload("res://game/puzzle_book.gd")
 const Puzzle = preload("res://game/puzzle.gd")
 const ResultBanner = preload("res://game/result_banner.gd")
@@ -20,6 +22,7 @@ const INK = Color("081014")
 const RED = Color("ff7956")
 const PREMOVE = Color("96ceff")
 const GREEN = Color("83dba5")
+const VIOLET = Color("ce9aff")
 const GRADE_COLORS = {
 	Stockfish.BRILLIANT:Color("50e2d2"), Stockfish.BEST:Color("b1d978"), Stockfish.BOOK:GOLD,
 	Stockfish.GOOD:GREEN, Stockfish.MISTAKE:Color("ffbb60"), Stockfish.BLUNDER:RED,
@@ -42,7 +45,11 @@ const PREVIEWS := {
 	"garden":preload("res://assets/garden_preview.png"),
 }
 const FOOTER_HEIGHT := 64.
+const MATCH_BUTTON_HEIGHT := 48
+const LEARN_BUTTON_Y := 329
 const HISTORY_ROW_HEIGHT := 26
+const THREAT_KEY_WIDTH := 490.
+const PERSONAL_PAGE_SIZE := 7
 const SLIDE_SECONDS := .28
 const HINT_SPEED := 4.0
 const OPENING_HOLD_MOVES := 4
@@ -90,6 +97,9 @@ var panel_open := false
 var _panel_progress := 0.
 var _hint_path := PackedInt32Array()
 var _hint_started := 0
+var _threat_map: ThreatMap
+var _threat_board := PackedInt32Array()
+var _threat_side := 0
 var _opening_text := ""
 var _opening_fade := 0.
 var _opening_previews := {}
@@ -193,6 +203,9 @@ func rows() -> int:
 			capacity -= 1
 		if _show_breakdown:
 			capacity -= 3
+		elif table.can_show_threats():
+			# The compact postgame panel already leaves space for this switch.
+			capacity -= 1
 	return capacity+floori((size.y-900.)/HISTORY_ROW_HEIGHT)
 
 
@@ -265,6 +278,13 @@ func _button(rect: Rect2, action: String, label: String, primary := false, enabl
 	if not enabled:
 		fg = Color("697171")
 	_text(label,rect.get_center()+Vector2(0,6),px,fg,sans,true)
+
+
+func _text_button(rect: Rect2, action: String, label: String, enabled := true) -> void:
+	if enabled:
+		hits[action] = rect
+	var color := GOLD if rect.has_point(mouse) else MUTED
+	_text(label,rect.get_center()+Vector2(0,6),15,color if enabled else Color("697171"),sans,true)
 
 
 func _section(x: float, y: float, label: String) -> void:
@@ -460,7 +480,7 @@ func _turn(x: float) -> void:
 			note = "Premove as "+Chess.side(table.input_position.turn)
 	if checked:
 		note += "   ·   Check"
-	var board: PackedInt32Array = table.input_position.board
+	var board: PackedInt32Array = table.view_board if table.in_history() else table.input_position.board
 	if table.selected>=0:
 		note = Chess.NAMES[absi(board[table.selected])]+" on "+Chess.square_name(table.selected)
 		if checked:
@@ -476,7 +496,7 @@ func _turn(x: float) -> void:
 	_text(note,at+Vector2(1,20 if compact else 24),15,RED if checked else MUTED,sans)
 
 
-func _breakdown(x: float) -> void:
+func _breakdown(x: float, learn: bool) -> void:
 	var counts: Dictionary = table.move_counts()
 	var graded := 0
 	var y := 219.
@@ -500,26 +520,40 @@ func _breakdown(x: float) -> void:
 	_text("Black",Vector2(x+231,198),14,PALE,sans,true)
 	_text("Total",Vector2(x+286,198),14,GOLD,sans,true)
 	draw_line(Vector2(x+30,202),Vector2(x+WIDTH-30,202),EDGE)
-	draw_line(Vector2(x+30,326),Vector2(x+WIDTH-30,326),EDGE)
+	var prompt := "Learn from your mistakes"
+	if not learn and not table.analyzing:
+		prompt = "No mistakes to retry"
+		if graded<game.history.size():
+			prompt = "Stockfish unavailable" if table.engine.path.is_empty() else Stockfish.UNAVAILABLE
+	_text_button(Rect2(x+28,LEARN_BUTTON_Y,278,MATCH_BUTTON_HEIGHT),"learn",prompt,learn and not table.busy)
+
+
+func _threat_toggle(x: float, y: float) -> void:
+	_toggle(x,y,"threats","Show threats",table.show_threats)
+	_text("T",Vector2(x+235,y+23),15,MUTED,sans,true)
 
 
 func _ledger(x: float) -> void:
 	var top := 270
 	if modal!="resume":
-		var y := 327 if _show_breakdown else 239
+		var y := LEARN_BUTTON_Y+MATCH_BUTTON_HEIGHT+4 if _show_breakdown else 239
 		if _show_evaluation_toggle:
 			_toggle(x,y,"evaluate","Evaluate my moves",table.evaluate_moves)
 			y += 34
 		if table.can_show_eval_bar():
 			_toggle(x,y,"eval_bar","Show eval bar",table.show_eval_bar)
 			y += 34
+		if table.can_show_threats():
+			_threat_toggle(x,y)
+			y += 34
 		_toggle(x,y,"opening","Show named positions",table.show_opening)
 		top = y+52
 	_section(x,top,"MOVE HISTORY")
-	_text("#",Vector2(x+51,top+30),15,MUTED,sans,true)
-	_text("White (you)" if table.opponent_side()==-1 else "White",Vector2(x+131,top+30),16,PALE,sans,true)
-	_text("Black (you)" if table.opponent_side()==1 else "Black",Vector2(x+247,top+30),16,PALE,sans,true)
-	var first_y := top+41
+	var header_y := top+(25 if _show_breakdown else 30)
+	_text("#",Vector2(x+51,header_y),15,MUTED,sans,true)
+	_text("White (you)" if table.opponent_side()==-1 else "White",Vector2(x+131,header_y),16,PALE,sans,true)
+	_text("Black (you)" if table.opponent_side()==1 else "Black",Vector2(x+247,header_y),16,PALE,sans,true)
+	var first_y := header_y+11
 	draw_line(Vector2(x+31,first_y-2),Vector2(x+WIDTH-31,first_y-2),Color("39403e"))
 	var capacity := rows()
 	var track := capacity*HISTORY_ROW_HEIGHT
@@ -629,11 +663,17 @@ func _grade_index() -> int:
 func _move_grade(board_width: float) -> void:
 	var idx := _grade_index()
 	var label: String = table.move_grade(idx) if idx>=0 else ""
+	var left := board_width*.5-122
+	if _threat_map:
+		var width := THREAT_KEY_WIDTH+(254. if not label.is_empty() else 0.)
+		left = (board_width-width)*.5
+		_threat_key(Rect2(left,size.y-64,THREAT_KEY_WIDTH,44))
+		left += THREAT_KEY_WIDTH+10.
 	if label.is_empty():
 		return
 	var entry := game.history[idx]
 	var color: Color = GRADE_COLORS.get(label,MUTED)
-	var rect := Rect2(board_width*.5-122,size.y-64,244,44)
+	var rect := Rect2(left,size.y-64,244,44)
 	draw_rect(rect,BG)
 	draw_rect(rect,EDGE,false,1.)
 	draw_rect(Rect2(rect.position,Vector2(3,44)),color)
@@ -675,11 +715,15 @@ func _eval_bar() -> void:
 	_text(label,tag.get_center()+Vector2(0,6),17,PALE,sans,true)
 
 
-func _prisoners(x: float, y: float) -> void:
-	_section(x,y,"CAPTURED")
+func _prisoners(x: float, y: float, compact := false) -> void:
+	if not compact:
+		_section(x,y,"CAPTURED")
 	for team in [1,-1]:
 		var row := y+28 if team==1 else y+56
-		_text("By "+Chess.side(team),Vector2(x+30,row),15,MUTED,sans)
+		if compact:
+			row = y if team==1 else y+22
+		var label := Chess.side(team)+" took" if compact else "By "+Chess.side(team)
+		_text(label,Vector2(x+30,row),15,MUTED,sans)
 		var taken := []
 		for idx in table.view_ply:
 			var item := game.history[idx]
@@ -691,7 +735,7 @@ func _prisoners(x: float, y: float) -> void:
 			_text("—", Vector2(x+119,row),16,EDGE,sans)
 		for i in taken.size():
 			var dx := minf(24,170./maxi(taken.size()-1,1))
-			_text(GLYPHS[taken[i]],Vector2(x+122+dx*i,row+2),23,
+			_text(GLYPHS[taken[i]],Vector2(x+122+dx*i,row+2),20 if compact else 23,
 				Color("9bbbd1") if team==1 else PALE,symbols,true,2)
 
 
@@ -1001,6 +1045,11 @@ func _sidebar(x: float) -> void:
 	draw_rect(Rect2(x+6,0,1,bottom),Color("514934"))
 	_rook(Vector2(cx,36))
 	_text("WARBANNER CHESS",Vector2(cx,87),25,PALE,title,true)
+	if not volume_open:
+		_audio_buttons(x)
+	if table.lesson:
+		_lesson_sidebar(x,table.lesson)
+		return
 	if setup_open:
 		if not table.busy:
 			if not table.in_campaign:
@@ -1011,8 +1060,6 @@ func _sidebar(x: float) -> void:
 			_footer_link(x+30,107,"main_menu","Main menu",false,not table.busy)
 	else:
 		_footer_link(x+59,78,"visuals","Visuals",false,not table.busy)
-	if not volume_open:
-		_audio_buttons(x)
 	if modal in ["new","openings","lan"]:
 		_setup(x,cx)
 		return
@@ -1031,12 +1078,19 @@ func _sidebar(x: float) -> void:
 		mode = "STOCKFISH  •  "+Stockfish.LEVELS[table.difficulty].name.to_upper()
 	_text(mode,Vector2(cx,115),13,GOLD,caption,true)
 	_turn(x)
+	var learn: bool = _show_breakdown and table.can_learn()
 	if _show_breakdown:
-		_breakdown(x)
+		_breakdown(x,learn)
 	_ledger(x)
 	var actions_end := bottom-FOOTER_HEIGHT
-	_prisoners(x,actions_end-257)
-	draw_line(Vector2(x+30,actions_end-174),Vector2(x+WIDTH-30,actions_end-174),EDGE)
+	var action_y := actions_end-40-MATCH_BUTTON_HEIGHT
+	var flip_y := action_y-8-MATCH_BUTTON_HEIGHT
+	if _show_breakdown:
+		# Keep all four history rows at the minimum viewport height.
+		_prisoners(x,flip_y-31,true)
+	else:
+		_prisoners(x,actions_end-257)
+		draw_line(Vector2(x+30,actions_end-174),Vector2(x+WIDTH-30,actions_end-174),EDGE)
 	if modal=="resume":
 		if table.engine_missing and not table.busy:
 			_text("Stockfish unavailable",Vector2(cx,actions_end-130),17,RED,sans,true)
@@ -1051,31 +1105,30 @@ func _sidebar(x: float) -> void:
 		_button(Rect2(x+28,actions_end-40,278,40),"new","New game")
 		return
 	if table.in_campaign or table.in_lan:
-		_button(Rect2(x+28,actions_end-150,278,47),"flip","⇄  Flip board")
+		_button(Rect2(x+28,flip_y,278,MATCH_BUTTON_HEIGHT),"flip","⇄  Flip board")
 	else:
-		_button(Rect2(x+28,actions_end-150,134,47),"undo","↶  Undo",false,table.can_undo())
-		_button(Rect2(x+172,actions_end-150,134,47),"flip","⇄  Flip board")
+		_button(Rect2(x+28,flip_y,134,MATCH_BUTTON_HEIGHT),"undo","↶  Undo",false,table.can_undo())
+		_button(Rect2(x+172,flip_y,134,MATCH_BUTTON_HEIGHT),"flip","⇄  Flip board")
 	var action := "campaign" if table.in_campaign else "new"
 	var label := "Campaign" if table.in_campaign else "New game"
+	var full := Rect2(x+28,action_y,278,MATCH_BUTTON_HEIGHT)
+	var left := Rect2(x+28,action_y,134,MATCH_BUTTON_HEIGHT)
+	var right := Rect2(x+172,action_y,134,MATCH_BUTTON_HEIGHT)
 	if table.in_lan:
 		if game.result.is_empty():
-			_button(Rect2(x+28,actions_end-91,278,50),"resign","Resign",false,table.live_turn())
+			_button(full,"resign","Resign",false,table.live_turn())
 		else:
-			_button(Rect2(x+28,actions_end-91,278,50),"lan_leave","Leave game",true)
+			_button(full,"lan_leave","Leave game",true)
 	elif table.can_play_from_here():
-		_button(Rect2(x+28,actions_end-91,134,50),"play_from_here","Play from here",true)
-		_button(Rect2(x+172,actions_end-91,134,50),action,"‹ Campaign" if table.in_archive else label)
+		_button(left,"play_from_here","Play from here",not learn)
+		_button(right,action,"‹ Campaign" if table.in_archive else label)
 	elif game.result.is_empty():
-		_button(Rect2(x+28,actions_end-91,134,50),"resign","Resign",false,table.live_turn())
-		_button(Rect2(x+172,actions_end-91,134,50),action,label,true)
+		_button(left,"resign","Resign",false,table.live_turn())
+		_button(right,action,label,true)
 	else:
-		_button(Rect2(x+28,actions_end-91,278,50),action,"Back to campaign" if table.in_archive else label,true)
-	for i in 2:
-		action = ["help","reset"][i]
-		label = ["Controls","Reset view"][i]
-		var box := Rect2(x+28+i*144,actions_end-40,134,40)
-		hits[action]=box
-		_text(label,box.get_center()+Vector2(0,6),15,GOLD if box.has_point(mouse) else MUTED,sans,true)
+		_button(full,action,"Back to campaign" if table.in_archive else label,not learn)
+	_text_button(Rect2(x+28,actions_end-40,134,40),"help","Controls")
+	_text_button(Rect2(x+172,actions_end-40,134,40),"reset","Reset view")
 
 
 func _menu_dialog(heading: String, dimensions: Vector2) -> Rect2:
@@ -1204,16 +1257,24 @@ func _puzzle_dialog() -> void:
 			draw_line(Vector2(x-106,top+157),Vector2(x-106,top+204),EDGE)
 
 	var today := book.daily()
-	var daily_box := Rect2(left,top+226,844,74)
-	draw_rect(daily_box,Color("1e282a"))
-	draw_rect(daily_box,EDGE,false)
-	var at := daily_box.position
-	_king(at+Vector2(40,37),true,21)
-	_text("Daily puzzle",at+Vector2(79,33),23,PALE,serif)
 	var daily_solved := not today.is_empty() and book.is_solved(today[0])
-	var note := "Already solved" if daily_solved else "A new position every day, independent of your filters."
-	_text(note,at+Vector2(80,56),16,GOLD if daily_solved else MUTED,sans)
-	_button(Rect2(right-218,top+240,202,46),"puzzle_daily","Replay daily" if daily_solved else "Play daily",false,not today.is_empty())
+	var count: int = table.personal.entries.size()
+	var saved := "1 puzzle" if count==1 else "%d puzzles" % count
+	for i in 2:
+		var box := Rect2(left+i*426,top+226,418,74)
+		draw_rect(box,Color("1e282a"))
+		draw_rect(box,EDGE,false)
+		var at := box.position
+		_king(at+Vector2(37,37),i==0,21)
+		_text("Daily puzzle" if i==0 else "My mistakes",at+Vector2(74,33),23,PALE,serif)
+		var note := "Already solved" if daily_solved else "New every day"
+		var highlight := daily_solved if i==0 else count>0
+		_text(note if i==0 else saved,at+Vector2(75,56),16,GOLD if highlight else MUTED,sans)
+		var button := Rect2(at+Vector2(258,14),Vector2(144,46))
+		if i==0:
+			_button(button,"puzzle_daily","Replay daily" if daily_solved else "Play daily",false,not today.is_empty())
+		else:
+			_button(button,"puzzle_personal","View list")
 
 	_section(left-30,top+335,"DIFFICULTY")
 	var step := (right-left+8)/PuzzleBook.LEVELS.size()
@@ -1248,12 +1309,203 @@ func _puzzle_dialog() -> void:
 	_button(Rect2(cx+11,top+641,234,48),"puzzle_play","Play puzzle",true,book.count>0)
 
 
+func _personal_rows(left: float, top: float) -> void:
+	var entries: Array = table.personal.entries
+	var target: int = table.personal.TARGET
+	var first: int = table.personal_page*PERSONAL_PAGE_SIZE
+	_text("SIDE",Vector2(left+56,top),13,GOLD,caption)
+	_text("ORIGINAL MOVE",Vector2(left+171,top),13,GOLD,caption)
+	_text("GRADE",Vector2(left+378,top),13,GOLD,caption)
+	_text("SOLVES",Vector2(left+548,top),13,GOLD,caption)
+	for i in range(first,mini(first+PERSONAL_PAGE_SIZE,entries.size())):
+		var item: Dictionary = entries[i]
+		var box := Rect2(left,top+13+(i-first)*48,844,42)
+		_button(box,"personal_play_"+str(i),"")
+		var at := box.position+Vector2(0,21)
+		_king(at+Vector2(29,0),item.turn==1,13)
+		_text(Chess.side(item.turn),at+Vector2(56,6),17,PALE,sans)
+		var move := "%d%s %s" % [item.fullmove,"." if item.turn==1 else "...",item.san]
+		_text(move,at+Vector2(171,6),18,PALE,sans)
+		_grade_mark(at+Vector2(355,0),item.grade)
+		_text(item.grade,at+Vector2(378,6),17,GRADE_COLORS[item.grade],sans)
+		for j in target:
+			draw_rect(Rect2(at+Vector2(548+28*j,-3),Vector2(23,6)),GOLD if j<item.solves else EDGE)
+		_text("%d / %d" % [item.solves,target],at+Vector2(650,6),17,PALE,sans)
+		_text("Play  ›",at+Vector2(786,6),18,GOLD,sans,true)
+
+
+func _personal_dialog() -> void:
+	var count: int = table.personal.entries.size()
+	var rect := _menu_dialog("My mistakes",Vector2(924,726 if count else 486))
+	var left := rect.position.x+40
+	var cx := rect.get_center().x
+	var top := rect.position.y
+	var rule: String = "Solve each unrated puzzle %d times without hints to remove it from this list." % table.personal.TARGET
+	var selection := "A mistake or blunder qualifies only if one move beats every alternative by at least 1.5 pawns."
+	if count:
+		_text(rule,Vector2(cx,top+172),20,PALE,serif,true)
+		_text(selection,Vector2(cx,top+201),17,MUTED,sans,true)
+		_personal_rows(left,top+237)
+	else:
+		_king(Vector2(cx-44,top+196),true,24)
+		_diamond(Vector2(cx,top+196),4,GOLD)
+		_king(Vector2(cx+44,top+196),false,24)
+		_text("Your list is empty",Vector2(cx,top+267),25,PALE,serif,true)
+		_text(selection,Vector2(cx,top+302),17,MUTED,sans,true)
+		_text(rule,Vector2(cx,top+331),17,MUTED,sans,true)
+	var error: String = table.personal_error
+	if error.is_empty() and table.personal.save_failed:
+		error = "Could not save your puzzles"
+	if table.busy or not error.is_empty():
+		_text("Preparing Stockfish…" if table.busy else error,Vector2(cx,rect.end.y-110),17,GOLD if table.busy else RED,sans,true)
+	var y := rect.end.y-85
+	var paged := count>PERSONAL_PAGE_SIZE
+	if count>1:
+		var start := left if paged else cx-208
+		var width := 182 if paged else 202
+		_button(Rect2(start,y,width,48),"cancel","Back to puzzles",false,not table.busy)
+		_button(Rect2(start+width+12,y,width,48),"personal_random","Play random",true)
+	else:
+		_button(Rect2(cx-101,y,202,48),"cancel","Back to puzzles",false,not table.busy)
+	if paged:
+		var page: int = table.personal_page
+		var pages := ceili(float(count)/PERSONAL_PAGE_SIZE)
+		_button(Rect2(left+406,y,138,48),"personal_prev","‹  Previous",false,page>0)
+		_text("Page %d of %d" % [page+1,pages],Vector2(left+625,y+30),17,PALE,sans,true)
+		_button(Rect2(left+706,y,138,48),"personal_next","Next  ›",false,page+1<pages)
+
+
+func _practice_turn(x: float, side: int, status: String, note: String, solved: bool) -> void:
+	var box := Rect2(x+24,147,WIDTH-48,84)
+	draw_rect(box,Color("1e282a"))
+	draw_rect(box,Color("514e40"),false)
+	_king(Vector2(x+61,189),side==1,24)
+	_text(status,Vector2(x+101,187),23,GREEN if solved else PALE,serif)
+	_text(note,Vector2(x+102,211),16,MUTED,sans)
+
+
+func _practice_progress(x: float, label: String, filled: int, total: int) -> void:
+	_section(x,270,label)
+	var step := 284./total
+	for i in total:
+		draw_rect(Rect2(x+28+i*step,288,step-6,5),GOLD if i<filled else EDGE)
+
+
+func _lesson_move(x: float, y: float, san: String, grade: String) -> void:
+	_text(san,Vector2(x+90,y),23,PALE,serif,true)
+	_grade_mark(Vector2(x+181,y-7),grade)
+	_text(grade,Vector2(x+202,y),19,GRADE_COLORS[grade],sans)
+
+
+func _lesson_reply(cx: float, y: float, side: int, san: String) -> void:
+	var action := " can mate with " if san.ends_with("#") else " can play "
+	_text(Chess.side(side)+action+san,Vector2(cx,y),17,MUTED,sans,true)
+
+
+func _lesson_sidebar(x: float, lesson: MistakeReview) -> void:
+	var cx := x+WIDTH*.5
+	var original := lesson.original
+	var total := lesson.plies.size()
+	var personal: bool = not table.personal_entry.is_empty()
+	_text("MY MISTAKES  •  UNRATED" if personal else "LEARN FROM YOUR MISTAKES",Vector2(cx,115),13,GOLD,caption,true)
+	var status := Chess.side(original.turn)+" to move"
+	var note := "Move "+str(original.fullmove)
+	if lesson.solved:
+		status = "Position solved"
+		note = Chess.side(original.turn)+"   ·   "+note
+	elif original.check:
+		note += "   ·   Check"
+	_practice_turn(x,original.turn,status,note,lesson.solved)
+
+	if personal:
+		var solves: int = table.personal_entry.solves
+		var target: int = table.personal.TARGET
+		_practice_progress(x,"SOLVES   %d / %d" % [solves,target],solves,target)
+		var progress := "Only solves without hints count."
+		var tint := MUTED
+		if table.personal.save_failed:
+			progress = "Could not save puzzle progress"
+			tint = RED
+		elif solves>=target:
+			progress = "Removed from My mistakes"
+			tint = GREEN
+		elif table.personal_hinted:
+			progress = "Hint used. Retry without a hint."
+			tint = GOLD
+		elif lesson.solved:
+			progress = "Solved without a hint"
+			tint = GREEN
+		_text(progress,Vector2(cx,323),17,tint,sans,true)
+	else:
+		_practice_progress(x,"POSITION %d OF %d" % [lesson.index+1,total],lesson.completed,total)
+		_text("%d of %d solved" % [lesson.completed,total],Vector2(cx,323),17,MUTED,sans,true)
+	_section(x,360,"ORIGINAL MOVE")
+	_lesson_move(x,398,original.san,original.grade)
+	if not lesson.original_reply.is_empty():
+		_lesson_reply(cx,425,-original.turn,lesson.original_reply)
+	_section(x,460,"YOUR MOVE")
+	if table.busy and not lesson.solved:
+		_text("Checking your move…",Vector2(cx,500),21,GOLD,serif,true)
+	elif lesson.grade==Stockfish.UNAVAILABLE:
+		_text("Stockfish unavailable",Vector2(cx,500),21,RED,serif,true)
+		var retry := "Try again or return to the list." if personal else "Try again or return to review."
+		_text(retry,Vector2(cx,532),17,MUTED,sans,true)
+	elif lesson.attempt.is_empty():
+		_text("Find a better move",Vector2(cx,500),21,PALE,serif,true)
+		_text("Good, Best or Brilliant all count.",Vector2(cx,532),17,MUTED,sans,true)
+	else:
+		_lesson_move(x,500,lesson.attempt,lesson.grade)
+		var feedback := "Well played!" if lesson.solved else "Try again"
+		var show_reply: bool = not lesson.reply.is_empty() and lesson.attempt!=original.san
+		if show_reply:
+			_lesson_reply(cx,527,-original.turn,lesson.reply)
+		_text(feedback,Vector2(cx,555 if show_reply else 532),18,GREEN if lesson.solved else PALE,sans,true)
+
+	var bottom := size.y-FOOTER_HEIGHT
+	_text("F1   Controls" if lesson.solved else "H   Hint       F1   Controls",Vector2(cx,bottom-10),15,MUTED,sans,true)
+	if personal:
+		_personal_actions(x,bottom,lesson.solved)
+		return
+	_threat_toggle(x,bottom-260)
+	_prisoners(x,bottom-202,true)
+	draw_line(Vector2(x+30,bottom-155),Vector2(x+WIDTH-30,bottom-155),EDGE)
+	_button(Rect2(x+28,bottom-136,134,42),"flip","Flip board")
+	_button(Rect2(x+172,bottom-136,134,42),"reset","Reset view")
+	if lesson.index+1<total:
+		_button(Rect2(x+28,bottom-84,160,46),"lesson_exit","Back to review")
+		_button(Rect2(x+198,bottom-84,108,46),"lesson_next","Next" if lesson.solved else "Skip",lesson.solved)
+	else:
+		_button(Rect2(x+28,bottom-84,278,46),"lesson_exit","Back to review",lesson.solved)
+
+
+func _personal_actions(x: float, bottom: float, solved: bool) -> void:
+	var more: bool = table.has_next_personal()
+	var retired: bool = table.personal_entry.solves>=table.personal.TARGET
+	_toggle(x,bottom-250,"puzzle_auto_advance","Auto-advance",table.puzzle_auto_advance)
+	draw_line(Vector2(x+30,bottom-206),Vector2(x+WIDTH-30,bottom-206),EDGE)
+	_button(Rect2(x+28,bottom-194,134,46),"flip","Flip board")
+	_button(Rect2(x+172,bottom-194,134,46),"reset","Reset view")
+	if not retired:
+		_button(Rect2(x+28,bottom-137,134 if more else 278,42),"personal_replay","Replay" if solved else "Retry",
+			solved and not more,solved or table.personal_hinted)
+	if more:
+		var rect := Rect2(x+28 if retired else x+172,bottom-137,278 if retired else 134,42)
+		_advance_button(rect,"lesson_next",solved)
+	elif retired:
+		_text("All puzzles cleared",Vector2(x+WIDTH*.5,bottom-110),20,GREEN,serif,true)
+	_button(Rect2(x+28,bottom-84,278,46),"lesson_exit","Back to list",retired and not more)
+
+
+func _advance_button(rect: Rect2, action: String, solved: bool) -> void:
+	_button(rect,action,"Next puzzle" if solved else "Skip puzzle",solved)
+	if table.puzzle_advance_progress>0.:
+		draw_rect(Rect2(rect.position.x+1,rect.end.y-5,(rect.size.x-2)*table.puzzle_advance_progress,4),INK)
+
+
 func _puzzle_next_button(rect: Rect2, puzzle: Puzzle) -> bool:
 	if not puzzle.book.has_next(puzzle.row):
 		return false
-	_button(rect,"puzzle_next","Next puzzle" if puzzle.solved else "Skip puzzle",puzzle.solved)
-	if table.puzzle_advance_progress>0.:
-		draw_rect(Rect2(rect.position.x+1,rect.end.y-5,(rect.size.x-2)*table.puzzle_advance_progress,4),INK)
+	_advance_button(rect,"puzzle_next",puzzle.solved)
 	return true
 
 
@@ -1264,9 +1516,6 @@ func _puzzle_sidebar(x: float, puzzle: Puzzle) -> void:
 	var level: String = PuzzleBook.LEVELS[PuzzleBook.level_for(rating)]
 	var mode := "ADAPTIVE PUZZLES" if book.level==PuzzleBook.ADAPTIVE else "PUZZLES"
 	_text("DAILY PUZZLE" if puzzle.daily else mode,Vector2(cx,115),13,GOLD,caption,true)
-	draw_rect(Rect2(x+24,147,WIDTH-48,84),Color("1e282a"))
-	draw_rect(Rect2(x+24,147,WIDTH-48,84),Color("514e40"),false)
-	_king(Vector2(x+61,189),puzzle.side==1,24)
 	var status := Chess.side(puzzle.side)+" to move"
 	var note := "%s   ·   %d" % [level,rating]
 	if puzzle.solved:
@@ -1275,15 +1524,10 @@ func _puzzle_sidebar(x: float, puzzle: Puzzle) -> void:
 		status = Chess.side(game.turn)+" moves"
 	elif game.check:
 		note += "   ·   Check"
-	_text(status,Vector2(x+101,187),23,GREEN if puzzle.solved else PALE,serif)
-	_text(note,Vector2(x+102,211),16,MUTED,sans)
+	_practice_turn(x,puzzle.side,status,note,puzzle.solved)
 
-	_section(x,270,"SOLUTION")
-	var total := puzzle.line.size()/2
 	var done := game.history.size()/2
-	var step := 284./total
-	for i in total:
-		draw_rect(Rect2(x+28+i*step,288,step-6,5),GOLD if i<done else EDGE)
+	_practice_progress(x,"SOLUTION",done,puzzle.line.size()/2)
 	var feedback := "Find the best move"
 	var color := PALE
 	if puzzle.solved:
@@ -1601,7 +1845,7 @@ func _visuals_dialog() -> void:
 	var lighting_center := cx-141
 	var board_center := cx+141
 	var speed_center := cx+423
-	_text("ARMIES & ENVIRONMENT",Vector2(random_center,top+644),13,GOLD,caption,true)
+	_text("ARMIES, ENVIRONMENT & LIGHTING",Vector2(random_center,top+644),13,GOLD,caption,true)
 	_toggle(random_center-WIDTH*.5,top+665,"random_visuals","Random for new games",table.random_visuals)
 	_text("LIGHTING",Vector2(lighting_center,top+644),13,GOLD,caption,true)
 	_lighting_buttons(lighting_center-117,top+660)
@@ -1646,7 +1890,9 @@ func _dialog() -> void:
 		h = 490
 		if table.allows_analysis():
 			h += 33
-		if timed_lan or (not table.in_campaign and not table.puzzle and not table.in_lan):
+		if table.can_show_threats():
+			h += 33
+		if timed_lan or (not table.in_campaign and not table.puzzle and not table.lesson and not table.in_lan):
 			h += 33
 	var rect := Rect2(c-Vector2(254,h*.5),Vector2(508,h))
 	draw_rect(rect,BG)
@@ -1665,9 +1911,10 @@ func _dialog() -> void:
 		["Cancel, clear or exit review","Esc"],["Debug mode (FPS counter)","F2"]]
 		if table.allows_analysis():
 			keys.insert(7,["Show or hide hint","H"])
-		if table.puzzle:
+		if table.puzzle or table.lesson:
 			keys[1] = ["Show or hide hint","H"]
-			keys[6] = ["Return to puzzles","Esc with nothing selected"]
+			var back := "Back to review" if table.lesson else "Return to puzzles"
+			keys[6] = [back if table.personal_entry.is_empty() else "Back to list","Esc with nothing selected"]
 			keys[7] = ["Clear selection or hint","Esc"]
 		elif table.in_lan:
 			keys[1] = ["Queue up to 5 premoves","During their turn"]
@@ -1675,6 +1922,8 @@ func _dialog() -> void:
 				keys.append(["Game clock","Runs in menus"])
 		elif not table.in_campaign:
 			keys.insert(8,["Undo a move","Ctrl + Z"])
+		if table.can_show_threats():
+			keys.insert(7,["Show threats / inspect","T  /  Hover a square"])
 		for i in keys.size():
 			_text(keys[i][0],Vector2(c.x-203,y+53+i*33),17,MUTED,sans)
 			_text(keys[i][1],Vector2(c.x+32,y+53+i*33),17,PALE,sans)
@@ -1704,7 +1953,104 @@ func _dialog() -> void:
 		_text("Esc to cancel",c+Vector2(0,106),15,MUTED,sans,true)
 
 
+func _threat_focus() -> int:
+	return table.selected if table.selected>=0 else table.hover
+
+
+func _threat_key(rect: Rect2) -> void:
+	draw_rect(rect,BG)
+	draw_rect(rect,EDGE,false)
+	var at := rect.position+Vector2(0,22)
+	var sq := _threat_focus()
+	_king(at+Vector2(23,0),_threat_side==1,13)
+	_text(Chess.side(_threat_side),at+Vector2(43,6),16,PALE,sans)
+	draw_line(at+Vector2(100,-12),at+Vector2(100,12),EDGE)
+	if sq<0:
+		draw_rect(Rect2(at+Vector2(117,-6),Vector2(12,12)),Color("b84b41"))
+		_text("Control",at+Vector2(136,6),16,PALE,sans)
+		draw_arc(at+Vector2(207,0),6,0,TAU,24,RED,2.,true)
+		_text("Attacked",at+Vector2(220,6),16,PALE,sans)
+		_diamond(at+Vector2(299,0),7,GOLD)
+		_text("Undefended",at+Vector2(312,6),16,PALE,sans)
+		for sign_x in [-1,1]:
+			var side := at+Vector2(414+sign_x*6,0)
+			var tip := Vector2(-sign_x*4,0)
+			draw_polyline(PackedVector2Array([side+tip+Vector2.UP*6,side+Vector2.UP*6,
+				side+Vector2.DOWN*6,side+tip+Vector2.DOWN*6]),VIOLET,2.)
+		_text("Pinned",at+Vector2(428,6),16,PALE,sans)
+		return
+	_text(Chess.square_name(sq),at+Vector2(127,6),18,GOLD,sans,true)
+	var enemy := _threat_map.attackers[sq].size()
+	var friendly := _threat_map.defenders[sq].size()
+	var piece := _threat_board[sq]
+	var theirs := piece*_threat_side<0
+	var attacks := friendly if theirs else enemy
+	var guards := enemy if theirs else friendly
+	_text(str(attacks)+(" attacker" if attacks==1 else " attackers"),at+Vector2(203,6),16,GREEN if theirs else RED,sans,true)
+	_text(str(guards)+(" defender" if guards==1 else " defenders"),at+Vector2(310,6),16,RED if theirs else GREEN,sans,true)
+	var flags := _threat_map.flags[sq]
+	var note := at+Vector2(423,6)
+	if flags&ThreatMap.PINNED:
+		_text("Pin from "+Chess.square_name(_threat_map.pinners[sq]),note,16,VIOLET,sans,true)
+	elif flags&ThreatMap.NEW_ATTACK:
+		_text("New attack",note,16,RED,sans,true)
+	elif flags&ThreatMap.LOOSE:
+		_text("Undefended",note,16,GOLD,sans,true)
+	elif flags&ThreatMap.ATTACKED:
+		_text("Attacked",note,16,RED,sans,true)
+	elif piece:
+		_text(Chess.side(signi(piece))+" "+Chess.NAMES[absi(piece)].to_lower(),note,16,PALE,sans,true)
+	else:
+		_text("Empty square",note,16,MUTED,sans,true)
+
+
+func _threat_line(src: int, sq: int, tint: Color) -> void:
+	var start := Stage.center(src)
+	var end := Stage.center(sq)
+	var dir := start.direction_to(end)
+	var a := stage.project(start+dir*.17)
+	var b := stage.project(end-dir*.24)
+	var heading := a.direction_to(b)
+	var head := minf(10.,a.distance_to(b)*.3)
+	var wing := heading.orthogonal()*head*.55
+	var base := b-heading*head
+	var arrow := PackedVector2Array([base+wing,b,base-wing])
+	draw_line(a,b,Color(INK,.85),5.,true)
+	draw_polyline(arrow,INK,5.,true)
+	draw_line(a,b,tint,2.5,true)
+	draw_polyline(arrow,tint,2.5,true)
+	var progress := fmod(Time.get_ticks_msec()*.00085,1.)
+	draw_circle(a.lerp(base,progress),3.5,Color.WHITE,true,-1.,true)
+
+
+func _update_threats() -> void:
+	if not table.threats_visible():
+		if _threat_map:
+			_threat_map = null
+			_threat_board = PackedInt32Array()
+			var clear := PackedInt32Array()
+			clear.resize(64)
+			stage.earth.set_shader_parameter("threats",clear)
+		return
+	var side: int = -table.opponent_side()
+	if side==0:
+		side = table.lesson.original.turn if table.lesson else table.view_turn
+	# Chess replaces the board on each move. Hovering and orbiting only reproject the lines.
+	if side!=_threat_side or not is_same(_threat_board,table.view_board):
+		_threat_side = side
+		_threat_board = table.view_board
+		_threat_map = ThreatMap.new(game,table.view_ply,side)
+		stage.earth.set_shader_parameter("threats",_threat_map.flags)
+	var sq := _threat_focus()
+	if sq>=0:
+		for source in _threat_map.attackers[sq]:
+			_threat_line(source,sq,RED)
+		for source in _threat_map.defenders[sq]:
+			_threat_line(source,sq,GREEN)
+
+
 func _field() -> void:
+	_update_threats()
 	if table.show_coordinates and not banner.visible and stage.zoom<1.45 and stage.elevation>37:
 		var s := 1 if cos(stage.yaw)>=0 else -1
 		for i in 8:
@@ -1746,7 +2092,7 @@ func _draw() -> void:
 		if stage.panel_width<WIDTH:
 			hits.clear()
 	if modal=="":
-		var right := _panel_toggle(board_width)-10.
+		var right := board_width-20. if table.lesson else _panel_toggle(board_width)-10.
 		if table.can_show_eval_bar() and table.show_eval_bar:
 			_eval_bar()
 		if table.in_history():
@@ -1779,6 +2125,9 @@ func _draw() -> void:
 		return
 	elif modal=="puzzles":
 		_puzzle_dialog()
+		return
+	elif modal=="personal":
+		_personal_dialog()
 		return
 	elif modal=="challenge":
 		_challenge_dialog()
